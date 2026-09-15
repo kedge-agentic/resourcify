@@ -35,6 +35,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
+  audit,
   describeRegistry,
   getProposal,
   isIsoDate,
@@ -167,6 +168,17 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
       const list = await unfiled(await openCtx(), scope);
       return text({ count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
     },
+  );
+
+  server.registerTool(
+    'audit',
+    {
+      title: '定期审计',
+      description:
+        'What has piled up that needs a decision: unfiled material clustered by shape, positions where key segments cannot tell editions apart, recurring misses, queue depths, facts past their validity but still marked current, coverage gaps, and kinds that exercise none of the framework mechanisms. A cluster seen only once is held rather than reported. Read-only.',
+      inputSchema: {},
+    },
+    async () => text(await audit(await openCtx(), scope)),
   );
 
   server.registerTool(

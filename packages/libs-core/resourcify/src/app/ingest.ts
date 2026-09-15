@@ -42,6 +42,8 @@ export async function sourceAdd(ctx: Context, input: SourceAddInput): Promise<So
   if (hit) {
     if (hit.fingerprint === input.bytes.hash) return { status: 'existing', entry: hit };
     // 位置相同而字节不同，说明段位不足（版次未进入 key）。自动生成新 id 会使两个版次共用一个位置。
+    // 先留下记录：材料连原件都建不起来，因此它不在任何查询的范围内，没有这一条就没有人会再记得它。
+    await store.rejections.append([{ at: day(ctx), kind: input.kind, key, reason: 'key-collision', held: hit.fingerprint, incoming: input.bytes.hash, locator: input.locator }]);
     throw new Blocked(
       `'${key}' 已登记为 ${hit.id}，但字节指纹不同（${hit.fingerprint.slice(0, 12)}… 与 ${input.bytes.hash.slice(0, 12)}…）。\n` +
         '这是一个新版次，而 key 没有能区分版次的段，另行生成 id 会造成位置冲突。请通过 add-kind 补充该段。',

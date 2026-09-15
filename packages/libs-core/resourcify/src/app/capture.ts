@@ -124,6 +124,7 @@ async function registerSource(ctx: Context, input: CaptureInput): Promise<{ entr
   if (hit) {
     // 同一位置、同一份字节：同一条原件，不重复登记。字节不同则是另一次捕获，末段应当不同。
     if (hit.fingerprint === input.bytes.hash) return { entry: hit, existed: true };
+    await store.rejections.append([{ at: stamp(ctx), kind: input.sourceKind, key, reason: 'key-collision', held: hit.fingerprint, incoming: input.bytes.hash, locator: input.locator }]);
     throw new Blocked(`'${key}' 已登记为 ${hit.id}，但字节不同。同一位置上的不同内容是两次捕获，请使用不同的末段。`);
   }
   const entry: Entry = {

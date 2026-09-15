@@ -14,6 +14,7 @@ import type { Registry, Scope } from '../app/query.js';
 import type { Context } from '../app/context.js';
 import { describe as describeRegistry } from '../app/describe.js';
 import { unfiled } from '../app/inbox.js';
+import { audit } from '../app/audit.js';
 import { getProposal, listProposals, propose, type DraftItem } from '../app/proposal.js';
 import { openContext, openRegistry } from '../open.js';
 
@@ -126,6 +127,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   }
   // 自述与未归档清单走同一条读取路径，因此挂载范围同样生效：范围之外的结构不出现在这里。
   if (seg.length === 1 && seg[0] === 'describe') return json(res, 200, await describeRegistry(ctx, scope));
+  if (seg.length === 1 && seg[0] === 'audit') return json(res, 200, await audit(ctx, scope));
   if (seg.length === 1 && seg[0] === 'inbox') {
     const list = await unfiled(ctx, scope);
     return json(res, 200, { count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });

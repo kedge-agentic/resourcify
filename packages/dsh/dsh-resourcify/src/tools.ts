@@ -16,6 +16,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { defineTool, type InferValue, type JsonValueSchemaSpec } from '@deepseek-ai/dsh-tools';
 import {
+  audit,
   describeRegistry,
   getProposal,
   isIsoDate,
@@ -43,6 +44,7 @@ export const TOOL_NAMES = [
   'resourcify_inbox',
   'resourcify_proposals',
   'resourcify_propose',
+  'resourcify_audit',
 ] as const;
 
 const json = (v: unknown): JsonValue => v as JsonValue;
@@ -159,6 +161,18 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     async execute() {
       const list = await unfiled(await openCtx(), scope);
       return json({ count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_audit',
+    description:
+      'What has piled up that needs a decision: unfiled material clustered by shape, positions where the key segments cannot tell editions apart, recurring misses, queue depths, facts past their validity but still marked current, coverage gaps, and kinds that exercise none of the framework\'s mechanisms. '
+      + 'A cluster seen only once is held rather than reported: one sample cannot establish stable segments. Read-only.',
+    parameters: {},
+    output: OUTPUT,
+    async execute() {
+      return json(await audit(await openCtx(), scope));
     },
   }));
 

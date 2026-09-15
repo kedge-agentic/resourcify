@@ -26,6 +26,25 @@ export interface Doc<T> {
   write(value: T): Promise<void>;
 }
 
+/**
+ * 一次被拒绝的登记。
+ *
+ * 位置冲突时材料连原件都建不起来，因此它不在任何查询的范围内：没有这条记录，系统不会
+ * 记得曾经见过它，而「段位区分不了版次」这个结论也就永远得不出。只写不读的日志支撑不了
+ * 定期审计，所以它是一条可读的记录流。
+ */
+export interface Rejection {
+  at: string;
+  kind: string;
+  /** 冲突发生在哪个位置。 */
+  key: string;
+  reason: 'key-collision';
+  /** 已登记的那一条与本次提交的字节指纹，两者不同正是冲突的定义。 */
+  held: string;
+  incoming: string;
+  locator?: string;
+}
+
 export interface Dismissal {
   id: string;
   basis: string;
@@ -138,6 +157,9 @@ export interface Store {
    * 归档目录支撑不了这个查询。理由必须一并保存，否则清单会变成一堆无人知道为什么留着的文件。
    */
   readonly dismissed: Doc<Dismissal[]>;
+
+  /** 被拒绝的登记。定期审计据此得出「段位区分不了版次」。 */
+  readonly rejections: Log<Rejection>;
 
   /**
    * 单写者保护。取得后到释放之间，同一份注册表不接受第二个写入者。

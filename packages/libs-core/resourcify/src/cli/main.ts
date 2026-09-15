@@ -19,6 +19,7 @@ import { cmdAdd, cmdRetire } from './capture.js';
 import { cmdProposals } from './proposal.js';
 import { cmdInbox } from './inbox.js';
 import { cmdConnect } from './connect.js';
+import { cmdAudit } from './audit.js';
 import { NO_REGISTRY, resolveRegistry } from '../workspace/resolve.js';
 
 const USAGE = `resourcify <命令>
@@ -36,6 +37,7 @@ const USAGE = `resourcify <命令>
   proposals [<id>] [--accept <序号>…] [--reject <序号>… --basis <理由>] [--json]
                                             变更提案。可自动接受的项在产出时已经应用，
                                             这里处理无法自动决定的部分
+  audit [--schema] [--json]                 定期审计：积压了哪些需要决定的事。只读，不自动运行
   inbox [dismiss <id> --basis <理由>]        未归档材料：已登记为原件但尚无派生条目
   connect claude-code|claude-desktop|dsh     打印宿主的接入配置。只打印，不写入
   kinds                                     列出本实例声明的资源种类
@@ -92,6 +94,7 @@ export const COMMANDS = [
   'add',
   'retire',
   'proposals',
+  'audit',
   'inbox',
   'inbox dismiss',
   'connect',
@@ -129,6 +132,7 @@ const TABLE: Record<string, Command> = {
   add: cmdAdd,
   retire: cmdRetire,
   proposals: cmdProposals,
+  audit: cmdAudit,
   inbox: cmdInbox,
   connect: cmdConnect,
   kinds: cmdKinds,

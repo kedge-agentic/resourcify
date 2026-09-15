@@ -41,6 +41,7 @@ export * from './app/ingest.js';
 export * from './app/capture.js';
 export * from './app/proposal.js';
 export * from './app/inbox.js';
+export * from './app/audit.js';
 // 改名导出：`describe` 与测试框架的同名函数冲突，消费方一律使用 describeRegistry。
 export { describe as describeRegistry, type Description, type KindReport } from './app/describe.js';
 export * from './app/apply.js';

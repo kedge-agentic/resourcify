@@ -25,7 +25,7 @@ import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
 import type { Proposal } from '../domain/proposal.js';
 import type { Change, Nominated } from '../domain/support.js';
-import type { Dismissal, Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store, Unlock } from './store.js';
+import type { Dismissal, Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Rejection, Store, Unlock } from './store.js';
 import { byShard, entriesFile, renderIndex, shardOf } from './layout.js';
 
 export { shardOf } from './layout.js';
@@ -65,6 +65,7 @@ export class FsStore implements Store {
   readonly manifest: Doc<Manifest | undefined>;
   readonly proposals: Doc<Proposal[]>;
   readonly dismissed: Doc<Dismissal[]>;
+  readonly rejections: Log<Rejection>;
   readonly relations: Doc<Relation[]>;
   readonly marks: Doc<Marks>;
   readonly closure: Doc<Closure>;
@@ -81,6 +82,7 @@ export class FsStore implements Store {
     this.manifest = this.doc<Manifest | undefined>('resourcify.json', () => undefined);
     this.proposals = this.doc<Proposal[]>(join('_pending', 'proposals.json'), () => [], (v) => ({ schema: 'resourcify/proposals/1', proposals: v }), (r: { proposals: Proposal[] }) => r.proposals);
     this.dismissed = this.doc<Dismissal[]>(join('_decisions', 'dismissed.json'), () => [], (v) => ({ schema: 'resourcify/dismissed/1', dismissed: v }), (r: { dismissed: Dismissal[] }) => r.dismissed);
+    this.rejections = this.log<Rejection>(join('_decisions', 'rejections.jsonl'));
     this.relations = this.doc('relations.json', () => [], (v) => ({ schema: 'resourcify/relations/1', relations: v }), (r: { relations: Relation[] }) => r.relations);
     this.marks = this.doc<Marks>('marks.json', () => ({}));
     this.closure = this.doc<Closure>(
