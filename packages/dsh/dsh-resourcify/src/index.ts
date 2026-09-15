@@ -44,7 +44,7 @@ export function apply(ctx: Context, config: Config): void {
   const root = config.registry || process.env.RESOURCIFY_REGISTRY;
   if (!root) throw new Error('dsh-resourcify: set config.registry or $RESOURCIFY_REGISTRY to the registry root directory');
   const kinds = config.kinds?.length ? config.kinds : undefined;
-  // 每次调用重开注册表,不缓存 —— commit 之后不用重启,下一次调用读到的就是新的。
+  // 每次调用重新打开注册表，不缓存。commit 之后不需要重启，下一次调用读取到的即是新内容。
   const open = () => openRegistry(root, { kinds });
 
   ctx.systemPrompt.section({

@@ -1,8 +1,8 @@
 /**
- * REST 门面。三件事:路由、状态码、**挂载范围**。
+ * REST 门面。三件事：路由、状态码、挂载范围。
  *
- * 状态码那件最容易糊:`not-covered` 与 `not-found` 压成同一个码,消费方只能从 body 里
- * 猜 —— 而 S5 存在的全部理由就是不让人猜。
+ * 状态码最容易出错：`not-covered` 与 `not-found` 合并为同一个状态码时，消费方只能从 body
+ * 推测，而 S5 设立的全部理由就是不让消费方推测。
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,7 @@ import { serve } from '../src/http/server.js';
 
 const KINDS = {
   'web-step': { prefix: 'wst', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['data.text'] } },
-  /** 范围外的那一种 —— I7 的测点。 */
+  /** 范围外的 kind，用于验证 I7。 */
   'web-answer': { prefix: 'wan', position: { segments: ['流程', '题'] }, fingerprint: { fields: ['data.text'] } },
 };
 
@@ -47,7 +47,7 @@ beforeAll(async () => {
   await store.changes.append([{ id: answerId, kind: 'web-answer', key: a.key, what: 'added', at: '2026-09-15' }]);
   await store.factQueue.write([{ n: { type: 'advisory', id: answerId, text: 'SECRET' }, basis: 'private evidence', evidence: answerId, provenance: 'human', at: '2026-09-15' }]);
 
-  // **只挂 web-step。** 答案那一种在同一份注册表里,但不在这个实例的范围内。
+  // 只挂载 web-step。答案 kind 在同一份注册表中，但不在本实例的范围内。
   server = serve({ root, port: 0, kinds: ['web-step'], token: 'T' });
   await new Promise<void>((r) => server.once('listening', () => r()));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -61,47 +61,47 @@ afterAll(async () => {
 const auth = { headers: { authorization: 'Bearer T' } };
 
 describe('鉴权', () => {
-  it('没 token 一律 401', async () => {
+  it('缺少 token 时一律返回 401', async () => {
     expect((await get('/kinds')).status).toBe(401);
   });
 });
 
 describe('I7 · 挂载范围', () => {
-  it('/kinds 只列挂了的 —— 调用方据此知道能问什么,不靠试', async () => {
+  it('/kinds 只列出已挂载的 kind，调用方据此得知可以查询的内容', async () => {
     const d = (await (await get('/kinds', auth)).json()) as { mounted: Record<string, unknown> };
     expect(Object.keys(d.mounted)).toEqual(['web-step']);
   });
 
-  it('范围外的 id 回 out-of-scope,**不是 not-found**', async () => {
+  it('范围外的 id 返回 out-of-scope，而不是 not-found', async () => {
     const r = await get(`/entries/${answerId}`, auth);
     expect(r.status).toBe(404);
-    // 两句不同的话:「不存在」让人去补内容,「不在你这个范围里」让人去找对的实例。
+    // 两种不同的含义：「不存在」引导使用者补充内容，「不在当前范围内」引导使用者寻找正确的实例。
     expect((await r.json()) as unknown).toMatchObject({ result: 'out-of-scope', kind: 'web-answer' });
   });
 
-  it('真不存在的回 not-found', async () => {
+  it('确实不存在的 id 返回 not-found', async () => {
     expect((await (await get('/entries/wst_NOPE', auth)).json()) as unknown).toMatchObject({ result: 'not-found' });
   });
 
-  it('范围外的索引也取不到', async () => {
+  it('范围外的索引同样无法取得', async () => {
     expect((await get('/index/web-answer', auth)).status).toBe(404);
   });
 });
 
-describe('I4 · 条目与伴随信息在同一个返回里', () => {
+describe('I4 · 条目与伴随信息在同一个返回中', () => {
   it('/entries/<id>', async () => {
     const d = (await (await get(`/entries/${stepId}`, auth)).json()) as { entry: Entry; companion: unknown };
     expect(d.entry.key).toBe('退款/01');
     expect(d.companion).toBeDefined();
   });
 
-  it('/keys/<key> 也带伴随信息 —— 两条读路径不能只有一条带', async () => {
+  it('/keys/<key> 同样带伴随信息，两条读取路径不能只有一条带', async () => {
     const d = (await (await get('/keys/退款/01', auth)).json()) as { companion?: unknown };
     expect(d.companion).toBeDefined();
   });
 });
 
-describe('S5 · 两种空,两个状态码', () => {
+describe('S5 · 两种空结果对应两个状态码', () => {
   it('not-covered → 400', async () => {
     const r = await get('/find?q=月结规则', auth);
     expect(r.status).toBe(400);
@@ -116,16 +116,16 @@ describe('S5 · 两种空,两个状态码', () => {
 });
 
 describe('索引与批量核对', () => {
-  it('/index/<kind>/<路径>.tsv 就是 explore 那套', async () => {
+  it('/index/<kind>/<路径>.tsv 与 explore 使用的索引文件相同', async () => {
     const t = await (await get('/index/web-step/退款/01.tsv', auth)).text();
     expect(t.split('\n')[0].split('\t').slice(0, 2)).toEqual(['id', 'key']);
   });
 
-  it('路径关死 —— kinds.json 与 _staging 不许被读出去', async () => {
+  it('路径受限，kinds.json 与 _staging 不得被读取', async () => {
     expect((await get('/index/web-step/..%2F..%2Fkinds.json', auth)).status).toBe(404);
   });
 
-  it('/fingerprints 批量核对引用过没过期', async () => {
+  it('/fingerprints 批量核对引用是否过期', async () => {
     const r = await get('/fingerprints', {
       method: 'POST',
       headers: { ...auth.headers, 'content-type': 'application/json' },
@@ -138,14 +138,14 @@ describe('索引与批量核对', () => {
   });
 });
 
-describe('绑不上要出声', () => {
-  it('端口被占时**非零退出**，不静默活着', async () => {
-    // 不出声的后果：调用方常常把输出重定向掉了，于是看起来「服务起来了」，
-    // 而消费方打到的是**占着这个端口的另一个实例**，读的是另一份注册表。
-    // 数据全对，答案全错，没有任何检查会响。
+describe('绑定失败必须显式报告', () => {
+  it('端口被占用时以非零退出码结束，不静默运行', async () => {
+    // 不报告的后果：调用方常常重定向了输出，表现为服务已启动，
+    // 而消费方访问到的是占用该端口的另一个实例，读取的是另一份注册表。
+    // 数据全部正确，答案全部错误，没有任何检查会告警。
     const { execFileSync } = await import('node:child_process');
     const cli = new URL('../dist/cli/main.js', import.meta.url).pathname;
-    const port = (server.address() as { port: number }).port; // 已经被本测试的 server 占着
+    const port = (server.address() as { port: number }).port; // 已被本测试的 server 占用
     let code = 0;
     try {
       execFileSync('node', [cli, '--registry', root, 'serve', '--port', String(port)], { stdio: 'pipe', timeout: 10_000 });
@@ -156,7 +156,7 @@ describe('绑不上要出声', () => {
   }, 15_000);
 });
 
-describe('§10.4 的三个接口', () => {
+describe('支持性系统的三个接口', () => {
   it('restricts facts, change logs, and nominations to mounted evidence and targets', async () => {
     for (const path of ['/kg/facts', '/changes', '/nominations']) {
       const response = await get(path, auth);
@@ -175,24 +175,24 @@ describe('§10.4 的三个接口', () => {
     expect((await post([{ ...valid, n: { type: 'unknown' } }])).status).toBe(400);
     expect((await get('/kg/facts?asOf=2026-02-30', auth)).status).toBe(400);
   });
-  it('变更订阅 —— 分析器据此知道该重新看哪几条', async () => {
+  it('变更订阅：分析器据此得知需要重新处理的条目', async () => {
     const r = await get('/changes', auth);
     expect(r.status).toBe(200);
     expect((await r.json()) as unknown).toHaveProperty('changes');
   });
 
-  it('KG 只读:查不到回 404,**不回空对象**', async () => {
-    // 空对象会被当成「已经核对过,没有变更」—— 而覆盖不全是常态。
+  it('事实库只读：查询不到时返回 404，不返回空对象', async () => {
+    // 空对象会被理解为「已经核对过，没有变更」，而覆盖不完整属于正常情况。
     const r = await get('/kg/facts?subject=谁&attribute=role-holder', auth);
     expect(r.status).toBe(404);
-    expect(((await r.json()) as { note: string }).note).toContain('不等于事实没变');
+    expect(((await r.json()) as { note: string }).note).toContain('不等于事实未发生变更');
   });
 
-  it('**提名是分析器唯一能写的地方**,而且只进队列', async () => {
+  it('候选入口是分析器唯一可以写入的位置，且只进入队列', async () => {
     const post = (b: unknown) =>
       get('/nominations', { method: 'POST', headers: { ...auth.headers, 'content-type': 'application/json' }, body: JSON.stringify(b) });
 
-    // 依据写不下来的不收 —— 那不叫提名,叫猜。
+    // 无法写明依据的不予接收，不构成候选。
     const bad = await post({ nominations: [{ n: { type: 'advisory', id: 'x', text: 't' } }] });
     expect(bad.status).toBe(400);
 
@@ -200,14 +200,14 @@ describe('§10.4 的三个接口', () => {
       nominations: [{ n: { type: 'advisory', id: stepId, text: 't' }, basis: '正文含「李明」', evidence: stepId, provenance: 'model:per-item' }],
     });
     expect(ok.status).toBe(202);
-    // 202 不是 201:**没有创建任何东西**,只是排了个队等人裁定。
+    // 202 而不是 201：没有创建任何内容，只是进入队列等待人工裁定。
     expect(((await ok.json()) as { note: string }).note).toContain('尚未形成裁定');
 
-    // 而且它**没有**碰 KG。
+    // 并且没有修改事实库。
     expect((await get('/kg/facts?subject=x&attribute=y', auth)).status).toBe(404);
   });
 
-  it('KG 与提名都要过 token —— 事实也是内容', async () => {
+  it('事实库与候选同样需要 token，事实也是内容', async () => {
     expect((await get('/kg/facts')).status).toBe(401);
     expect((await get('/nominations')).status).toBe(401);
   });

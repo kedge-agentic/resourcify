@@ -1,9 +1,9 @@
 /**
- * **六个 skill 是这个框架的交付形态,而它们从头到尾只调一条命令。**
+ * 七个 skill 是这个框架的交付形态，而它们只调用这一个 CLI。
  *
- * 所以 skill 中列出的每一条命令都必须真实存在。发生偏离时，使用者依据 skill 执行，
- * 拿到的是「用法」那一屏 —— 看起来像自己敲错了,而不是像文档过期了。
- * 这一次就漂过:`ingest` 那行少了 `--from`,`validate` 那行的 `--fixtures` 根本没实现。
+ * 因此 skill 中列出的每一条命令都必须真实存在。发生偏离时，使用者依据 skill 执行，
+ * 得到的是用法说明，表现为输入错误，而不是文档过期。
+ * 曾经发生过的偏离：`ingest` 的用法缺少 `--from`，`validate` 的 `--fixtures` 尚未实现。
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -11,36 +11,36 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { COMMANDS } from '../src/cli/main.js';
 
-/** skill 在仓库根,不在包里 —— 它们是框架的交付形态,不是这个包的源码。 */
+/** skill 位于仓库根目录而不在包内：它们是框架的交付形态，不是这个包的源码。 */
 const SKILLS = fileURLToPath(new URL('../../../../skills', import.meta.url));
 const names = readdirSync(SKILLS, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
 
-/** 从正文里抠出每一处 `resourcify <子命令>`,取前两个词。 */
+/** 从正文中提取每一处 `resourcify <子命令>`，取前两个词。 */
 function invocations(text: string): string[] {
   return [...text.matchAll(/resourcify\s+([a-z-]+)(?:\s+([a-z-]+))?/g)].map((m) =>
-    // 第二个词是子命令(`source add`)还是选项/参数,看它在不在命令表里。
+    // 第二个词是子命令（如 `source add`）还是选项或参数，依据它是否在命令表中判断。
     m[2] && (COMMANDS as readonly string[]).includes(`${m[1]} ${m[2]}`) ? `${m[1]} ${m[2]}` : m[1],
   );
 }
 
 describe('skills ↔ CLI', () => {
-  it('六个 skill 都在', () => {
-    // 七个 —— §5 的六个,加上 `import-doc`。加它的理由与拆 `add-kind` 的一样:
-    // **触发时机不同**。`ingest` 因材料变化而跑;`import-doc` 因一份新文档进来而跑,
+  it('七个 skill 全部存在', () => {
+    // 工作流的六个，加上 `import-doc`。增加它的理由与拆分 `add-kind` 相同：
+    // 触发时机不同。`ingest` 因材料变化而运行；`import-doc` 因一份新文档进入而运行，
     // 而「这份文档设立了哪些事实」这个问题只在那时出现。
     expect(names.sort()).toEqual(['add-kind', 'curate-entry', 'explore', 'import-doc', 'ingest', 'model-scenarios', 'reconcile']);
   });
 
   for (const name of names) {
-    it(`${name} 里调的每条命令都存在`, () => {
+    it(`${name} 中调用的每条命令都存在`, () => {
       const text = readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8');
       const unknown = [...new Set(invocations(text))].filter((c) => !(COMMANDS as readonly string[]).includes(c));
       expect(unknown).toEqual([]);
     });
   }
 
-  it('skill 里不出现任何 harness 专有特性', () => {
-    // skill 的纪律三条之一。用了就绑死在某一个 harness 上,而框架要能被别人跑。
+  it('skill 中不出现任何宿主专有特性', () => {
+    // skill 的三条约束之一。使用宿主专有特性会绑定到某一个宿主，而框架必须能够在其他宿主上运行。
     for (const name of names) {
       const text = readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8');
       expect(text).not.toMatch(/\bclaude code\b|\bmcp__|\bTodoWrite\b|\bAgent tool\b/i);
@@ -48,16 +48,16 @@ describe('skills ↔ CLI', () => {
   });
 });
 
-describe('例子脚本', () => {
-  // 例子在仓库根,不在包里 —— 与 skills 一样,它们是框架的交付形态,不是这个包的源码。
+describe('示例脚本', () => {
+  // 示例位于仓库根目录而不在包内。与 skills 相同，它们是框架的交付形态，不是这个包的源码。
   const EX = fileURLToPath(new URL('../../../../examples', import.meta.url));
   const scripts = readdirSync(EX, { withFileTypes: true })
     .filter((e) => e.isDirectory())
     .flatMap((d) => readdirSync(join(EX, d.name)).filter((f) => f.endsWith('.sh')).map((f) => join(EX, d.name, f)));
 
-  it('`$VAR` 后面紧跟全角字符要加花括号', () => {
-    // bash 把 `$NOTICE（…` 里的全角括号并进变量名,set -u 下当场 unbound variable。
-    // **这条路只在中文行文里才走到**,所以本机跑一直看不见 —— 这个坑咬过两次。
+  it('`$VAR` 后紧接全角字符时必须加花括号', () => {
+    // bash 会把 `$NOTICE（…` 中的全角括号并入变量名，在 set -u 下报 unbound variable。
+    // 这种情况只在中文文本中出现，本机运行时长期未被发现，曾经两次造成故障。
     const bad = scripts.flatMap((f) => {
       const hits = [...readFileSync(f, 'utf8').matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)(?=[^\x00-\x7f])/g)];
       return hits.map((m) => `${f}: $${m[1]}`);
@@ -65,9 +65,9 @@ describe('例子脚本', () => {
     expect(bad).toEqual([]);
   });
 
-  it('不写死端口 —— 别人留下的服务会占着它,而请求会发到那个实例', () => {
-    // 这类问题出现过三次:脚本把 serve 的输出重定向掉,端口被占时它正确地失败了,
-    // 但脚本继续往下 curl,读到的是另一份注册表。数据全对,答案全错。
+  it('不写死端口：遗留的服务会占用该端口，请求会发送到那个实例', () => {
+    // 这类问题出现过三次：脚本重定向了 serve 的输出，端口被占用时 serve 正确地失败了，
+    // 但脚本继续执行 curl，读取的是另一份注册表。数据全部正确，答案全部错误。
     const bad = scripts.filter((f) => /--port\s+["']?\d{4}/.test(readFileSync(f, 'utf8')));
     expect(bad).toEqual([]);
   });

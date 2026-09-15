@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# §10 · 事实不进注册表 —— 一份任免通知进来之后发生什么。
+# 事实不进入注册表：导入一份任免通知之后发生的事情。
 #
 #   examples/sop-refund/run.sh && examples/sop-refund/kg.sh
 #
-# 2026 版规程里写着「金额 > 800 元报财务复核（复核人：李明）」。
-# 一份任免通知说李明被免了、王芳接任。**规程正文一个字都不该动** ——
-# 「这份 2026 年的规程写的是李明」这句话永远为真；现行值由 KG 回答。
+# 2026 版规程中写有「金额 > 800 元报财务复核（复核人：李明）」。
+# 一份任免通知宣布李明被免职、王芳接任。规程正文不应作任何修改：
+# 「这份 2026 年的规程写的是李明」这一陈述永远为真，现行值由事实库回答。
 set -euo pipefail
 
-# 端口由内核分配 —— 写死端口时，一个别人留下的服务会占着它，而本脚本会把请求
-# 发给那个实例、读到另一份注册表。数据全对，答案全错。
+# 端口由内核分配。若写死端口，此前遗留的服务可能仍占用该端口，本脚本的请求会发往那个实例，
+# 读到的是另一份注册表：数据本身没有错误，但答案全部错误。
 free_port() { node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -17,26 +17,26 @@ REG="${1:-$HERE/registry}"
 PORT="${PORT:-$(free_port)}"
 r() { node "$ROOT/packages/libs-core/resourcify/dist/cli/main.js" --registry "$REG" "$@"; }
 h() { printf '\n\033[1m── %s\033[0m\n' "$*"; }
-[ -d "$REG/sop-step" ] || { echo "先跑 examples/sop-refund/run.sh"; exit 1; }
+[ -d "$REG/sop-step" ] || { echo "请先运行 examples/sop-refund/run.sh"; exit 1; }
 
 STEP=$(node --input-type=module -e "
 import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
 const r=await openRegistry('$REG');const e=r.entries.find(x=>JSON.stringify(x.data??{}).includes('李明'));
-if(!e){console.error('语料里没有提到李明的那一步 —— 重跑 run.sh');process.exit(1)}
+if(!e){console.error('语料中没有提及李明的步骤，请重新运行 run.sh');process.exit(1)}
 console.log(e.id)")
 FP_BEFORE=$(node --input-type=module -e "
 import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
 const r=await openRegistry('$REG');console.log(r.get('$STEP').entry.fingerprint)")
 
-h "现状：规程里印着「复核人：李明」"
+h "现状：规程中印有「复核人：李明」"
 r get "$STEP" | node -pe "
 const d=JSON.parse(require('fs').readFileSync(0));
-'  '+d.entry.key+'  '+d.entry.data.text+'\n  指纹 '+d.entry.fingerprint+' · advisory '+(d.companion.advisory?'有':'无')"
+'  '+d.entry.key+'  '+d.entry.data.text+'\n  指纹 '+d.entry.fingerprint+' · 警示 '+(d.companion.advisory?'有':'无')"
 
-h "① 变更订阅 —— 分析器据此知道该重新看哪几条，而不是每次全量重算"
+h "① 变更订阅：分析器据此确定需要重新查看的条目，无需每次全量重算"
 r changes | tail -3
 
-h "② 导入任免通知。**它是设立性的** —— kinds.json 里 source 声明了 asserts: [role-holder]"
+h "② 导入任免通知。该材料是设立性的：kinds.json 中 source 声明了 asserts: [role-holder]"
 r source add --kind source --locator "$HERE/材料/任免通知-2026.md" \
   --segment 客服人 --segment '客服人〔2026〕11号' \
   --title '关于李明同志职务任免的通知' --doc-number '客服人〔2026〕11号' \
@@ -57,13 +57,13 @@ const r=await openRegistry('$REG');const notice=r.entries.find(e=>e.kind==='sour
 if(!notice) throw new Error('Historical appointment record not registered');
 console.log(notice.id)")
 
-h "③ 设立性的门：不是设立性的 kind 想更新 KG 会被拒"
+h "③ 设立性检查：非设立性的 kind 更新事实库会被拒绝"
 set +e
 r kg assert --kind sop-step --subject 跨境订单财务复核人 --attribute role-holder \
   --value 王芳 --from 2026-07-01 --evidence "$NOTICE" 2>&1 | head -3
 set -e
 
-h "④ 登记事实 —— 旧的注销加取代边，不静默覆盖"
+h "④ 登记事实：旧事实注销并建立取代关系，不静默覆盖"
 r kg assert --kind source --subject 跨境订单财务复核人 --attribute role-holder \
   --value 李明 --from 2024-03-01 --evidence "$PREVIOUS_NOTICE" --provenance human >/dev/null
 r kg assert --kind source --subject 跨境订单财务复核人 --attribute role-holder \
@@ -71,43 +71,43 @@ r kg assert --kind source --subject 跨境订单财务复核人 --attribute role
 echo
 r kg facts --subject 跨境订单财务复核人
 
-h "⑤ 反查提及 —— 范围由 kind 的 mentions 声明限定（sop-step 声明了 role-holder）"
+h "⑤ 反查提及：范围由 kind 的 mentions 声明限定（sop-step 声明了 role-holder）"
 r kg sweep --subject 跨境订单财务复核人 --attribute role-holder
 
-h "⑥ 队列：**分析器没有直接写权限**，它产提名，不产决定"
+h "⑥ 队列：分析器没有直接写入权限，只产生候选，不产生裁定"
 r nominate --list
 
-h "⑦ 事实负责人裁定（与内容队列是两个队列 —— 裁定者不同）"
+h "⑦ 事实负责人裁定（事实队列与内容队列分开，裁定者不同）"
 cat > "$REG/裁定-事实.json" <<'J'
 { "by": "事实负责人（人事）", "accept": [1] }
 J
 r nominate --apply "$REG/裁定-事实.json"
 
-h "⑧ 再读那一条 SOP —— advisory 在同一个返回里（I4），正文与指纹一个字没动"
+h "⑧ 再次读取该条 SOP：警示在同一个返回中（I4），正文与指纹均未改动"
 r get "$STEP" | node -pe "
 const d=JSON.parse(require('fs').readFileSync(0));
-'  正文：'+d.entry.data.text+'\n  指纹：'+d.entry.fingerprint+'（改之前 '+process.argv[1]+'）\n  advisory：'+d.companion.advisory[0].text" "$FP_BEFORE"
+'  正文：'+d.entry.data.text+'\n  指纹：'+d.entry.fingerprint+'（变更前 '+process.argv[1]+'）\n  警示：'+d.companion.advisory[0].text" "$FP_BEFORE"
 
-h "⑨ 联合 serve —— 一个门面，两个真源"
+h "⑨ 联合 serve：一个门面，两份独立的记录"
 node "$ROOT/packages/libs-core/resourcify/dist/cli/main.js" --registry "$REG" serve --port "${PORT}" >/dev/null 2>&1 &
 SRV=$!
-# 后台服务直接调 node，不经 r()：函数被后台执行时 `$!` 是那个子 shell 的进程号，
-# node 是它的子进程，杀子 shell 杀不掉 node。同理不能用 `kill %1`——非交互 shell
-# 默认关闭作业控制，`kill %1` 会失败而后面的 `|| true` 把失败吞掉。
-# 两者在交互式执行时都看不见，本仓一次测试跑下来曾遗留三十余个服务进程。
+# 后台服务直接调用 node，不经过 r()：函数在后台执行时，`$!` 是该子 shell 的进程号，
+# node 是它的子进程，终止子 shell 不会终止 node。同理不能使用 `kill %1`：非交互 shell
+# 默认关闭作业控制，`kill %1` 会失败，其后的 `|| true` 会掩盖该失败。
+# 这两种问题在交互式执行时都不会出现；本仓库曾在一次测试运行后遗留三十余个服务进程。
 trap 'kill ${SRV} 2>/dev/null || true' EXIT
 sleep 1
-printf "  REST /entries/<id> 里带着 advisory → "
+printf "  REST /entries/<id> 返回中的警示 → "
 curl -s -m 5 "localhost:${PORT}/entries/${STEP}" | node -pe "
 JSON.parse(require('fs').readFileSync(0)).companion.advisory.length + ' 条'"
 echo
 cat <<'NOTE'
-  资源侧回答「这份材料在某日这么写的」—— 永远为真，只跟着材料变。
-  KG 侧回答「这个职务现在是谁」—— 跟着世界变。
-  两者在 serve 层合流，而在存储上是两个真源、两个队列、两个裁定者。
+  资源侧回答「这份材料在某日的表述」：永远为真，只随材料变化。
+  事实库侧回答「该职务现在由谁担任」：随现实世界变化。
+  两者在 serve 层合并，而在存储上是两份独立的记录、两个队列、两个裁定者。
 
-  agent 侧的三条规矩（§10.5）：
-    · 材料里的陈述当作**带日期的陈述**读：「这份 2026 年的规程写的是李明复核」
-    · 需要现行值时查 KG，**不去改原条目**
-    · **没有 advisory 不等于事实没变** —— KG 覆盖不全是常态
+  Agent 侧的三条规则：
+    · 材料中的陈述作为带日期的陈述读取：「这份 2026 年的规程写的是李明复核」。
+    · 需要现行值时查询事实库，不修改原条目。
+    · 没有警示不等于事实未变更：事实库的覆盖不完整属于正常情况。
 NOTE

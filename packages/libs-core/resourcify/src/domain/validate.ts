@@ -1,8 +1,8 @@
 /**
- * 验收。**每一条检查都要能在真实坏数据上报过警才留下** —— 永远为真的检查等于没有。
+ * 验收。每一条检查都必须曾在真实的错误数据上报告过问题才予保留：永远为真的检查等同于没有检查。
  *
- * 还缺一整类:**「有没有本不该存在的东西」**(I8 反向检查)。它要拿原件比对,那是判据的事;
- * V07 是它今天能做到的最低版 —— 只问「这条指的那份原件登记过没有」。
+ * 目前仍缺一整类检查：「是否存在本不应存在的内容」（I8 反向校验）。它需要与原件比对，属于判定规则的职责；
+ * V07 是目前能够做到的最低版本，只检查「这一条所指的原件是否已登记」。
  */
 import { type Kinds } from './kind.js';
 import { isProvenance, type Entry } from './entry.js';
@@ -18,22 +18,22 @@ export interface Finding {
 export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry[], knownIds: ReadonlySet<string>): Finding[] {
   const out: Finding[] = [];
   const spec = kinds.spec(kind);
-  if (!spec) return [{ check: 'V00', severity: 'error', message: `'${kind}' 未在 kinds.json 里声明` }];
+  if (!spec) return [{ check: 'V00', severity: 'error', message: `'${kind}' 未在 kinds.json 中声明` }];
 
-  // V01 · 撞键。同一批里 key 撞了就是**段切少了**,补缺的那一段,别加哈希兜底。
+  // V01，位置冲突。同一批中 key 重复说明段位不足，需补充缺少的段，不应以哈希作为补救手段。
   const seen = new Map<string, Entry>();
   for (const e of entries) {
     const first = seen.get(e.key);
-    if (first) out.push({ check: 'V01', severity: 'error', key: e.key, id: e.id, message: `撞键 —— 与 ${first.id} 同位置。段切少了,补缺的那一段` });
+    if (first) out.push({ check: 'V01', severity: 'error', key: e.key, id: e.id, message: `位置冲突：与 ${first.id} 同位置。段位不足，需补充缺少的段。` });
     else seen.set(e.key, e);
   }
 
   for (const e of entries) {
-    // V02 · id 形态。把 key 当 id 传、或者拿别的 kind 的 id 来引,都在这里现形。
+    // V02，id 形态。把 key 当作 id 传入，或引用其他 kind 的 id，都在这里被发现。
     if (!kinds.isMintedId(kind, e.id)) {
-      out.push({ check: 'V02', severity: 'error', key: e.key, id: e.id, message: `id 不是 ${kind} 的(前缀应为 '${spec.prefix}_')` });
+      out.push({ check: 'V02', severity: 'error', key: e.key, id: e.id, message: `id 不属于 ${kind}（前缀应为 '${spec.prefix}_'）` });
     }
-    // V03 · key 段数往返。
+    // V03，key 段数往返。
     if (spec.position) {
       try {
         kinds.parseKey(kind, e.key);
@@ -41,34 +41,34 @@ export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry
         out.push({ check: 'V03', severity: 'error', key: e.key, id: e.id, message: (err as Error).message });
       }
     }
-    // V04 · 指纹逐条重算。对不上说明产物是旧的,或者两侧算法漂了。
+    // V04，指纹逐条重算。不一致说明产物是旧的，或两侧算法发生了偏离。
     if (spec.fingerprint?.external) {
-      // **框架没验这一条,就要说出来。** 静默通过等于让人以为验过了。
-      if (!e.fingerprint) out.push({ check: 'V04', severity: 'error', key: e.key, id: e.id, message: '指纹为空,而这一 kind 的指纹要判据交' });
-      else out.push({ check: 'V04', severity: 'warn', key: e.key, id: e.id, message: `指纹口径在条目之外(${spec.fingerprint.external})—— **框架没有验这一条**` });
+      // 框架未验证这一条时必须明确说明。静默通过等于让人认为已经验证过。
+      if (!e.fingerprint) out.push({ check: 'V04', severity: 'error', key: e.key, id: e.id, message: '指纹为空，而该 kind 的指纹应由判定规则提交' });
+      else out.push({ check: 'V04', severity: 'warn', key: e.key, id: e.id, message: `指纹口径在条目之外（${spec.fingerprint.external}），框架未验证这一条` });
     } else if (spec.fingerprint) {
       try {
         const recomputed = kinds.fingerprintOf(kind, e);
         if (recomputed !== e.fingerprint) {
-          out.push({ check: 'V04', severity: 'error', key: e.key, id: e.id, message: `指纹对不上:记着 ${e.fingerprint},重算是 ${recomputed}` });
+          out.push({ check: 'V04', severity: 'error', key: e.key, id: e.id, message: `指纹不一致：记录值为 ${e.fingerprint}，重算值为 ${recomputed}` });
         }
       } catch (err) {
         out.push({ check: 'V04', severity: 'error', key: e.key, id: e.id, message: (err as Error).message });
       }
     }
-    // V05 · I8 的最低要求:产物来自哪一份材料必须写得出来。
+    // V05，I8 的最低要求：产物来自哪一份材料必须能够写出。
     const sids = (e.sources ?? []).map((s) => s.sourceId).filter(Boolean);
-    if (sids.length === 0) out.push({ check: 'V05', severity: 'error', key: e.key, id: e.id, message: '没有 sources[].sourceId —— 产物来自哪一份材料无法验证' });
-    // V06 · I6 闭表。
+    if (sids.length === 0) out.push({ check: 'V05', severity: 'error', key: e.key, id: e.id, message: '没有 sources[].sourceId，产物来自哪一份材料无法验证' });
+    // V06，I6 闭表。
     for (const [field, p] of Object.entries(e.provenance ?? {})) {
-      if (!isProvenance(p)) out.push({ check: 'V06', severity: 'error', key: e.key, id: e.id, message: `provenance['${field}'] = '${p}' 不在闭表里` });
+      if (!isProvenance(p)) out.push({ check: 'V06', severity: 'error', key: e.key, id: e.id, message: `provenance['${field}'] = '${p}' 不在闭表中` });
     }
     if (!e.provenance || Object.keys(e.provenance).length === 0) {
-      out.push({ check: 'V06', severity: 'warn', key: e.key, id: e.id, message: '没有 provenance —— 下游会把不可信的当可信的用' });
+      out.push({ check: 'V06', severity: 'warn', key: e.key, id: e.id, message: '没有 provenance，下游会把不可信的数据当作可信数据使用' });
     }
-    // V07 · sourceId 指向一条登记过的原件。
+    // V07，sourceId 指向一条已登记的原件。
     for (const sid of sids) {
-      if (!knownIds.has(sid)) out.push({ check: 'V07', severity: 'error', key: e.key, id: e.id, message: `sourceId '${sid}' 没有对应的已登记条目 —— 原件没有身份也没有字节指纹` });
+      if (!knownIds.has(sid)) out.push({ check: 'V07', severity: 'error', key: e.key, id: e.id, message: `sourceId '${sid}' 没有对应的已登记条目，原件没有身份也没有字节指纹` });
     }
   }
   return out;
@@ -81,7 +81,7 @@ export interface Summary {
   sample: string;
 }
 
-/** 按检查号汇总。逐条列全会把一百万条错误刷屏,而那没人看。 */
+/** 按检查号汇总。逐条列出会输出上百万条错误，没有人会阅读。 */
 export function summarize(findings: readonly Finding[]): Summary[] {
   const m = new Map<string, Summary>();
   for (const f of findings) {
@@ -95,11 +95,11 @@ export function summarize(findings: readonly Finding[]): Summary[] {
 
 export const hasErrors = (findings: readonly Finding[]): boolean => findings.some((f) => f.severity === 'error');
 
-// ---------------------------------------------------------------- 两侧 fixtures
+// ---------------------------------------------------------------- 两侧样本
 
 /**
- * **只验「应通过」的检查等于没验** —— 它可能永远为真。
- * `pass` 的必须拼得出 key、算得出指纹;`fail` 的必须**抛**,且抛的那条要说得出是哪条规则。
+ * 只验证「应通过」的检查等同于没有验证，因为它可能永远为真。
+ * `pass` 样本必须能够拼接出 key 并计算出指纹；`fail` 样本必须抛出错误，且错误信息能够说明违反了哪条规则。
  */
 export interface FixtureResult {
   side: 'pass' | 'fail';
@@ -113,8 +113,8 @@ export function runFixture(kinds: Kinds, kind: string, side: 'pass' | 'fail', fi
     const key = kinds.composeKey(kind, (record.segments ?? []) as never[]);
     const f = kinds.fingerprintOf(kind, record);
     const bad = Object.entries((record.provenance ?? {}) as Record<string, string>).filter(([, p]) => !isProvenance(p));
-    if (bad.length) throw new Error(`provenance 取值越界:${bad.map(([k2, v]) => `${k2}=${v}`).join(', ')}`);
-    return side === 'pass' ? { side, file, ok: true, detail: `${key}  ${f}` } : { side, file, ok: false, detail: `**本该报错却通过了** → ${key}  ${f}` };
+    if (bad.length) throw new Error(`provenance 取值不在闭表中：${bad.map(([k2, v]) => `${k2}=${v}`).join(', ')}`);
+    return side === 'pass' ? { side, file, ok: true, detail: `${key}  ${f}` } : { side, file, ok: false, detail: `应当报错但通过了：${key}  ${f}` };
   } catch (err) {
     const msg = (err as Error).message;
     return { side, file, ok: side === 'fail', detail: msg };

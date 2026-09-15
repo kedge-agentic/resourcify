@@ -22,7 +22,7 @@
   "workbook-figure": {
     "prefix": "wfg",
     "position": { "segments": ["套系", "册", "页", "图序"] },
-    "fingerprint": { "external": "切片的字节数 —— 切片在外部文件里，判据手上有，条目里没有" },
+    "fingerprint": { "external": "切片的字节数；切片位于外部文件，判定规则持有，条目中没有" },
     "conflictPolicy": "none"
   },
 

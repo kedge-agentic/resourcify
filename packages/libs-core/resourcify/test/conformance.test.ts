@@ -1,13 +1,13 @@
 /**
- * 三份实现的一致性 —— **「本仓自带一份独立实现」这个决定的成立条件。**
+ * 三份实现的一致性：这是「本仓库自带一份独立实现」这一决定的成立条件。
  *
- * 身份算法今天有三份:本仓(TS)、kedge-ccaas `@kedge-agentic/resource-core`(TS)、
- * kedge-book-mcp `sample-data/scripts/resource_core.py`(Python)。
- * 如果两者发生偏离，不会有任何引用断掉、也不会有任何检查变红 —— 指纹算错只是「对账全线报改过」，
- * key 拼错只是「悄悄指向另一条真实存在的资源」。所以兜底只能是这一份。
+ * 身份算法目前有三份实现：本仓库（TS）、kedge-ccaas `@kedge-agentic/resource-core`（TS）、
+ * kedge-book-mcp `sample-data/scripts/resource_core.py`（Python）。
+ * 它们发生偏离时不会导致任何引用断裂，也不会触发任何检查：指纹计算不一致的表现是对账把全部条目判定为已修订，
+ * key 拼接不一致的表现是静默指向另一条真实存在的资源。因此唯一的保障就是这份测试。
  *
- * 两个对面都是**可选依赖**:找不到就跳过(带说明),不让干净 clone 上 CI 变红。
- * 找得到而对不上,**当场炸** —— 分歧本身就是要查的东西。
+ * 两个对照实现都是可选依赖：不存在时跳过并说明，不让干净的检出在 CI 上失败。
+ * 存在而结果不一致时立即失败：分歧本身就是需要调查的对象。
  */
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -15,20 +15,20 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { Kinds, fingerprint } from '../src/domain/kind.js';
 import { reconcile } from '../src/domain/reconcile.js';
 
-/** 两个对面都是私有仓,只认环境变量;没设就跳过(带说明)。 */
+/** 两个对照实现都在私有仓库中，只通过环境变量定位；未设置时跳过并说明。 */
 const CCAAS = process.env.CCAAS_RESOURCE_CORE ?? '';
 const PY = process.env.BOOK_MCP_RESOURCE_CORE ?? '';
 
-/** 两侧都要能吃的同一份声明。段位形状覆盖:定长、末段可选、中文段值。 */
+/** 两侧都能接受的同一份声明。段位形状覆盖：定长、末段可选、中文段值。 */
 const KINDS = {
   'conf-fixed': { prefix: 'cfx', position: { segments: ['套系', '册', '节点号'] } },
   'conf-optional': { prefix: 'copt', position: { segments: ['册', '题号', '小问'], lastOptional: true } },
 };
 
 /**
- * 指纹的输入语料。**每一条都是一次真实踩过的坑**,不是随机串:
- * 中点(课标 97 个段值自带)、全角、emoji(BMP 外 —— 已知会在 Python 侧分歧)、
- * 空串、长文本、纯数字。
+ * 指纹的输入语料。每一条都来自一次真实发生过的问题，不是随机字符串：
+ * 中点（课程标准语料中 97 个段值自带）、全角字符、emoji（BMP 外，已知会在 Python 侧产生分歧）、
+ * 空字符串、长文本、纯数字。
  */
 const TEXTS = [
   '',
@@ -42,7 +42,7 @@ const TEXTS = [
   '𝄞 BMP 外字符',
 ];
 
-/** 段值语料:分隔符、空段、数字段、中文。 */
+/** 段值语料：分隔符、空段、数字段、中文。 */
 const SEGMENT_CASES: Array<[string, (string | number | null)[]]> = [
   ['conf-fixed', ['小学_数学沪教', '沪教数学三上', 'U2S4']],
   ['conf-fixed', ['小学_数学沪教', '沪教数学三上', '']],
@@ -56,10 +56,10 @@ const K = new Kinds(KINDS);
 const composeKey = K.composeKey.bind(K);
 const parseKey = K.parseKey.bind(K);
 
-describe('本仓 ↔ kedge-ccaas resource-core', () => {
+describe('本仓库与 kedge-ccaas resource-core 的一致性', () => {
   const available = !!CCAAS && existsSync(CCAAS);
   const t = available ? it : it.skip;
-  if (!available) console.warn('[conformance] 跳过 ccaas 比对:设 CCAAS_RESOURCE_CORE 指向 resource-core 的 dist/index.js');
+  if (!available) console.warn('[conformance] 跳过 ccaas 比对：请设置 CCAAS_RESOURCE_CORE 指向 resource-core 的 dist/index.js');
 
   let ccaas: any;
   beforeAll(async () => {
@@ -70,7 +70,7 @@ describe('本仓 ↔ kedge-ccaas resource-core', () => {
     for (const s of TEXTS) expect([s, fingerprint(s)]).toEqual([s, ccaas.fingerprint(s)]);
   });
 
-  t('composeKey / parseKey 逐条相同', () => {
+  t('composeKey 与 parseKey 逐条相同', () => {
     ccaas.registerResourceKinds(KINDS);
     try {
       for (const [kind, segs] of SEGMENT_CASES) {
@@ -83,7 +83,7 @@ describe('本仓 ↔ kedge-ccaas resource-core', () => {
     }
   });
 
-  t('composeKey 在段值含分隔符时两侧都抛', () => {
+  t('composeKey 在段值含分隔符时两侧都抛出错误', () => {
     ccaas.registerResourceKinds(KINDS);
     try {
       expect(() => composeKey('conf-fixed', ['a/b', 'c', 'd'])).toThrow();
@@ -93,7 +93,7 @@ describe('本仓 ↔ kedge-ccaas resource-core', () => {
     }
   });
 
-  t('对账四态的分堆相同', () => {
+  t('对账四态的分组相同', () => {
     ccaas.registerResourceKinds(KINDS);
     try {
       const prev = [
@@ -105,7 +105,7 @@ describe('本仓 ↔ kedge-ccaas resource-core', () => {
         { key: 'a/b/1', fingerprint: 'f1' }, // 未变
         { key: 'a/b/2', fingerprint: 'CHANGED' }, // 已修订
         { key: 'a/b/4', fingerprint: 'f4' }, // 新增
-        // a/b/3 没了 —— 配不上
+        // a/b/3 在新批中不存在，属于无法配对
       ];
       const mine = reconcile(prev, next, () => K.mintId('conf-fixed', { now: () => 0, rand: () => 0 }));
       const theirs = ccaas.reconcile(prev, next, 'conf-fixed', { now: () => 0, rand: () => 0 });
@@ -122,10 +122,10 @@ describe('本仓 ↔ kedge-ccaas resource-core', () => {
   });
 });
 
-describe('本仓 ↔ kedge-book-mcp resource_core.py', () => {
+describe('本仓库与 kedge-book-mcp resource_core.py 的一致性', () => {
   const available = !!PY && existsSync(PY);
   const t = available ? it : it.skip;
-  if (!available) console.warn('[conformance] 跳过 Python 比对:设 BOOK_MCP_RESOURCE_CORE 指向 resource_core.py');
+  if (!available) console.warn('[conformance] 跳过 Python 比对：请设置 BOOK_MCP_RESOURCE_CORE 指向 resource_core.py');
 
   t('fingerprint 逐条相同', () => {
     const script = `
@@ -136,9 +136,9 @@ print(json.dumps([rc.fingerprint(t) for t in json.loads(sys.stdin.read())]))
 `;
     const out = execFileSync('python3', ['-c', script], { input: JSON.stringify(TEXTS), encoding: 'utf8' });
     const theirs: string[] = JSON.parse(out);
-    // `𝄞` 那条是这一组里唯一一条**已经报过警**的:Python 按码点迭代会与 JS 的
-    // 码元差一个,`resource_core.py` 为此显式走了 utf-16-le。语料里今天一个 BMP 外
-    // 字符都没有,所以它是那种「不会当场炸」的错 —— 出现第一个 𝑥 时整批判成「改过」。
+    // `𝄞` 这一条是这组语料中唯一一条曾经报告过问题的：Python 按码点迭代，与 JS 的码元数相差一个，
+    // `resource_core.py` 为此显式采用了 utf-16-le。语料中目前没有任何 BMP 外字符，
+    // 因此这是一种不会立即暴露的错误：出现第一个 BMP 外字符时，整批会被判定为已修订。
     TEXTS.forEach((s, i) => expect([s, fingerprint(s)]).toEqual([s, theirs[i]]));
   });
 });

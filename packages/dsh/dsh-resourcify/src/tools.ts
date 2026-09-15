@@ -9,7 +9,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { defineTool, type InferValue, type JsonValueSchemaSpec } from '@deepseek-ai/dsh-tools';
 import { isIsoDate, isNomination, nominationInScope, type Nominated, type Registry } from '@kedge-agentic/resourcify';
 
-/** dsh 的 JSON 值类型,经它导出的推断类型拿到,不直接依赖 dsh-util-values。 */
+/** dsh 的 JSON 值类型，通过其导出的推断类型取得，不直接依赖 dsh-util-values。 */
 type JsonValue = InferValue<JsonValueSchemaSpec>;
 
 export const TOOL_NAMES = ['resourcify_find', 'resourcify_get', 'resourcify_view', 'resourcify_current_value', 'resourcify_nominate'] as const;

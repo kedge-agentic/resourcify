@@ -14,6 +14,6 @@ The seven [resourcify](https://github.com/kedge-agentic/resourcify) skills, pack
 
 Each skill is a directory bundle `<name>/SKILL.md` with `name` and `description` frontmatter, calls only the `resourcify` CLI, and uses no harness-specific feature. Point any host that reads `SKILL.md` files at this package's directory, or use a host bundle such as `@kedge-agentic/dsh-resourcify`.
 
-七个 resourcify skill 的包。每个 skill 是一个 `<name>/SKILL.md` 目录，frontmatter 带 `name` 与 `description`，只调 `resourcify` CLI，不用任何宿主专有特性。任何读 `SKILL.md` 的宿主都能直接指向这个包的目录，或者使用宿主 bundle（如 `@kedge-agentic/dsh-resourcify`）。
+七个 resourcify skill 的包。每个 skill 是一个 `<name>/SKILL.md` 目录，frontmatter 带 `name` 与 `description`，只调用 `resourcify` CLI，不使用任何宿主专有特性。任何读取 `SKILL.md` 的宿主都可以直接指向本包的目录，或使用宿主 bundle（如 `@kedge-agentic/dsh-resourcify`）。
 
 Apache-2.0.

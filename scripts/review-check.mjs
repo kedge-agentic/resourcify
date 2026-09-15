@@ -1,5 +1,5 @@
 // Regression checks for the five reproduced review findings.
-// Run after npm run build: node docs/review-check.mjs
+// Run after npm run build: node scripts/review-check.mjs
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

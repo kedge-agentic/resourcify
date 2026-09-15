@@ -1,8 +1,8 @@
 /**
- * 支持性系统的接入契约 —— §10.4 的三个接口:**变更订阅 · 提名入口 · advisory 槽**。
+ * 支持性系统的接入契约，即 §10.4 的三个接口：变更订阅、候选入口、advisory 槽位。
  *
- * 写权限规则(这一条是整节的支点):**分析器对 L4 与 KG 没有直接写权限**,只有印刷线索例外。
- * 它产**提名**与 advisory,不产决定 —— 所以它的误差不会绕过人工裁定。
+ * 写入权限规则是整节的支点：分析器对 L4 与事实库没有直接写入权限，只有印刷线索例外。
+ * 它产生候选与 advisory，不产生裁定，因此它的误差不会绕过人工裁定。
  */
 import { isProvenance, type Entry, type Provenance } from './entry.js';
 import { isIsoDate } from './facts.js';
@@ -17,7 +17,7 @@ export interface Change {
   at: string;
 }
 
-/** 比两批条目,产变更记录。**只看 fingerprint 与有没有** —— 伴随信息的变化另算。 */
+/** 比较两批条目，产出变更记录。只比较 fingerprint 与条目是否存在；伴随信息的变化另行处理。 */
 export function diffEntries(before: readonly Entry[], after: readonly Entry[], at: string): Change[] {
   const prev = new Map(before.map((e) => [e.id, e]));
   const out: Change[] = [];
@@ -29,9 +29,9 @@ export function diffEntries(before: readonly Entry[], after: readonly Entry[], a
   return out;
 }
 
-// ---------------------------------------------------------------- 提名入口
+// ---------------------------------------------------------------- 候选入口
 
-/** 事实类提名。**与内容类分开一个队列**(§10.1):裁定者不同、错误代价也不同。 */
+/** 事实类候选。与内容类候选使用不同的队列（§10.1）：裁定者不同，错误的代价也不同。 */
 export type FactNomination =
   | { type: 'fact'; subject: string; attribute: string; value: string; from: string; to?: string | null }
   | { type: 'entity-link'; name: string; entityId: string }
@@ -39,7 +39,7 @@ export type FactNomination =
 
 export interface Nominated {
   n: FactNomination;
-  /** **依据必须写得下来。** 写不下来的不叫提名,叫猜。 */
+  /** 依据必须能够写出。无法写出依据的不是候选，而是推测。 */
   basis: string;
   provenance: Provenance;
   evidence: string;
@@ -48,7 +48,7 @@ export interface Nominated {
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 
-/** 不可信的提名输入进队列前先验形状。 */
+/** 不可信的候选输入进入队列前先校验形状。 */
 export function isNomination(value: unknown): value is Omit<Nominated, 'at'> {
   if (!value || typeof value !== 'object') return false;
   const item = value as Record<string, unknown>;
@@ -63,26 +63,27 @@ export function isNomination(value: unknown): value is Omit<Nominated, 'at'> {
   return false;
 }
 
-/** 证据决定提名可见性;advisory 的目标也要在范围内。 */
+/** 证据决定候选的可见性；advisory 的目标也必须在范围内。 */
 export function nominationInScope(item: Pick<Nominated, 'n' | 'evidence'>, ids: ReadonlySet<string>): boolean {
   return ids.has(item.evidence) && (item.n.type !== 'advisory' || ids.has(item.n.id));
 }
 
 /**
- * 呈现顺序:**依据强度,强的在前;`model:*` 排最后**。
- * 整页级抽取的误配率是两位数(17–27%),与逐条查看的 0–1% 差一个数量级 —— 混在一批里呈现,人会用同一个速度滑过去。
+ * 呈现顺序：按依据强度排序，强的在前，`model:*` 排在最后。
+ * 整页级抽取的误配率为两位数（17 至 27 个百分点），与逐条查看的 0 至 1 个百分点相差一个数量级。
+ * 混在同一批中呈现，裁定者会以同一速度浏览。
  */
 const RANK: Record<string, number> = { printed: 0, human: 1, derived: 2, ocr: 3, 'model:per-item': 4, 'model:page-transcription': 5 };
 export function sortNominations(ns: readonly Nominated[]): Nominated[] {
   return [...ns].sort((a, b) => (RANK[a.provenance] ?? 9) - (RANK[b.provenance] ?? 9));
 }
 
-// ---------------------------------------------------------------- advisory 槽
+// ---------------------------------------------------------------- advisory 槽位
 
 /**
- * 反查提及 —— 事实变了,哪些资源在讲它。
- * **成本随语料线性增长**(§12.10),所以只在声明了 `mentions` 的 kind 上跑。
- * 产出的是 **advisory 提名**,不是 advisory:分析器没有直接写权限。
+ * 反查提及：事实变更后，找出哪些资源提及了它。
+ * 成本随语料线性增长（§12.10），因此只在声明了 `mentions` 的 kind 上运行。
+ * 产出的是警示候选，不是 advisory：分析器没有直接写入权限。
  */
 export function sweepMentions(entries: readonly Entry[], needle: string, mentionKinds: readonly string[]): Array<{ entry: Entry; where: string }> {
   const out: Array<{ entry: Entry; where: string }> = [];
@@ -95,8 +96,8 @@ export function sweepMentions(entries: readonly Entry[], needle: string, mention
 }
 
 /**
- * **advisory 的精度要求高于召回**(§12.9)。误报一多 agent 会一律忽略 —— 到那时正确的警示也没用了。
- * 所以低置信度的**只进队列、不上返回**,代价是漏报。
+ * advisory 的精度要求高于召回（§12.9）。误报过多时 Agent 会一律忽略，正确的警示随之失效。
+ * 因此低置信度的候选只进入队列，不随条目返回，代价是漏报。
  */
 export function admissibleAdvisory(n: Nominated): boolean {
   return n.provenance === 'printed' || n.provenance === 'human';

@@ -1,17 +1,17 @@
 /**
- * `@kedge-agentic/resourcify` —— 框架那一半。**判据归实例,不在这里。**
+ * `@kedge-agentic/resourcify`，框架的一侧。判定规则归实例，不在本包中。
  *
- * 分四层,依赖单向(`test/layering.test.ts` 钉着):
+ * 分为四层，依赖单向（由 `test/layering.test.ts` 强制）：
  *
- * | 层 | 管什么 | 不许碰 |
+ * | 层 | 职责 | 不得引用 |
  * |---|---|---|
- * | `domain/` | 身份、对账、伴随信息、验收、入口层、事实 —— 纯规则 | node:*、全局状态、别的层 |
- * | `store/` | 持久化端口 `Store`(异步)与两个实现 `FsStore` / `MemoryStore` | app、cli |
- * | `app/` | 用例:输入参数、输出结果对象 | node:fs、console、process.exit |
- * | `cli/` `http/` | 适配器:argv / HTTP → 用例 → 打印 | 业务规则 |
+ * | `domain/` | 身份、对账、伴随信息、验收、入口层、事实，全部为纯规则 | node:*、全局状态、其他层 |
+ * | `store/` | 持久化端口 `Store`（异步）与两个实现 `FsStore`、`MemoryStore` | app、cli |
+ * | `app/` | 用例：输入参数，输出结果对象 | node:fs、console、process.exit |
+ * | `cli/` `http/` | 适配器：argv 或 HTTP 到用例再到输出 | 业务规则 |
  *
- * 这个包**必须 framework-free**:core 一旦 import 任何非 node 内置的运行时依赖,分层测试让构建失败。
- * 宿主框架的绑定由消费方自己维护;标准 MCP 在 `@kedge-agentic/resourcify-mcp`。
+ * 本包不依赖任何框架：core 一旦引用任何非 Node 内置的运行时依赖，分层测试会使构建失败。
+ * 宿主框架的绑定由消费方自行维护；标准 MCP 在 `@kedge-agentic/resourcify-mcp` 中。
  */
 export * from './domain/kind.js';
 export * from './domain/entry.js';

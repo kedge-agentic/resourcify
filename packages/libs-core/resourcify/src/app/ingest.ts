@@ -1,7 +1,7 @@
 /**
- * ③ ingest 那条线的用例:登记原件 → staging → 对账 → 验收 → 写盘 → 建索引。
+ * 写入路径的用例：登记原件、staging、对账、验收、写入、建立索引。
  *
- * 三条纪律(§5③):产出目录先清空再写;注册表的门开在写盘之前;判据变更即迁移。
+ * 三条约束：产出目录先清空再写入；注册表的检查在写入之前执行；判定规则变更即视为迁移。
  */
 import type { Segment } from '../domain/kind.js';
 import type { Candidate, CandidateFile, Entry, Staged } from '../domain/entry.js';
@@ -19,13 +19,13 @@ export interface SourceAddInput {
   kind: string;
   segments: readonly Segment[];
   locator: string;
-  /** 原件的字节指纹与大小。取字节是适配器的事 —— locator 可能是路径、桶、纸本。 */
+  /** 原件的字节指纹与大小。读取字节由适配器负责，locator 可以是路径、对象存储或纸质材料。 */
   bytes: { hash: string; extent: number };
   title?: string;
   mediaType?: string | null;
   docNumber?: string | null;
   validity?: { from?: string | null; to?: string | null; basis?: string | null };
-  /** §6.5 · 废止清单里出现的旧文号 —— 印刷线索,直接建边,不进队列。 */
+  /** 废止清单中出现的旧文号。属于印刷来源，直接建立关系，不进入队列。 */
   supersedes?: readonly string[];
   supersedesText?: string;
 }
@@ -41,10 +41,10 @@ export async function sourceAdd(ctx: Context, input: SourceAddInput): Promise<So
   const hit = existing.find((e) => e.key === key);
   if (hit) {
     if (hit.fingerprint === input.bytes.hash) return { status: 'existing', entry: hit };
-    // 位置一样、字节不同 = 段切少了(版次没进 key)。自动铸新的会让两版共用一个位置。
+    // 位置相同而字节不同，说明段位不足（版次未进入 key）。自动生成新 id 会使两个版次共用一个位置。
     throw new Blocked(
-      `'${key}' 已登记为 ${hit.id},但字节指纹不同(${hit.fingerprint.slice(0, 12)}… vs ${input.bytes.hash.slice(0, 12)}…)。\n` +
-        '这是新版次 —— 但 key 没有能区分版次的段,另铸会撞键。走 add-kind 补那一段。',
+      `'${key}' 已登记为 ${hit.id}，但字节指纹不同（${hit.fingerprint.slice(0, 12)}… 与 ${input.bytes.hash.slice(0, 12)}…）。\n` +
+        '这是一个新版次，而 key 没有能区分版次的段，另行生成 id 会造成位置冲突。请通过 add-kind 补充该段。',
     );
   }
   const entry: Entry = {
@@ -59,15 +59,15 @@ export async function sourceAdd(ctx: Context, input: SourceAddInput): Promise<So
       extent: input.bytes.extent,
       acquiredAt: day(ctx),
       mediaType: input.mediaType ?? null,
-      docNumber: input.docNumber ?? null, // 单列。废止清单、引用、冲突提名都靠它对上。
-      validity: { from: input.validity?.from ?? null, to: input.validity?.to ?? null, basis: input.validity?.basis ?? null }, // 取不到就置空,不推测。
+      docNumber: input.docNumber ?? null, // 单独列出。废止清单、引用、冲突候选都依据它匹配。
+      validity: { from: input.validity?.from ?? null, to: input.validity?.to ?? null, basis: input.validity?.basis ?? null }, // 取不到时置空，不推测。
     },
   };
-  // 先把旧文号都找齐再写盘 —— 找不到就一个字都不写。
+  // 先找齐全部旧文号再写入。任一文号找不到时不写入任何内容。
   const all = [...existing, entry];
   const edges = (input.supersedes ?? []).filter(Boolean).map((doc) => {
     const old = all.find((e) => (e.data as { docNumber?: string } | undefined)?.docNumber === doc);
-    if (!old) throw new Error(`--supersedes ${doc} 找不到对应的 source —— 先把旧版登记进来,或者核对文号`);
+    if (!old) throw new Error(`--supersedes ${doc} 找不到对应的原件。请先登记旧版，或核对文号。`);
     return { from: old.id, to: entry.id, doc };
   });
 
@@ -91,33 +91,33 @@ export interface IngestInput {
   kind: string;
   file: CandidateFile;
   extractorVersion?: string;
-  /** 每条记录的 sourceId 都要对得上,而且那条 source 必须登记过。I8 的门开在这里比开在验收更早。 */
+  /** 每条记录的 sourceId 都必须匹配，且该原件必须已登记。I8 的检查在此处执行，早于验收。 */
   sourceId?: string;
 }
 
 export async function ingest(ctx: Context, input: IngestInput): Promise<{ staged: number }> {
   const { store, kinds } = ctx;
   const { kind, file } = input;
-  if (!kinds.has(kind)) throw new Error(`'${kind}' 未声明 —— 先走 add-kind`);
-  if (file.kind && file.kind !== kind) throw new Error(`候选文件说自己是 '${file.kind}',与 --kind ${kind} 不符`);
+  if (!kinds.has(kind)) throw new Error(`'${kind}' 未声明。请先通过 add-kind 声明。`);
+  if (file.kind && file.kind !== kind) throw new Error(`候选文件声明的 kind 为 '${file.kind}'，与 --kind ${kind} 不符`);
   const extractorVersion = input.extractorVersion ?? file.extractorVersion;
-  if (!extractorVersion) throw new Error('缺 --extractor-version —— 判据变更即迁移,没有版本就对不出「这是同一版判据吗」');
+  if (!extractorVersion) throw new Error('缺少 --extractor-version。判定规则变更即视为迁移，没有版本号就无法判断两轮产出是否来自同一版判定规则。');
 
-  // 判据失效要出声:这一轮产出 0 条而上一轮不是 0,当作异常,不当作「这批材料没有」。
+  // 判定规则失效必须显式报告：本轮产出 0 条而上一轮不为 0，视为异常，不视为「这批材料没有内容」。
   const before = (await store.entries(kind).read()).length;
-  if (file.records.length === 0 && before > 0) throw new Blocked(`判据这一轮产出 0 条,上一轮有 ${before} 条 —— 当作判据失效处理,不当作「这批材料没有」`);
+  if (file.records.length === 0 && before > 0) throw new Blocked(`判定规则本轮产出 0 条，上一轮有 ${before} 条。按判定规则失效处理，不视为「这批材料没有内容」。`);
 
   if (input.sourceId) {
-    if (!(await allIds(ctx)).has(input.sourceId)) throw new Error(`--source ${input.sourceId} 没有登记 —— 先 resourcify source add`);
+    if (!(await allIds(ctx)).has(input.sourceId)) throw new Error(`--source ${input.sourceId} 未登记。请先运行 resourcify source add。`);
     const wrong = file.records.filter((r) => !(r.sources ?? []).some((x) => x.sourceId === input.sourceId));
-    if (wrong.length) throw new Error(`${wrong.length} / ${file.records.length} 条记录的 sources[] 里没有 ${input.sourceId}(例:${JSON.stringify(wrong[0].segments)})`);
+    if (wrong.length) throw new Error(`${wrong.length} / ${file.records.length} 条记录的 sources[] 中没有 ${input.sourceId}（例：${JSON.stringify(wrong[0].segments)}）`);
   }
 
   const external = kinds.externalFingerprint(kind);
   if (external) {
-    // 框架算不了就**要判据交**,不能留空 —— 留空的话对账每一条都是「改过」。
+    // 框架无法计算时必须由判定规则提交，不能留空。留空时对账会把每一条都判定为已修订。
     const missing = file.records.filter((r) => !r.fingerprint);
-    if (missing.length) throw new Error(`'${kind}' 的指纹输入不在条目里(${external}),框架算不了 —— 候选记录要自带 fingerprint,${missing.length} / ${file.records.length} 条没带。`);
+    if (missing.length) throw new Error(`'${kind}' 的指纹输入不在条目内（${external}），框架无法计算。候选记录必须自带 fingerprint，${missing.length} / ${file.records.length} 条缺少该字段。`);
   }
   const records: Staged[] = file.records.map((r) => {
     const s: Staged = { key: kinds.composeKey(kind, r.segments), kind, title: r.title, description: r.description, data: r.data, sources: r.sources, provenance: r.provenance, extractorVersion, origin: r.origin, fingerprint: '' };
@@ -133,21 +133,21 @@ export async function ingest(ctx: Context, input: IngestInput): Promise<{ staged
 export interface ReconcileResult {
   line: string;
   unmatched: number;
-  /** 非空 = 挡住了:对账文件写在这里,resolved 没写。 */
+  /** 非空表示对账未通过：对账报告写入该路径，resolved 未写入。 */
   report?: string;
 }
 
-/** 四态对账。**配不上就停**,产对账文件与待裁定队列,不写 resolved。`against` 指上一版产物的注册表。 */
+/** 四态对账。存在无法配对的记录时停止，产出对账报告与待裁定队列，不写 resolved。`against` 指上一版产物的注册表。 */
 export async function reconcileStaged(ctx: Context, input: { kind: string; against?: Store }): Promise<ReconcileResult> {
   const { store, kinds } = ctx;
   const { kind } = input;
   const staged = await store.staging(kind).read();
-  if (!staged) throw new Error(`没有 staging —— 先跑 resourcify ingest --kind ${kind}`);
-  // **已注销的不参加对账。** 它们是人裁定过的结果;不排掉的话每跑一次都会重新报一次「配不上」。
+  if (!staged) throw new Error(`没有 staging。请先运行 resourcify ingest --kind ${kind}。`);
+  // 已注销的条目不参与对账。它们是人工裁定的结果；不排除时每次对账都会重新报告为无法配对。
   const retired = (await store.marks.read()).status ?? {};
   const previous: Staged[] = (await (input.against ?? store).entries(kind).read()).filter((e) => retired[e.id] !== 'retired');
 
-  // 把上一轮已经铸过、并且**印在待裁定队列里给人看过**的 id 带回来。
+  // 恢复上一轮已生成、并且已在待裁定队列中呈现给人工查看的 id。
   const minted = await store.minted(kind).read();
   for (const rec of staged.records) if (!rec.id && minted[rec.key]) rec.id = minted[rec.key];
 
@@ -175,7 +175,7 @@ export interface ValidateResult {
   ok: boolean;
 }
 
-/** 验收对过账的产物;没有就验已写盘的。 */
+/** 验收已对账的产物；没有时验收已写入的条目。 */
 export async function validateStaged(ctx: Context, kind: string): Promise<ValidateResult> {
   const resolved = await ctx.store.resolved(kind).read();
   const entries = resolved ? resolved.entries : await ctx.store.entries(kind).read();
@@ -195,22 +195,22 @@ export interface CommitResult {
 export async function commit(ctx: Context, kind: string): Promise<CommitResult> {
   const { store } = ctx;
   const resolved = await store.resolved(kind).read();
-  if (!resolved) throw new Error('没有对过账的产物 —— 不许在没跑对账的情况下写盘');
-  // **这道门是 ③ 在 ⑤ 之前的落点。** 一份上一轮留下的 resolved 会让 commit 在对账正挡着的时候照样写盘。
+  if (!resolved) throw new Error('没有已对账的产物。未经对账不得写入。');
+  // 这道检查保证注册表的检查在写入之前执行。上一轮遗留的 resolved 会使 commit 在对账未通过时照常写入。
   const current = await store.stagingFingerprint(kind);
   if (current !== undefined && resolved.stagedFingerprint !== current) {
-    throw new Blocked(`对的不是当前这一批 staging —— 上一次对账要么没跑,要么被「配不上」挡住了。\n**不写盘。** 先 resourcify reconcile --kind ${kind}。`);
+    throw new Blocked(`对账结果对应的不是当前这一批 staging：上一次对账未运行，或因存在无法配对的记录而停止。不写入。请先运行 resourcify reconcile --kind ${kind}。`);
   }
   const before = await store.entries(kind).read();
   const toWrite = withRetired(resolved.entries, before, (await store.marks.read()).status);
   const errors = validateKind(ctx.kinds, kind, toWrite, await allIds(ctx)).filter((f) => f.severity === 'error');
   if (errors.length) throw new Blocked(`提交验收失败：${errors.length} 项错误。\n${summarize(errors).map((row) => `${row.check}: ${row.sample}`).join('\n')}`);
 
-  await store.minted(kind).write({}); // 进了注册表就不需要这张表了 —— 留着会变成第二个 id 真源。
-  await store.changes.append(diffEntries(before, resolved.entries, stamp(ctx))); // §10.4 · 变更订阅
+  await store.minted(kind).write({}); // 进入注册表后不再需要这张表。保留会形成第二份 id 声明。
+  await store.changes.append(diffEntries(before, resolved.entries, stamp(ctx))); // 变更订阅
   const shards = await store.entries(kind).write(toWrite, resolved.extractorVersion);
   const relations = await store.relations.read();
-  await store.closure.write(buildClosure(relations)); // 闭包在这里整层物化。不缓存。
+  await store.closure.write(buildClosure(relations)); // 闭包在此处整层物化，不缓存。
   return { written: resolved.entries.length, kept: toWrite.length - resolved.entries.length, shards, relations: relations.length };
 }
 
@@ -232,7 +232,7 @@ export interface Keystat {
   collisions: Array<[string, number]>;
 }
 
-/** 撞键与分隔符统计 —— **定段位之前实跑一遍**,不凭印象。 */
+/** 位置冲突与分隔符统计。确定段位之前对样本实际统计一遍，不凭印象决定。 */
 export function keystat(ctx: Context, kind: string, records: readonly Candidate[], separators: readonly string[]): Keystat {
   const values = records.flatMap((r) => r.segments.map((s) => (s === null || s === undefined ? '' : String(s))));
   const count = new Map<string, number>();

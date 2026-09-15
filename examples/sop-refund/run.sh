@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 客服退款 SOP —— 六个 skill 走一遍，端到端。
+# 客服退款 SOP：端到端执行六个 skill。
 #
 #   examples/sop-refund/run.sh
 #
-# 语料是这个目录里的两份 markdown，不依赖任何外部资产，所以在干净 clone 上也能跑。
+# 语料为本目录内的两份 Markdown 文件，不依赖任何外部资产，因此可以在全新检出的仓库上运行。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -14,15 +14,15 @@ h() { printf '\n\033[1m── %s\033[0m\n' "$*"; }
 rm -rf "$REG"; mkdir -p "$REG"
 cp "$HERE/kinds.json" "$HERE/coverage.json" "$REG/"
 
-h "① model-scenarios —— 产物是 scenarios.md 与 coverage.json，人写的，不是命令"
+h "① model-scenarios：产物是 scenarios.md 与 coverage.json，由人工编写，不是命令"
 sed -n '1,12p' "$HERE/scenarios.md"
 
-h "② add-kind —— 定稿前实跑一遍撞键与分隔符统计"
+h "② add-kind：定稿前实际运行一次位置冲突与分隔符统计"
 node "$HERE/extract.mjs" "$HERE/材料/退款操作规程-2024.md" src_PROBE step > "$REG/probe.json"
 r keystat --kind sop-step --sample "$REG/probe.json" --candidate-sep '/' --candidate-sep '·' --candidate-sep '|'
 r validate --kind sop-step --fixtures "$ROOT/packages/libs-core/resourcify/fixtures/sop-step" | tail -2
 
-h "③ ingest（2024 版）—— 登记原件 → 跑判据 → 对账 → 验收 → 写盘"
+h "③ ingest（2024 版）：登记原件、运行判定规则、对账、验收、写入"
 r source add --kind source --locator "$HERE/材料/退款操作规程-2024.md" \
   --segment 客服规 --segment '客服规〔2024〕7号' \
   --title '跨境订单退款操作规程' --doc-number '客服规〔2024〕7号' \
@@ -40,13 +40,13 @@ for L in stage step; do
   r index build --kind $K
 done
 
-h "⑤ explore —— ls 定范围 → grep → cut -f1 顺回 id"
+h "⑤ explore：用 ls 确定范围，用 grep 检索，用 cut -f1 取回 id"
 ls "$REG/sop-step/index/跨境退款/"
 grep -i '审批' "$REG/sop-step/index/跨境退款/审批.tsv" | cut -f1,2
 
-h "③ 再跑一次（2026 版）—— 流程重组：受理→初审，少了一步，金额门槛改了"
-# --supersedes 走的是**印刷线索**：2026 版正文里写着废止 2024 版的文号。
-# §6.5：这一条直接建边，不进队列 —— 进队列的是「没提旧文件但讲同一段流程」那种推断。
+h "③ 再次运行（2026 版）：流程重组，「受理」改为「初审」，减少一步，金额门槛调整"
+# --supersedes 依据的是印刷线索：2026 版正文中写明废止 2024 版的文号。
+# 这类关系直接建立，不进入队列；进入队列的是「未提及旧文件但描述同一段流程」这类推断。
 r source add --kind source --locator "$HERE/材料/退款操作规程-2026.md" \
   --segment 客服规 --segment '客服规〔2026〕3号' \
   --title '跨境订单逆向交易差错处理规程' --doc-number '客服规〔2026〕3号' \
@@ -63,15 +63,15 @@ for L in stage step; do
   set +e; r reconcile --kind $K; echo "  退出码 $?"; set -e
 done
 
-h "④ reconcile —— 逐条呈现，不替人决定"
+h "④ reconcile：逐条呈现，不代替人工决定"
 r reconcile --pending --kind sop-stage | sed -n '1,26p'
 
-h "④ 裁定 —— 阶段级建边（跨层级重组，逐条对不上），步子项按继承拿答案"
+h "④ 裁定：在阶段层级建立取代关系（跨层级重组，无法逐条对应），步骤子项按继承取得答案"
 OLD_STG=$(node --input-type=module -e "
 import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
 const r=await openRegistry('$REG');console.log(r.entries.find(e=>e.key==='跨境退款/受理').id)")
-# 新条目的 id 从 _staging/*.minted.json 拿 —— 对账在配不上时也铸 id，而那批 id
-# **已经印在待裁定队列里给人看过了**，所以它必须落盘、下一轮必须带回来。
+# 新条目的 id 从 _staging/*.minted.json 读取：对账在存在无法配对的记录时同样生成 id，
+# 这批 id 已经出现在待裁定清单中供人工查看，因此必须写入，并在下一轮带回。
 NEW_STG=$(node --input-type=module -e "
 import {FsStore} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
 console.log((await new FsStore('$REG').minted('sop-stage').read())['跨境退款/初审'])")
@@ -80,34 +80,34 @@ cat > "$REG/裁定-阶段.json" <<J
   "decisions": [
     { "key": "跨境退款/受理", "action": "supersededBy", "target": "$NEW_STG",
       "provenance": "human",
-      "basis": "2026 版把「受理」改名「初审」并把登记差错单那一步并进了业务系统；逐条对不上，在阶段这一层建边" }
+      "basis": "2026 版将「受理」改名为「初审」，并将登记差错单一步并入业务系统；无法逐条对应，在阶段层级建立取代关系" }
   ] }
 J
 r reconcile --apply "$REG/裁定-阶段.json"
 r reconcile --kind sop-stage && r validate --kind sop-stage | head -2 && r commit --kind sop-stage | head -1 && r index build --kind sop-stage
 
-h "④ 步这一层：3 条配不上。前两条按继承处理（阶段已建边），第三条是真的没了"
-r reconcile --pending --kind sop-step | grep -E '^\[|旧批有|新版同范围|　　|^\s+跨境退款' | head -14
+h "④ 步骤层级：3 条无法配对。前两条按继承处理（阶段已建立取代关系），第三条已无对应步骤"
+r reconcile --pending --kind sop-step | awk '/^\[2\//{exit} {print}'
 cat > "$REG/裁定-步.json" <<J
 { "kind": "sop-step", "by": "客服内容负责人",
   "decisions": [
     { "key": "跨境退款/受理/01", "action": "skip" },
     { "key": "跨境退款/受理/02", "action": "skip" },
     { "key": "跨境退款/受理/03", "action": "retire",
-      "reason": "登记差错单改由业务系统自动生成，新规程里没有对应的一步 —— 废止无替代" }
+      "reason": "登记差错单改由业务系统自动生成，新规程中没有对应的步骤；废止且无替代" }
   ] }
 J
 r reconcile --apply "$REG/裁定-步.json"
 
-h "两条 skip 的还挡着 —— commit 必须拒绝：对账正挡着的时候不许写盘"
+h "两条 skip 的记录仍未裁定，commit 必须拒绝：对账未通过时不得写入"
 set +e; r reconcile --kind sop-step >/dev/null 2>&1; r commit --kind sop-step; echo "  退出码 $?"; set -e
 
-h "把剩下两条也裁了（阶段已建边，子项按继承拿答案，所以这两条 retire）"
+h "裁定其余两条（阶段已建立取代关系，子项按继承取得答案，因此这两条 retire）"
 cat > "$REG/裁定-步2.json" <<J
 { "kind": "sop-step", "by": "客服内容负责人",
   "decisions": [
     { "key": "跨境退款/受理/01", "action": "retire",
-      "reason": "所属阶段「受理」已整体被「初审」取代，子项按继承拿答案，不逐条建边" },
+      "reason": "所属阶段「受理」已被「初审」整体取代，子项按继承取得答案，不逐条建立关系" },
     { "key": "跨境退款/受理/02", "action": "retire",
       "reason": "同上" }
   ] }
@@ -116,27 +116,27 @@ r reconcile --apply "$REG/裁定-步2.json"
 r reconcile --kind sop-step && r validate --kind sop-step | head -2
 r commit --kind sop-step | head -1; r index build --kind sop-step
 
-h "⑤ explore · I4 —— 读一条旧的，现行状态在同一个返回里"
+h "⑤ explore · I4：读取一条旧条目，现行状态在同一个返回中"
 r get "$OLD_STG" || true
 
-h "⑤ explore · S4 —— 要一串内容不要自己拼"
+h "⑤ explore · S4：需要成串内容时由服务方组装，不自行拼接"
 NEW_STG2=$(node --input-type=module -e "
 import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
 const r=await openRegistry('$REG');console.log(r.entries.find(e=>e.key==='跨境退款/初审').id)")
 r view "$NEW_STG2" --as-of 2026-09-15 | node -e "
 let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const v=JSON.parse(s);
 console.log('容器', v.container.entry.key, '· as-of', v.asOf);
-for (const i of v.items) console.log('  ', i.entry.key, '「'+i.entry.title+'」', i.replaces?'(替代了 '+i.replaces+')':'');
-for (const x of v.removed) console.log('   [移除]', x.key, '——', x.reason);})"
+for (const i of v.items) console.log('  ', i.entry.key, '「'+i.entry.title+'」', i.replaces?'（替代了 '+i.replaces+'）':'');
+for (const x of v.removed) console.log('   [移除]', x.key, '：', x.reason);})"
 
-h "⑥ curate-entry —— 使用者说「钱退不回来」，材料上印的是「逆向交易差错处理」"
+h "⑥ curate-entry：使用者的表述是「钱退不回来」，材料上印的是「逆向交易差错处理」"
 set +e; r entry find '客户说钱退不回来'; echo "  退出码 $?"
 r entry find '财务为了核对口径需要月结规则'; echo "  退出码 $?"
 set -e
 r findability misses
 r findability eval --out "$REG/eval-基线.json" | head -5
 
-h "⑥ 提名 → 采纳 → 重建 → 回归"
+h "⑥ 提交候选、采纳、重建、回归"
 STEP1=$(node --input-type=module -e "
 import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
 const r=await openRegistry('$REG');console.log(r.entries.find(e=>e.key==='跨境退款/初审/01').id)")
@@ -148,4 +148,4 @@ r entry adopt --index 1 >/dev/null; r entry adopt --index 1 >/dev/null
 r entry build
 r findability eval --baseline "$REG/eval-基线.json" | head -6
 
-h "跑完了。注册表在 $REG"
+h "运行完成。注册表位于 $REG"

@@ -16,7 +16,7 @@ import { apply, Config, PROMPT_TEXT, TOOL_NAMES } from '../src/index.js';
 
 const KINDS = {
   'web-step': { prefix: 'wst', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['data.text'] } },
-  /** 范围外的那一种 —— I7 的测点。 */
+  /** 范围外的一种资源，用于验证 I7。 */
   'web-answer': { prefix: 'wan', position: { segments: ['流程', '题'] }, fingerprint: { fields: ['data.text'] } },
 };
 
@@ -27,7 +27,7 @@ const tools: ToolDefinition[] = [];
 const sections: Array<{ name: string; text: string | ((c: { scope?: unknown }) => string) }> = [];
 const providers: SkillProvider[] = [];
 
-/** 只桩三个注册面;其余 Cordis 行为不在这份测试的范围里。 */
+/** 只模拟三个注册接口；其余 Cordis 行为不在本测试的范围内。 */
 const ctx = {
   tools: {
     register: (d: ToolDefinition) => {
@@ -74,19 +74,19 @@ beforeAll(async () => {
       { id: 'fact_private', subject: 'private', attribute: 'holder', value: 'SECRET', from: '2020-01-01', to: null, evidence: answerId, provenance: 'human', status: 'active' },
     ],
   });
-  // **只挂 web-step。** 答案那一种在同一份注册表里,但不在这个组合的范围内。
+  // 只挂载 web-step。答案类资源在同一份注册表中，但不在本组合的范围内。
   apply(ctx, Config({ registry: root, kinds: ['web-step'] }));
 });
 
 afterAll(() => root && rmSync(root, { recursive: true, force: true }));
 
-describe('注册面', () => {
-  it('五个工具,名字固定', () => {
+describe('注册接口', () => {
+  it('五个工具，名称固定', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([...TOOL_NAMES].sort());
     expect(JSON.stringify(tools.find((t) => t.name === 'resourcify_find')!.parameters)).toContain('"purpose"');
   });
 
-  it('Config 给默认值;registry 缺失时 apply 当场抛', () => {
+  it('Config 提供默认值；registry 缺失时 apply 立即抛出', () => {
     expect(Config({ registry: root }).skills).toBe(true);
     const saved = process.env.RESOURCIFY_REGISTRY;
     delete process.env.RESOURCIFY_REGISTRY;
@@ -106,39 +106,39 @@ describe('注册面', () => {
 });
 
 describe('工具', () => {
-  it('find:索引命中;声明不覆盖 → not-covered', async () => {
+  it('find：索引命中；声明不覆盖时返回 not-covered', async () => {
     expect(await call('resourcify_find', { purpose: '核对订单号' })).toMatchObject({ via: 'index', candidates: [{ id: stepId }] });
     expect(await call('resourcify_find', { purpose: '月结规则' })).toMatchObject({ empty: { result: 'not-covered' } });
   });
 
-  it('get:条目与伴随信息;范围外与不存在分得开(I7)', async () => {
+  it('get：条目与伴随信息；范围外与不存在可以区分（I7）', async () => {
     expect(await call('resourcify_get', { id: stepId })).toMatchObject({ entry: { key: '退款/01' }, companion: { status: 'active' } });
     expect(await call('resourcify_get', { id: answerId })).toMatchObject({ result: 'out-of-scope', kind: 'web-answer' });
     expect(await call('resourcify_get', { id: 'wst_NOPE' })).toMatchObject({ result: 'not-found' });
   });
 
-  it('view:asOf 要合法;容器没有子项时 items 为空', async () => {
+  it('view：asOf 必须合法；容器没有子项时 items 为空', async () => {
     expect(await call('resourcify_view', { containerId: stepId, asOf: '2026-09-15' })).toMatchObject({ asOf: '2026-09-15', items: [] });
     await expect(call('resourcify_view', { containerId: stepId, asOf: '2026-02-30' })).rejects.toThrow(/YYYY-MM-DD/);
   });
 
-  it('current-value:证据在范围内的才可见;查不到明说', async () => {
+  it('current-value：只有证据在范围内的事实可见；查询不到时显式返回 not-found', async () => {
     expect(await call('resourcify_current_value', { subject: '复核人', attribute: 'role-holder', asOf: '2026-09-15' })).toMatchObject({ value: '王芳', evidence: stepId });
     expect(await call('resourcify_current_value', { subject: 'private', attribute: 'holder' })).toMatchObject({ result: 'not-found' });
   });
 
-  it('nominate:只进队列;没依据的不收;证据在范围外的不收', async () => {
+  it('nominate：只进入队列；缺少依据的不接受；证据在范围外的不接受', async () => {
     const ok = { n: { type: 'advisory', id: stepId, text: 'check' }, basis: 'review', evidence: stepId };
     expect(await call('resourcify_nominate', { nominations: [ok] })).toMatchObject({ accepted: 1, queued: 1 });
     await expect(call('resourcify_nominate', { nominations: [{ n: ok.n, evidence: stepId }] })).rejects.toThrow(/basis/);
     await expect(call('resourcify_nominate', { nominations: [{ ...ok, evidence: answerId }] })).rejects.toThrow(/mount scope/);
-    // 而且它没有碰 KG。
+    // 并且未修改事实库。
     expect(await call('resourcify_current_value', { subject: 'x', attribute: 'y' })).toMatchObject({ result: 'not-found' });
   });
 });
 
 describe('skills', () => {
-  it('七个 skill 来自 @kedge-agentic/resourcify-skills,正文不含 frontmatter', async () => {
+  it('七个 skill 来自 @kedge-agentic/resourcify-skills，正文不含 frontmatter', async () => {
     const list = await providers[0].list({});
     const names = (Array.isArray(list) ? list : list.candidates).map((c) => c.name).sort();
     expect(names).toEqual(['add-kind', 'curate-entry', 'explore', 'import-doc', 'ingest', 'model-scenarios', 'reconcile']);

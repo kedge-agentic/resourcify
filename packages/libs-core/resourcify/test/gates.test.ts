@@ -1,6 +1,6 @@
 /**
- * 两道门。**两道都是跑例子时才炸出来的** —— 单元测试和验收指标全绿的时候，
- * 它们各自让一件不该发生的事静默发生了一次。
+ * 两道写入检查。两者都是在实际运行示例时才暴露的问题：单元测试与验收指标全部通过时，
+ * 它们各自让一件不应发生的事静默发生了一次。
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -58,14 +58,14 @@ function candidates(steps: Array<[string, string]>): string {
   return p;
 }
 
-/** 一轮完整的 ingest。`--source` 那道门这里不走（没登记 source），所以不传。 */
+/** 一轮完整的 ingest。此处不传 `--source`，因此不经过对应的检查。 */
 function cycle(steps: Array<[string, string]>): { code: number; out: string } {
   const p = candidates(steps);
   run(['ingest', '--kind', 'gate-step', '--from', p, '--extractor-version', 'gate/1']);
   return run(['reconcile', '--kind', 'gate-step']);
 }
 
-describe('commit 的门', () => {
+describe('commit 的检查', () => {
   it('rejects invalid sources without changing published entries or the change log', () => {
     setup();
     cycle([['01', 'Valid']]);
@@ -83,7 +83,7 @@ describe('commit 的门', () => {
     expect(readFileSync(entryPath, 'utf8')).toBe(before);
     expect(readFileSync(join(root, '_changes', 'log.jsonl'), 'utf8')).toBe(changes);
   });
-  it('对账正挡着的时候，commit **不许**写盘', () => {
+  it('对账未通过时，commit 不得写入', () => {
     setup();
     cycle([
       ['01', '核对订单号'],
@@ -92,31 +92,31 @@ describe('commit 的门', () => {
     run(['commit', '--kind', 'gate-step']);
     const before = readFileSync(join(root, 'gate-step', 'entries', '退款/01.json'), 'utf8');
 
-    // 删掉一条 → 配不上 → 对账停住、不写 resolved
+    // 删除一条，产生无法配对的记录，对账停止，不写 resolved。
     const blocked = cycle([['02', '确认可退期']]);
     expect(blocked.code).toBe(2);
 
-    // 这一步以前会成功：commit 读的是**上一轮**的 resolved，把对账挡住的那一批绕过去了。
+    // 这一步以前会成功：commit 读取的是上一轮的 resolved，绕过了对账未通过的这一批。
     const commit = run(['commit', '--kind', 'gate-step']);
     expect(commit.code).toBe(2);
     expect(commit.out).toMatch(/不是当前这一批 staging/);
     expect(readFileSync(join(root, 'gate-step', 'entries', '退款/01.json'), 'utf8')).toBe(before);
   });
 
-  it('对账通过时照常写盘', () => {
+  it('对账通过时正常写入', () => {
     setup();
     expect(cycle([['01', '核对订单号']]).code).toBe(0);
     expect(run(['commit', '--kind', 'gate-step']).code).toBe(0);
   });
 });
 
-describe('已铸未提交的 id', () => {
-  it('对账被挡住时铸的 id，下一轮必须**还是同一个**', () => {
+describe('已生成未提交的 id', () => {
+  it('对账未通过时生成的 id，下一轮必须保持不变', () => {
     setup();
     cycle([['01', '核对订单号']]);
     run(['commit', '--kind', 'gate-step']);
 
-    // 新增一条 + 删掉一条 → 新的那条铸了 id 并印进待裁定队列给人看
+    // 新增一条并删除一条：新增的一条生成了 id，并进入待裁定队列供人工查看。
     cycle([['02', '确认可退期']]);
     const pending = run(['reconcile', '--pending', '--kind', 'gate-step']).out;
     const shown = readFileSync(join(root, '_staging', 'gate-step.minted.json'), 'utf8');
@@ -124,8 +124,8 @@ describe('已铸未提交的 id', () => {
     expect(id).toMatch(/^gst_/);
     expect(pending).toContain('退款/02');
 
-    // 再跑一轮：**不能重铸**。重铸的话人照着队列写的裁定指向一个从不存在的 id，
-    // 而且不报错 —— 没有任何检查量得到「这个 target 是幽灵」。
+    // 再运行一轮：不得重新生成。重新生成时，人工依据队列写下的裁定会指向一个不存在的 id，
+    // 且不报错，没有任何检查能够发现该 target 不存在。
     cycle([['02', '确认可退期']]);
     const again = (JSON.parse(readFileSync(join(root, '_staging', 'gate-step.minted.json'), 'utf8')) as {
       ids: Record<string, string>;

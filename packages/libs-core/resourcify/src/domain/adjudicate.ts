@@ -1,8 +1,8 @@
 /**
- * 「配不上」与提名的队列 —— `reconcile --pending` / `--apply`。
+ * 无法配对记录的待裁定队列：`reconcile --pending` 与 `--apply`。
  *
- * **这一层的职责是呈现,不是决定。** 旧记录找不到位置意味着结构变了,任何自动决定
- * 都可能让一条既有引用悄悄指向别的东西,**而且不报错**。所以这里没有「自动处理完剩下的」。
+ * 这一层的职责是呈现，不是决定。旧记录找不到位置意味着结构发生了变化，任何自动决定
+ * 都可能使一条既有引用静默指向另一个对象，且不产生任何报错。因此这里不存在「自动处理剩余部分」的选项。
  */
 import type { Entry } from './entry.js';
 import type { Reconcilable, Reconciliation } from './reconcile.js';
@@ -13,7 +13,7 @@ export interface PendingItem {
   reason: 'duplicate' | 'missing';
   side: 'previous' | 'next';
   entries: Array<{ id?: string; fingerprint: string; origin?: string; title?: string }>;
-  /** 新批里同范围的条目,给人做旧新对照。 */
+  /** 新批中同范围的条目，供裁定者进行新旧对照。 */
   nearby: Array<{ key: string; id?: string; title?: string; state: string }>;
 }
 
@@ -25,8 +25,8 @@ export interface PendingFile {
 }
 
 /**
- * 把对账的第四态摊成队列项,并把**同范围的条目**带上 —— 没有旧新对照就是让人凭印象裁定。
- * 邻条的状态取自对账结果本身,不是「有没有 id」:新抽出来的那一批一条都没有 id。
+ * 把对账的第四态展开为队列项，并附带同范围的条目：没有新旧对照，裁定者只能凭印象裁定。
+ * 邻近条目的状态取自对账结果本身，而不是「是否有 id」：新抽取的一批全部没有 id。
  */
 export function toPending<T extends Reconcilable & { title?: string }>(r: Reconciliation<T>): PendingItem[] {
   const state = new Map<string, string>();
@@ -35,7 +35,7 @@ export function toPending<T extends Reconcilable & { title?: string }>(r: Reconc
   for (const x of r.added) state.set(x.key, '新增');
   const next = [...r.unchanged, ...r.modified.map((m) => m.after), ...r.added] as readonly T[];
   return r.unmatched.map((d) => {
-    // 直接同级一条都没有时**往上退一层再找**。「整页只有这一幅图」恰恰是最需要看到邻页的情况。
+    // 直接同级没有任何条目时向上退一层再查找。「整页只有这一幅图」正是最需要看到邻页的情况。
     const segs = d.key.split('/');
     let nearby: PendingItem['nearby'] = [];
     for (let up = 1; up < segs.length && !nearby.length; up += 1) {
@@ -57,8 +57,8 @@ export function toPending<T extends Reconcilable & { title?: string }>(r: Reconc
 }
 
 /**
- * **被引用多少处** —— 必须给出来。它决定这条决定的代价。
- * ponytail: 在注册表里全文搜 id 字符串。跨仓引用数不到 —— 数不到的那一部分**明说数不到**。
+ * 被引用的次数必须给出，它决定这条裁定的代价。
+ * ponytail: 在注册表内全文搜索 id 字符串。跨仓库的引用无法统计，无法统计的部分明确说明无法统计。
  */
 function referenceCount(id: string, all: readonly Entry[], relations: readonly Relation[]): { edges: number; entries: number } {
   return {
@@ -67,41 +67,41 @@ function referenceCount(id: string, all: readonly Entry[], relations: readonly R
   };
 }
 
-/** 固定四块。缺一块就等于在让人凭印象裁定。 */
+/** 固定四个部分。缺少任何一部分都等于让裁定者凭印象裁定。 */
 export function renderPending(file: PendingFile, all: readonly Entry[], relations: readonly Relation[]): string {
   const byId = new Map(all.map((e) => [e.id, e]));
   const L: string[] = [];
-  L.push(`# 待裁定 · ${file.kind}`, '', `${file.items.length} 条。**每一条都要人看过** —— 这里没有「自动处理完剩下的」。`, '');
+  L.push(`# 待裁定 · ${file.kind}`, '', `${file.items.length} 条。每一条都需要人工查看，不存在「自动处理剩余部分」的选项。`, '');
   file.items.forEach((it, i) => {
     L.push('```');
-    L.push(`[${i + 1}/${file.items.length}]  ${it.entries[0]?.id ?? '(未铸)'}   ${it.key}`);
+    L.push(`[${i + 1}/${file.items.length}]  ${it.entries[0]?.id ?? '（未生成）'}   ${it.key}`);
     L.push('─'.repeat(60));
     L.push('旧');
     for (const e of it.entries) {
       const full = e.id ? byId.get(e.id) : undefined;
-      L.push(`        标题:${e.title ?? full?.title ?? '—'}`);
-      L.push(`        指纹:${e.fingerprint}${e.origin ? `   来自 ${e.origin}` : ''}`);
+      L.push(`        标题：${e.title ?? full?.title ?? '（无）'}`);
+      L.push(`        指纹：${e.fingerprint}${e.origin ? `   来源 ${e.origin}` : ''}`);
       if (e.id) {
         const rc = referenceCount(e.id, all, relations);
-        L.push(`        被引用:边 ${rc.edges} 处 · 本注册表内条目 ${rc.entries} 处（**对外发出的数不到**）`);
+        L.push(`        被引用：关系 ${rc.edges} 处 · 本注册表内条目 ${rc.entries} 处（对外发出的引用无法统计）`);
       }
       const src = full?.sources?.[0]?.sourceId;
-      if (src) L.push(`        来源:${src}`);
+      if (src) L.push(`        来源：${src}`);
     }
     L.push('新版同范围的条目');
-    if (!it.nearby.length) L.push('        （同范围一条都没有 —— 整节可能被重组或删掉了）');
+    if (!it.nearby.length) L.push('        （同范围没有任何条目，整节可能已被重组或删除）');
     for (const n of it.nearby) L.push(`        ${n.key}  「${n.title ?? ''}」  ${n.state}`);
     L.push('依据');
-    L.push(it.reason === 'missing' ? '        旧批有、新批找不到位置 —— 结构变了（删、合并、编号重排）' : `        同批撞键（${it.side === 'next' ? '新批' : '旧批'}）—— 段切少了`);
+    L.push(it.reason === 'missing' ? '        旧批存在、新批找不到位置：结构发生了变化（删除、合并、编号重排）' : `        同批位置冲突（${it.side === 'next' ? '新批' : '旧批'}）：段位不足`);
     L.push('可选动作');
     L.push('        a) supersededBy → 指向 <新条目 id>');
-    L.push('        b) supersededBy → 指向 <容器 id>（整节重组，逐条对不上）');
+    L.push('        b) supersededBy → 指向 <容器 id>（整节重组，无法逐条对应）');
     L.push('        c) retire（废止无替代）');
-    L.push('        d) keep（判断为误报，**写理由**）');
+    L.push('        d) keep（判断为误报，必须填写理由）');
     L.push('        e) skip（本轮不决定）');
     L.push('```', '');
   });
-  L.push('---', '', '不预选默认动作。裁定写成 JSON 后:`resourcify reconcile --apply <裁定文件>`', '');
+  L.push('---', '', '不预选默认动作。裁定写成 JSON 后执行：`resourcify reconcile --apply <裁定文件>`', '');
   L.push('```json');
   L.push(JSON.stringify({ kind: file.kind, by: '<裁定人>', decisions: [{ key: file.items[0]?.key ?? '…', action: 'supersededBy', target: '<id>', provenance: 'human', basis: '<依据>' }] }, null, 2));
   L.push('```');
@@ -114,7 +114,7 @@ export interface Decision {
   target?: string;
   provenance?: Relation['provenance'];
   basis?: string;
-  /** `keep` 必须写理由 —— 写不出理由就选 `skip`。 */
+  /** `keep` 必须填写理由。无法写出理由时应选择 `skip`。 */
   reason?: string;
 }
 
@@ -128,7 +128,7 @@ export interface Decided {
   relations: Relation[];
   marks: Marks;
   closure: Closure;
-  /** 没裁定完的留在队列里 —— 清空队列不是目标。 */
+  /** 尚未裁定的项留在队列中。清空队列不是目标。 */
   rest: PendingItem[];
   log: unknown[];
   applied: number;
@@ -136,10 +136,10 @@ export interface Decided {
 }
 
 /**
- * 把裁定算成新的边、状态与闭包。**纯函数,不落盘** —— 落盘归用例层。
+ * 把裁定计算为新的关系、状态与闭包。这是纯函数，不写入；写入由用例层负责。
  *
- * - **取代 = `retired` + 一条出边**;**消失 = `retired` 无出边**。不新增状态取值。
- * - `id` 永不复用,`retired` 条目保留最后一次的 key、指纹、source。
+ * - 取代等于 `retired` 加一条出向关系；废止无替代等于 `retired` 且无出向关系。不新增状态取值。
+ * - `id` 永不复用，`retired` 的条目保留最后一次的 key、指纹与 source。
  */
 export function decide(adj: Adjudication, pending: PendingFile, all: readonly Entry[], relations: readonly Relation[], marks: Marks): Decided {
   const byKey = new Map(all.map((e) => [e.key, e]));
@@ -152,28 +152,28 @@ export function decide(adj: Adjudication, pending: PendingFile, all: readonly En
 
   for (const d of adj.decisions) {
     const item = pendingByKey.get(d.key);
-    if (!item) throw new Error(`裁定里的 '${d.key}' 不在待裁定队列里 —— 队列是哪一批出的问题的真源`);
+    if (!item) throw new Error(`裁定中的 '${d.key}' 不在待裁定队列中。队列是哪一批出现问题的唯一依据。`);
     const id = item.entries.find((e) => e.id)?.id ?? byKey.get(d.key)?.id;
     if (d.action === 'skip') {
       skipped += 1;
       continue;
     }
     if (d.action === 'keep') {
-      if (!d.reason) throw new Error(`'${d.key}' 选了 keep 但没写理由 —— 写不出理由就选 skip,不要为了清空队列选 keep`);
+      if (!d.reason) throw new Error(`'${d.key}' 选择了 keep 但未填写理由。无法写出理由时应选择 skip，不应为了清空队列而选择 keep。`);
       applied += 1;
       log.push({ key: d.key, id, action: 'keep', reason: d.reason });
       continue;
     }
-    if (!id) throw new Error(`'${d.key}' 没有 id —— 撞键那一类要先修抽取,不是在这里裁定`);
+    if (!id) throw new Error(`'${d.key}' 没有 id。位置冲突一类需要先修正抽取，不在此处裁定。`);
     if (d.action === 'retire') {
       status[id] = 'retired';
       applied += 1;
       log.push({ key: d.key, id, action: 'retire' });
       continue;
     }
-    if (!d.target) throw new Error(`'${d.key}' 选了 ${d.action} 但没给 --target`);
+    if (!d.target) throw new Error(`'${d.key}' 选择了 ${d.action} 但未提供 --target。`);
     rels.push({ from: id, type: d.action, to: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
-    // 取代 = retired + 出边;更正 = 原条目仍有效,不动状态。
+    // 取代等于 retired 加出向关系；更正时原条目仍然有效，状态不变。
     if (d.action === 'supersededBy') status[id] = 'retired';
     applied += 1;
     log.push({ key: d.key, id, action: d.action, target: d.target, provenance: d.provenance ?? 'human', basis: d.basis });

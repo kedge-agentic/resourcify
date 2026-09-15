@@ -1,4 +1,4 @@
-/** argv 解析。ponytail: `process.argv` 够用,不引 commander。 */
+/** argv 解析。ponytail: 直接解析 `process.argv`，不引入 commander。 */
 
 export interface Args {
   _: string[];
@@ -28,9 +28,9 @@ export const one = (a: Args, name: string): string | undefined => a.flags.get(na
 export const all = (a: Args, name: string): string[] => a.flags.get(name) ?? [];
 export function need(a: Args, name: string): string {
   const v = one(a, name);
-  if (!v) throw new Error(`缺 --${name}`);
+  if (!v) throw new Error(`缺少 --${name}`);
   return v;
 }
 
-/** 命令处理器:返回退出码,不给就是 0。要人判断的抛 `Blocked`(→ 2),其余错误抛 `Error`(→ 1)。 */
+/** 命令处理器：返回退出码，未返回时为 0。需要人工裁定的情况抛出 `Blocked`（退出码 2），其余错误抛出 `Error`（退出码 1）。 */
 export type Command = (root: string, a: Args) => Promise<number | void>;

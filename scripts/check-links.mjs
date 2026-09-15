@@ -1,4 +1,4 @@
-// 检查仓库内 Markdown 的相对链接是否都能解析。用法:node scripts/check-links.mjs
+// 检查仓库内 Markdown 的相对链接是否都能解析。用法：node scripts/check-links.mjs
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 
@@ -24,7 +24,7 @@ for (const file of walk(process.cwd())) {
   }
 }
 if (bad.length) {
-  console.error(`断链 ${bad.length} 处:\n${bad.join('\n')}`);
+  console.error(`断链 ${bad.length} 处：\n${bad.join('\n')}`);
   process.exit(1);
 }
 console.log('链接检查通过');

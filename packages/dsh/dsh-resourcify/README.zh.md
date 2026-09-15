@@ -24,7 +24,7 @@ dsh plugin --profile web add link:$PWD/packages/dsh/dsh-resourcify
   name: '@kedge-agentic/dsh-resourcify'
   config:
     registry: /srv/registry
-    kinds: [sop-stage, sop-step]     # 挂载范围;不给就挂全部声明的 kind
+    kinds: [sop-stage, sop-step]     # 挂载范围；未指定时挂载全部已声明的 kind
 ```
 
 使用 `dsh web --dump-config | grep resourcify` 核对，然后向 Agent 提出一个注册表覆盖的问题。

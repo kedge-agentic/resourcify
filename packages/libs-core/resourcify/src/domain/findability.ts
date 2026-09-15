@@ -1,32 +1,32 @@
 /**
- * 入口层与可达性 —— §11。
+ * 入口层与可达性（§11）。
  *
- * 前十节保证的都是**拿到 id 之后**的事;从一个任务出发能不能到达那条 id,八条不变量
- * 一条都没管。入口层是一层**完全可重建的派生物**,不进注册表:只指向已存在的 id,
- * 不铸 id、不改条目。一条错的别名不会让引用断裂,会让人根本到不了正确的那一条 ——
- * 而这件事**没有任何检查会报**,只有 §11.4 的 eval set 能发现。
+ * 前十节保证的都是取得 id 之后的性质；从一个任务出发能否到达对应的 id，八条不变量
+ * 都没有涉及。入口层是一层完全可重建的派生物，不进入注册表：它只指向已存在的 id，
+ * 不生成 id，不修改条目。一条错误的别名不会导致引用断裂，但会使使用者无法到达正确的条目，
+ * 而这件事没有任何检查会报告，只有 §11.4 的评估集能够发现。
  */
 import type { Entry, Provenance } from './entry.js';
 
 export interface Alias {
-  /** 任务的词(使用者的原话) */
+  /** 任务的用词（使用者的原话）。 */
   from: string;
-  /** 材料的词 */
+  /** 材料的用词。 */
   to: string;
-  /** **指回一次真实的未命中。** 指不回去的不加。 */
+  /** 指向一次真实的未命中记录。无法指回记录的别名不予加入。 */
   evidence: string;
   provenance: Provenance;
 }
 
 export interface Axis {
   name: string;
-  /** 取值 → 这一取值下的 id。**轴优先用印在材料上的属性**。 */
+  /** 取值到该取值下 id 列表的映射。轴优先使用材料上印刷的属性。 */
   values: Record<string, string[]>;
   provenance: Provenance;
 }
 
 export interface Entrypoint {
-  /** `model-scenarios` 第 1 步那一行的原话。 */
+  /** `model-scenarios` 第 1 步中该行的原文。 */
   scenario: string;
   ids: string[];
   provenance: Provenance;
@@ -45,20 +45,20 @@ export type Nomination =
   | ({ type: 'axis'; at: string; evidence: string } & Axis)
   | ({ type: 'entrypoint'; at: string; evidence: string } & Entrypoint);
 
-/** `model-scenarios` 表二。**「本轮覆盖?」不能留空** —— 它是 S5 里 `not-covered` 的唯一依据。 */
+/** `model-scenarios` 的第二张表。「本轮是否覆盖」不能留空，它是 S5 中 `not-covered` 的唯一依据。 */
 export interface Coverage {
   scenarios: Array<{ scenario: string; covered: boolean; expectedIds?: string[] }>;
 }
 
 export interface Miss {
-  /** 目的原话。**不保留使用者的身份信息。** */
+  /** 目的的原话。不保留使用者的身份信息。 */
   purpose: string;
   path: string[];
   result: 'not-found' | 'detour';
   at: string;
 }
 
-/** **整层可删。** 从已采纳的提名重建 —— 所以它坏了是降级,不是事故。 */
+/** 整层可删除。它从已采纳的候选重建，因此损坏时是降级，不是事故。 */
 export function buildLayer(adopted: readonly Nomination[]): EntryLayer {
   return {
     aliases: adopted.filter((n): n is Extract<Nomination, { type: 'alias' }> => n.type === 'alias'),
@@ -67,11 +67,11 @@ export function buildLayer(adopted: readonly Nomination[]): EntryLayer {
   };
 }
 
-// ---------------------------------------------------------------- 找
+// ---------------------------------------------------------------- 检索
 
 /**
- * 挑最贴切的一条声明 / 入口:**先精确,再取最长的那条**。
- * 不这么定的话结果跟声明的**书写顺序**有关:一条宽的声明会把一条窄的盖掉。
+ * 选择最贴切的一条声明或入口：先精确匹配，再取最长的一条。
+ * 不这样规定时，结果会依赖声明的书写顺序：一条宽泛的声明会覆盖一条具体的声明。
  */
 function bestMatch<T>(items: readonly T[], textOf: (x: T) => string, purpose: string): T | undefined {
   const exact = items.find((x) => textOf(x) === purpose);
@@ -82,16 +82,16 @@ function bestMatch<T>(items: readonly T[], textOf: (x: T) => string, purpose: st
 }
 
 export interface FindResult {
-  /** 哪条路把它带到的。eval 靠它算到达步数。 */
+  /** 通过哪条路径到达。评估依靠它计算到达步数。 */
   via: 'entrypoint' | 'alias' | 'axis' | 'index' | null;
   candidates: Array<{ id: string; key: string; title: string }>;
-  /** S5 · 空答案要有形态。**不返回裸空。** */
+  /** S5，空结果必须带有类型。不返回无类型的空结果。 */
   empty?: { result: 'not-covered' | 'not-found'; because: string };
 }
 
 /**
- * 从任务的词出发找候选 id。四条路,按代价排:场景入口 → 别名 → 轴 → 直接扫索引。
- * 匹配的是材料的词,带来的是任务的词 —— 所以**扫索引是最后一条路,不是第一条**。
+ * 从任务的用词出发查找候选 id。四条路径按代价排序：场景入口、别名、轴、直接扫描索引。
+ * 索引匹配的是材料的用词，而查询携带的是任务的用词，因此扫描索引是最后一条路径，不是第一条。
  */
 export function find(purpose: string, layer: EntryLayer, all: readonly Entry[], coverage: Coverage): FindResult {
   const byId = new Map(all.map((e) => [e.id, e]));
@@ -119,21 +119,21 @@ export function find(purpose: string, layer: EntryLayer, all: readonly Entry[], 
   const direct = matching(purpose);
   if (direct.length) return { via: 'index', candidates: direct };
 
-  // 声明缺失时一律返回 not-found,**不许猜成 not-covered** —— 猜错的方向是让人以为库里没有。
+  // 声明缺失时一律返回 not-found，不得推测为 not-covered：推测错误的方向会让人认为库中没有对应内容。
   const declared = bestMatch(coverage.scenarios, (s) => s.scenario, purpose);
   return declared && !declared.covered
-    ? { via: null, candidates: [], empty: { result: 'not-covered', because: `覆盖声明:「${declared.scenario}」本轮不覆盖` } }
-    : { via: null, candidates: [], empty: { result: 'not-found', because: '覆盖范围内,但这一次没找到' } };
+    ? { via: null, candidates: [], empty: { result: 'not-covered', because: `覆盖声明：「${declared.scenario}」不在本轮覆盖范围内` } }
+    : { via: null, candidates: [], empty: { result: 'not-found', because: '在覆盖范围内，但本次未找到' } };
 }
 
-// ---------------------------------------------------------------- 量
+// ---------------------------------------------------------------- 度量
 
 export interface EvalResult {
-  /** 首步收窄率:一步之后候选集相对全库剩多少(越小越好),只算覆盖且命中的场景。 */
+  /** 首步收窄率：一步之后候选集相对全库的比例（越小越好），只计算覆盖且命中的场景。 */
   firstStepNarrowing: number | null;
-  /** 到达步数:入口层直达算 1,退回扫索引算 2,未命中不计入。 */
+  /** 到达步数：入口层直达计 1，退回扫描索引计 2，未命中不计入。 */
   meanSteps: number | null;
-  /** **空答案正确率。三个里最重要,也最容易没人做** —— 因为它要求先有覆盖声明。 */
+  /** 空结果正确率。三项指标中最重要，也最容易被忽略，因为它要求先有覆盖声明。 */
   emptyAnswerAccuracy: number | null;
   covered: { total: number; hit: number };
   notCovered: { total: number; correct: number };
@@ -141,14 +141,14 @@ export interface EvalResult {
 }
 
 const STEPS: Record<string, number> = { entrypoint: 1, alias: 1, axis: 1, index: 2 };
-const WRONGLY_NOT_COVERED = '**误判为不覆盖**';
+const WRONGLY_NOT_COVERED = '误判为不覆盖';
 
 /**
- * 跑 eval set。**不用另造** —— `model-scenarios` 的场景表每一行本来就是一条用任务语言表述的查询。
- * 可达性会**静默回退**(新一批材料稀释了词表、段位调整改变了路径分叉),没有检查会变红。
+ * 运行评估集。评估集不需要另行构造：`model-scenarios` 场景表的每一行本身就是一条用任务语言表述的查询。
+ * 可达性会静默回退（新一批材料稀释了词表、段位调整改变了路径分叉），没有任何检查会报告。
  *
- * 一条已知的局限:eval 用场景表的原文去查,而覆盖声明的匹配是先精确 —— 所以「覆盖的被
- * 误判成不覆盖」这一半在 eval 里几乎不会触发。它在真实使用里触发。
+ * 一条已知的局限：评估使用场景表的原文查询，而覆盖声明的匹配先精确匹配，因此「覆盖的被
+ * 误判为不覆盖」这一半在评估中几乎不会触发。它在真实使用中触发。
  */
 export function evaluate(coverage: Coverage, layer: EntryLayer, all: readonly Entry[]): EvalResult {
   const rows: EvalResult['rows'] = [];
@@ -169,23 +169,23 @@ export function evaluate(coverage: Coverage, layer: EntryLayer, all: readonly En
         if (r.via) steps.push(STEPS[r.via] ?? 2);
       }
       const wrongly = r.empty?.result === 'not-covered';
-      rows.push({ scenario: s.scenario, covered: true, via: r.via, hit, candidates: r.candidates.length, verdict: hit ? '命中' : wrongly ? WRONGLY_NOT_COVERED : '未命中(not-found)' });
+      rows.push({ scenario: s.scenario, covered: true, via: r.via, hit, candidates: r.candidates.length, verdict: hit ? '命中' : wrongly ? WRONGLY_NOT_COVERED : '未命中（not-found）' });
     } else {
       notCovered.total += 1;
       const correct = r.empty?.result === 'not-covered';
       if (correct) notCovered.correct += 1;
-      rows.push({ scenario: s.scenario, covered: false, via: r.via, hit: false, candidates: r.candidates.length, verdict: correct ? '正确判为 not-covered' : '**没判成 not-covered**' });
+      rows.push({ scenario: s.scenario, covered: false, via: r.via, hit: false, candidates: r.candidates.length, verdict: correct ? '正确判定为 not-covered' : '未判定为 not-covered' });
     }
   }
 
   const mean = (xs: number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-  // 空答案正确率同时看两侧:不覆盖的有没有被判成 not-covered,覆盖的有没有被误判成不覆盖。
+  // 空结果正确率同时考察两侧：不覆盖的场景是否被判定为 not-covered，覆盖的场景是否被误判为不覆盖。
   const emptyDen = notCovered.total + covered.total;
   const emptyNum = notCovered.correct + rows.filter((r) => r.covered && r.verdict !== WRONGLY_NOT_COVERED).length;
   return { firstStepNarrowing: mean(narrowing), meanSteps: mean(steps), emptyAnswerAccuracy: emptyDen ? emptyNum / emptyDen : null, covered, notCovered, rows };
 }
 
-/** 指标变差了吗。入口层的失效方式是越加越慢、越容易命中最像但不对的那一条 —— 加法在这里不单调。 */
+/** 指标是否变差。入口层的失效方式是越加越慢、越容易命中最相似但不正确的条目，因此加法在这里不单调。 */
 export function regressed(current: EvalResult, baseline: EvalResult): boolean {
   return (current.emptyAnswerAccuracy ?? 0) < (baseline.emptyAnswerAccuracy ?? 0) || current.covered.hit < baseline.covered.hit;
 }
@@ -197,7 +197,7 @@ export interface MissCluster {
   paths: string[][];
 }
 
-/** 按目的原话聚堆。**出现一次的先不处理** —— 单次未命中里有相当比例是提问方式的偶然。 */
+/** 按目的原话聚类。只出现一次的暂不处理：单次未命中中有相当比例来自提问方式的偶然性。 */
 export function clusterMisses(misses: readonly Miss[]): MissCluster[] {
   const m = new Map<string, MissCluster>();
   for (const x of misses) {

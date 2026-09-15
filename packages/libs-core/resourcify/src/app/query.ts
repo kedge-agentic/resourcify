@@ -1,9 +1,9 @@
 /**
- * 读一次注册表,把 serve 的五条规则与 §10.4 的三个接口包成一个门面 ——
- * **CLI、REST、MCP、Nest 共用同一条读路径。**
+ * 读取一次注册表，把服务层的五条规则与支持性系统的三个接口封装为一个门面。
+ * CLI、REST、MCP、Nest 共用这一条读取路径。
  *
- * 分两条读路径的话,伴随信息会在其中一条上悄悄缺席:数据全对,消费方仍然拿到过期答案。
- * 挂载范围也在这里落:事实、变更、提名、索引全部按范围过滤,门面上没有第二处判断。
+ * 如果存在两条读取路径，伴随信息会在其中一条上缺失而不被察觉：数据全部正确，消费方仍然取得过期答案。
+ * 挂载范围也在这里判断：事实、变更、候选、索引全部按范围过滤，门面上没有第二处判断。
  */
 import type { KindSpec } from '../domain/kind.js';
 import type { Entry } from '../domain/entry.js';
@@ -14,12 +14,12 @@ import { nominationInScope, sortNominations, type Change, type Nominated } from 
 import { stamp, type Context } from './context.js';
 
 /**
- * I7 · **隔离做在类型上,不做在过滤上。** 一个挂载范围 = 一组 kind。
- * 范围外的 id 回 `out-of-scope`,**不是 `not-found`**:「这条不存在」会让人去补内容,
- * 「这条不在你这个范围里」会让人去找对的那个实例。
+ * I7 · 隔离依据类型实现，不依据过滤实现。一个挂载范围对应一组 kind。
+ * 范围外的 id 返回 `out-of-scope` 而不是 `not-found`：「该条目不存在」会引导使用者补充内容，
+ * 「该条目不在当前范围内」会引导使用者寻找正确的实例。
  */
 export interface Scope {
-  /** 挂哪几种。不给 = 全挂。 */
+  /** 挂载的 kind 列表。未指定时挂载全部。 */
   kinds?: readonly string[];
 }
 
@@ -28,40 +28,40 @@ export type Unreachable = { result: 'not-found'; id: string } | { result: 'out-o
 export interface Registry {
   root: string;
   entries: Entry[];
-  /** 这个范围挂了哪几种,连同它们的声明 —— 调用方据此知道自己能问什么。 */
+  /** 当前范围挂载的 kind 及其声明。调用方据此得知可以查询的内容。 */
   mounted: Record<string, KindSpec>;
-  /** 范围内的全部 id。事实、提名的可见性都按它判。 */
+  /** 范围内的全部 id。事实与候选的可见性依据它判断。 */
   evidenceIds: ReadonlySet<string>;
-  /** I4 · 条目与伴随信息在同一个返回里。取不到时给带形态的空,**不返回裸 null**。 */
+  /** I4 · 条目与伴随信息在同一个返回中。取不到时返回带类型的空结果，不返回 null。 */
   get(id: string): { entry: Entry; companion: Companion } | Unreachable;
   /** S4 · 现行视图。 */
   view(id: string, asOf?: string): CurrentView | Unreachable;
-  /** §11 · 从任务的词出发。空答案分 not-covered / not-found(S5)。 */
+  /** 入口层 · 从任务的用词出发。空结果区分 not-covered 与 not-found（S5）。 */
   find(purpose: string, opts?: { log?: boolean }): Promise<FindResult>;
-  /** 索引文件。范围外的 kind 回 `null` —— 与列表共用同一个范围判断。 */
+  /** 索引文件。范围外的 kind 返回 `null`，与列表共用同一个范围判断。 */
   indexFiles(kind: string): Promise<string[] | null>;
   indexFile(kind: string, path: string): Promise<string | null>;
-  /** KG 只读。证据不在范围内的事实看不见。 */
+  /** 事实库只读。证据不在范围内的事实不可见。 */
   facts(filter?: { subject?: string | null; attribute?: string | null }): Promise<Fact[]>;
   currentValue(subject: string, attribute: string, asOf?: string): Promise<Fact | null>;
   changes(since?: string): Promise<Change[]>;
   nominations(): Promise<Nominated[]>;
-  /** 提名入口 —— 分析器唯一能写的地方。调用方先验形状与范围。 */
+  /** 候选入口，是分析器唯一可以写入的位置。调用方先校验形状与范围。 */
   nominate(items: readonly Omit<Nominated, 'at'>[]): Promise<{ accepted: number; queued: number }>;
 }
 
 /**
- * 打开一份注册表。**每次调用整读一遍,不缓存。**
+ * 打开一份注册表。每次调用整体读取一遍，不缓存。
  *
- * ponytail: 注册表是文件,读它是毫秒级;缓存要答「哪些写会让哪些缓存失效」,
- * 而那道题闭包那边已经用「不缓存」回答过一次了。
+ * ponytail: 注册表是文件，读取耗时为毫秒级；缓存需要回答「哪些写入使哪些缓存失效」，
+ * 闭包已经以「不缓存」回答过同一个问题。
  */
 export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Registry> {
   const { store, kinds } = ctx;
   const declared = kinds.toJSON();
   const mountedNames = scope.kinds ?? Object.keys(declared);
   for (const k of mountedNames) {
-    if (!declared[k]) throw new Error(`挂载范围里的 '${k}' 没在 kinds.json 里声明。已声明的:${Object.keys(declared).join(' / ')}`);
+    if (!declared[k]) throw new Error(`挂载范围中的 '${k}' 未在 kinds.json 中声明。已声明的 kind：${Object.keys(declared).join(' / ')}`);
   }
   const mounted = Object.fromEntries(mountedNames.map((k) => [k, declared[k]]));
   const outOfScope = (id: string): Unreachable => {
@@ -90,7 +90,7 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     evidenceIds,
     get(id) {
       const hit = byId.get(id);
-      // 裸空会让 agent 退回自己的模型知识继续作答,而且不会说自己退回了。
+      // 无类型的空结果会使 Agent 转而依据模型自身的知识作答，且不声明这一点。
       return hit ? { entry: hit, companion: companionOf(hit, cctx(hit.kind)) } : outOfScope(id);
     },
     view(id, asOf) {
@@ -100,7 +100,7 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     async find(purpose, opts = {}) {
       const [layer, coverage] = await Promise.all([store.layer.read(), store.coverage.read()]);
       const r = find(purpose, layer, entries, coverage);
-      // 未命中同时是 curate-entry 的输入。记不记由调用方定。
+      // 未命中记录同时是 curate-entry 的输入。是否记录由调用方决定。
       if (opts.log && r.empty?.result === 'not-found') await store.misses.append([{ purpose, path: ['find'], result: 'not-found', at: stamp(ctx) }]);
       return r;
     },

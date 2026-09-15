@@ -1,17 +1,17 @@
 /**
- * 盘上的注册表 —— `Store` 的文件系统实现。**布局只在这一个文件里。**
+ * 文件系统中的注册表，`Store` 的文件系统实现。布局只在这一个文件中定义。
  *
  * ```
- * <root>/kinds.json                    这个实例产哪几种(归产出方,不归框架)
+ * <root>/kinds.json                    该实例产出哪几种资源（归产出方，不归框架）
  * <root>/<kind>/entries/<分片>.json     条目全文
- * <root>/<kind>/index/<分片>.tsv        第一列永远是 id · 第二列 key · 正文不在索引里
+ * <root>/<kind>/index/<分片>.tsv        第一列永远是 id · 第二列是 key · 索引不包含正文
  * <root>/_staging/<kind>[.resolved|.minted].json
  * <root>/_pending/<kind>.json · _pending/facts.json
  * <root>/_reports/ · _decisions/ · _derived/ · _changes/
  * <root>/relations.json · marks.json · coverage.json · kg/store.json · entry/*
  * ```
  *
- * ponytail: 同步 fs 包成 Promise。注册表是文件,读它是毫秒级;真的顶不住了换 `fs/promises`,接口不变。
+ * ponytail: 同步的 fs 调用包装为 Promise。注册表是文件，读取耗时为毫秒级；性能不足时换用 `fs/promises`，接口不变。
  */
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -28,7 +28,7 @@ import { byShard, entriesFile, renderIndex } from './layout.js';
 
 export { shardOf } from './layout.js';
 
-/** 原件的**字节指纹** —— 回答「是不是同一份材料」,不是「内容改没改」。 */
+/** 原件的字节指纹。它回答「是否为同一份材料」，不回答「内容是否修改」。 */
 export function byteFingerprint(path: string): { hash: string; extent: number } {
   return { hash: createHash('sha256').update(readFileSync(path)).digest('hex'), extent: statSync(path).size };
 }
@@ -49,7 +49,7 @@ function walk(dir: string, ext: string): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.name.startsWith('.')) continue; // .DS_Store 不是产物
+    if (e.name.startsWith('.')) continue; // .DS_Store 等隐藏文件不是产物
     const p = join(dir, e.name);
     if (e.isDirectory()) out.push(...walk(p, ext));
     else if (e.name.endsWith(ext)) out.push(p);
@@ -124,7 +124,7 @@ export class FsStore implements Store {
   async kinds(): Promise<Record<string, KindSpec>> {
     const p = join(this.root, 'kinds.json');
     const specs = readJson<Record<string, KindSpec>>(p);
-    if (!specs) throw new Error(`${p} 不存在 —— 这个实例还没声明产哪几种资源(走 add-kind)`);
+    if (!specs) throw new Error(`${p} 不存在。该实例尚未声明产出哪几种资源，请通过 add-kind 声明。`);
     return specs;
   }
 
@@ -133,7 +133,7 @@ export class FsStore implements Store {
     return {
       read: async () => walk(dir, '.json').flatMap((f) => (JSON.parse(readFileSync(f, 'utf8')) as { entries: Entry[] }).entries),
       write: async (entries, extractorVersion) => {
-        rmSync(dir, { recursive: true, force: true }); // 产出目录由这里独占:先清空,再写
+        rmSync(dir, { recursive: true, force: true }); // 产出目录由这里独占：先清空，再写入
         const shards = byShard(entries);
         for (const [shard, list] of shards) writeJson(join(dir, `${shard}.json`), entriesFile(kind, list, extractorVersion));
         return shards.size;
@@ -151,7 +151,7 @@ export class FsStore implements Store {
         return shards.size;
       },
       files: async () => walk(dir, '.tsv').map((p) => relative(dir, p).split(sep).join('/')),
-      // **路径要关死** —— 注册表目录里还有 `_staging` 与裁定记录。
+      // 路径必须受到限制：注册表目录中还有 `_staging` 与裁定记录。
       file: async (path) => {
         const full = normalize(join(dir, path));
         if (!full.startsWith(dir + sep) || !existsSync(full) || !statSync(full).isFile()) return null;

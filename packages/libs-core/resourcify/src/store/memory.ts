@@ -1,8 +1,8 @@
 /**
- * 内存里的注册表 —— `Store` 的第二个实现。
+ * 内存中的注册表，`Store` 的第二个实现。
  *
- * 两个用途:用例层的测试不落盘;证明端口真的与后端无关(对象存储、数据库照这个形状实现)。
- * 逻辑路径与文件系统实现一一对应,所以 `index://` 的 URI 在两个后端上长得一样。
+ * 两个用途：用例层的测试不写入文件系统；证明端口确实与后端无关（对象存储、数据库按同一形状实现）。
+ * 逻辑路径与文件系统实现一一对应，因此 `index://` 的 URI 在两个后端上相同。
  */
 import { fingerprint, type KindSpec } from '../domain/kind.js';
 import type { Entry } from '../domain/entry.js';
@@ -29,7 +29,7 @@ export class MemoryStore implements Store {
   readonly factQueue: Doc<Nominated[]>;
   readonly changes: Log<Change>;
 
-  /** 逻辑路径 → 文档;与盘上布局同名,方便对照。 */
+  /** 逻辑路径到文档的映射。与文件系统布局同名，便于对照。 */
   private readonly docs = new Map<string, unknown>();
   private readonly logs = new Map<string, unknown[]>();
 
@@ -64,7 +64,7 @@ export class MemoryStore implements Store {
 
   async kinds(): Promise<Record<string, KindSpec>> {
     const specs = this.docs.get('kinds.json') as Record<string, KindSpec> | undefined;
-    if (!specs) throw new Error(`${this.root}kinds.json 不存在 —— 这个实例还没声明产哪几种资源(走 add-kind)`);
+    if (!specs) throw new Error(`${this.root}kinds.json 不存在。该实例尚未声明产出哪几种资源，请通过 add-kind 声明。`);
     return clone(specs);
   }
 
@@ -77,7 +77,7 @@ export class MemoryStore implements Store {
     return {
       read: async () => this.shards(prefix).flatMap((k) => clone((this.docs.get(k) as { entries: Entry[] }).entries)),
       write: async (entries, extractorVersion) => {
-        for (const k of this.shards(prefix)) this.docs.delete(k); // 先清空再写
+        for (const k of this.shards(prefix)) this.docs.delete(k); // 先清空，再写入
         const shards = byShard(entries);
         for (const [shard, list] of shards) this.docs.set(`${prefix}${shard}.json`, clone(entriesFile(kind, list, extractorVersion)));
         return shards.size;
