@@ -3,8 +3,8 @@
 框架本体 + `resourcify` CLI。**零运行时依赖，framework-free** —— 宿主框架的绑定（NestJS 等）
 由消费方在自己的仓库里维护，只依赖这个包的公开 API。
 
-完整说明在[仓库根 README](../../../README.md)，规格在
-[`resourcify.md`](../../../resourcify.md)，例子在 [`examples/`](../../../examples/)。
+完整说明在[仓库根 README](../../../README.zh.md)，协议在 [`docs/protocol.md`](../../../docs/protocol.md)，
+代码结构在 [`docs/architecture.md`](../../../docs/architecture.md)，例子在 [`examples/`](../../../examples/)。
 
 ```bash
 npm run build && npm test

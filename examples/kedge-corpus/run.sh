@@ -15,7 +15,8 @@ set -euo pipefail
 free_port() { node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-BOOK="${BOOK_MCP:-/Users/niex/Documents/GitHub/kedge-book-mcp}"
+BOOK="${BOOK_MCP:-}"
+[ -n "$BOOK" ] || { echo "跳过：语料是私有的，设 BOOK_MCP 指向 kedge-book-mcp 的检出目录"; exit 0; }
 S="$BOOK/sample-data/structured"
 REG="${1:-$HERE/registry}"
 r() { node "$ROOT/packages/libs-core/resourcify/dist/cli/main.js" --registry "$REG" "$@"; }
