@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-[resourcify](../../../README.zh.md) 的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）bundle。给 Agent 五个读注册表的工具、一段禁止在材料里没有时退回模型知识的系统提示词，以及七个 resourcify skill。
+[resourcify](../../../README.zh.md) 的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）bundle。为 Agent 提供五个读取注册表的工具、一段要求在材料未覆盖时不得依据模型自身知识作答的系统提示词，以及七个 resourcify skill。
 
 ## 安装
 
@@ -17,7 +17,7 @@ npm run build                                   # 仓库根目录
 dsh plugin --profile web add link:$PWD/packages/dsh/dsh-resourcify
 ```
 
-然后指定注册表根目录：环境变量 `RESOURCIFY_REGISTRY`，或者在 profile 的 `cordis.patch.yml` 里按 id 覆盖这一行：
+然后指定注册表根目录：设置环境变量 `RESOURCIFY_REGISTRY`，或在 profile 的 `cordis.patch.yml` 中按 id 覆盖这一行：
 
 ```yaml
 - id: resourcify
@@ -27,36 +27,36 @@ dsh plugin --profile web add link:$PWD/packages/dsh/dsh-resourcify
     kinds: [sop-stage, sop-step]     # 挂载范围;不给就挂全部声明的 kind
 ```
 
-用 `dsh web --dump-config | grep resourcify` 核对，然后问 Agent 一个注册表覆盖的问题。
+使用 `dsh web --dump-config | grep resourcify` 核对，然后向 Agent 提出一个注册表覆盖的问题。
 
-## Agent 拿到什么
+## Agent 获得的能力
 
-| 工具 | 做什么 | 绝不 |
+| 工具 | 作用 | 不会 |
 |---|---|---|
-| `resourcify_find` | 从任务原话找候选 id；`not-covered` 与 `not-found` 是最终答案 | 退回模型知识 |
-| `resourcify_get` | 一条条目连同伴随信息（取代、生效期、冲突、警示），同一个返回 | 只给裸条目 |
-| `resourcify_view` | 容器在某个日期的现行视图，由服务方组装 | 让 Agent 自己交错拼新旧步骤 |
-| `resourcify_current_value` | 事实的现行值与证据，只在证据处于范围内时可见 | 调外部提供方 |
-| `resourcify_nominate` | 把事实、实体链接、警示排进人工审核队列 | 写下决定 |
+| `resourcify_find` | 依据任务原话查找候选 id；`not-covered` 与 `not-found` 是最终答案 | 转而依据模型自身的知识作答 |
+| `resourcify_get` | 一条条目连同伴随信息（取代、生效期、冲突、警示），在同一个返回中 | 只返回条目而不带伴随信息 |
+| `resourcify_view` | 容器在某个日期的现行视图，由服务方组装 | 由 Agent 自行拼接新旧步骤 |
+| `resourcify_current_value` | 事实的现行值与证据，只在证据处于范围内时可见 | 调用外部提供方 |
+| `resourcify_nominate` | 将事实、实体链接、警示提交到人工审核队列 | 直接写入决定 |
 
-系统提示词那一段把同样的规矩讲给模型听，只在工具可见的范围里出现。
+系统提示词向模型陈述同样的规则，只在工具可见的范围内出现。
 
-纳入不是工具。随包的七个 skill（`model-scenarios`、`add-kind`、`ingest`、`reconcile`、`import-doc`、`explore`、`curate-entry`）通过宿主的 shell 调 `resourcify` CLI；两道人工门（`reconcile --apply`、`nominate --apply`）要求带署名的裁定文件，模型没有绕过去的捷径。
+引入不是工具。随包的七个 skill（`model-scenarios`、`add-kind`、`ingest`、`reconcile`、`import-doc`、`explore`、`curate-entry`）通过宿主的 shell 调用 `resourcify` CLI；两处人工裁定（`reconcile --apply`、`nominate --apply`）要求带署名的裁定文件，模型无法绕过。
 
 ## 边界
 
-- 一个组合一个注册表：工具名固定。另一个受众用另一个 profile 或 agent preset，这就是 dsh 里的挂载范围（I7）。
-- 这一版只支持本地注册表。远端注册表走 `resourcify serve`（REST）或远端 `Store` 后端，都不在这个 bundle 里。
-- dsh 是开发者预览版。peer 版本钉在 `0.1.5-rc.2`，升级要有意为之。
-- Node 22.19 以上与 pnpm，与 dsh 一致。这个包有意不进仓库的 npm workspace：在这里 `pnpm install`，在根目录 `npm run test:dsh`。
+- 一个组合对应一个注册表：工具名固定。另一类受众使用另一个 profile 或 agent preset，这对应 resourcify 的挂载范围（I7）。
+- 当前版本只支持本地注册表。远端注册表通过 `resourcify serve`（REST）或远端 `Store` 后端访问，两者都不在本 bundle 中。
+- dsh 是开发者预览版。peer 依赖固定在 `0.1.5-rc.2`，升级需要有意进行。
+- Node 22.19 及以上与 pnpm，与 dsh 一致。本包有意不加入仓库的 npm workspace：在本目录执行 `pnpm install`，在根目录执行 `npm run test:dsh`。
 
 ## 开发
 
 ```sh
 cd packages/dsh/dsh-resourcify
 pnpm install
-pnpm test          # 在临时注册表上测每个工具,schema 走 dsh 真实的 defineTool
+pnpm test          # 在临时注册表上验证每个工具，schema 经过 dsh 真实的 defineTool
 pnpm build
 ```
 
-发布前把两个 `link:` 依赖换成已发布的 `@kedge-agentic/resourcify` 与 `@kedge-agentic/resourcify-skills` 的版本范围。
+发布前将两个 `link:` 依赖替换为已发布的 `@kedge-agentic/resourcify` 与 `@kedge-agentic/resourcify-skills` 的版本范围。

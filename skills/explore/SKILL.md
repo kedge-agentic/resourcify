@@ -11,7 +11,7 @@ Find the evidence needed for the task and state the conclusions supported by it.
 
 Identify the requested conclusion, resource scope, and target date. Distinguish source-text questions from requests for current facts, historical facts, or related impacts.
 
-Inspect the instance's `external` declaration. When external verification is required, read the retrieval rules in [External-system collaboration](../../docs/external-systems.md). Determine the provider, required evidence, completion criteria, and fallback behavior. Report missing integrations instead of inventing interfaces.
+Inspect the instance's `external` declaration. When external verification is required, read the retrieval rules in [External-system collaboration](../../docs/reference/external-systems.md). Determine the provider, required evidence, completion criteria, and fallback behavior. Report missing integrations instead of inventing interfaces.
 
 ## Retrieve candidate resources
 

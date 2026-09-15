@@ -78,7 +78,7 @@ Verify that the index contains ID in the first column and key in the second, and
 
 ## External handoff
 
-Before processing new or updated material, inspect the instance's `external` declaration. When dependencies exist, read the ingestion rules in [External-system collaboration](../../docs/external-systems.md).
+Before processing new or updated material, inspect the instance's `external` declaration. When dependencies exist, read the ingestion rules in [External-system collaboration](../../docs/reference/external-systems.md).
 
 After resource publication, pass added, revised, and retired IDs with their fingerprints or versions to the configured adapter. Recheck entity mappings and evidence dependencies. For fact establishment or mention processing, continue with the classification step in `import-doc` without registering the same resources again.
 

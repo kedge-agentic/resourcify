@@ -1,0 +1,110 @@
+# 注册表格式
+
+本页定义实例提供的声明文件、候选文件，以及注册表在存储中的布局和各类文件的格式。文件系统之外的存储后端使用相同的逻辑路径。
+
+## kinds.json
+
+```jsonc
+{
+  "source":    { "prefix": "src", "position": { "segments": ["体系", "文号"] },
+                 "fingerprint": { "fields": ["data.locator"] },
+                 "asserts": ["role-holder"] },
+  "sop-stage": { "prefix": "stg", "position": { "segments": ["流程", "阶段"] },
+                 "fingerprint": { "fields": ["title"] },
+                 "conflictPolicy": "latest-effective" },
+  "sop-step":  { "prefix": "sop", "position": { "segments": ["流程", "阶段", "步"] },
+                 "fingerprint": { "fields": ["data.text"] },
+                 "conflictPolicy": "latest-effective",
+                 "mentions": ["role-holder"] }
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `prefix` | id 前缀。小写字母开头，只含小写字母与数字。识别 kind 的唯一线索，不能共用；`fact`、`ent` 由框架保留 |
+| `position.segments` | `key` 的段位，定长。`lastOptional: true` 时末段可选 |
+| `fingerprint.fields` | 参与指纹的字段，点号路径；`:n4` 后缀将数字格式化为 4 位小数 |
+| `fingerprint.external` | 指纹输入不在条目中时写明口径。框架不计算、不校验，候选记录必须自带 `fingerprint` |
+| `conflictPolicy` | `latest-effective` 或 `none`；未声明时为 `none` |
+| `asserts` | 该 kind 能设立哪些事实属性；未声明时没有设立权 |
+| `mentions` | 该 kind 参与哪些事实属性的反查 |
+
+同一份声明重复注册幂等；同名 kind 使用不同声明时报错。
+
+## 候选文件
+
+```jsonc
+{ "kind": "sop-step", "extractorVersion": "sop-md/1",
+  "records": [
+    { "segments": ["跨境退款", "初审", "01"],             // 只提供段值，key 由框架拼接
+      "title": "核对订单号、收款账户与下单账户是否一致。",
+      "description": "…",
+      "data": { "text": "…" },
+      "sources": [{ "sourceId": "src_01M2…", "heading": "初审" }],   // 至少包含 sourceId
+      "provenance": { "data.text": "printed", "title": "derived" },  // 逐字段来源
+      "origin": "退款操作规程-2026.md",                                // 只进入对账报告
+      "fingerprint": "…" } ] }                                       // 仅 external 口径的 kind 需要
+```
+
+## coverage.json
+
+```json
+{ "scenarios": [
+    { "scenario": "<场景原话>", "covered": true, "expectedIds": ["sop_…"] },
+    { "scenario": "<场景原话>", "covered": false } ] }
+```
+
+`expectedIds` 供评估使用；缺省时命中任意候选即计为命中。
+
+## 目录布局
+
+```
+<root>/
+  kinds.json                     类型声明
+  coverage.json                  场景覆盖声明，同时作为评估集
+  <kind>/entries/<分片>.json      条目全文；分片路径的前两段即 key 的前两段
+  <kind>/index/<分片>.tsv         索引：id、key、title、fingerprint 四列，正文不在其中
+  relations.json                 关系层
+  marks.json                     伴随信息：状态与警示
+  coverage.json
+  kg/store.json                  事实与实体
+  entry/nominations.json         入口层候选队列
+  entry/adopted.json             已采纳的入口层候选
+  entry/misses.jsonl             未命中记录
+  _staging/<kind>.json           ingest 的产物：已拼接 key、已计算指纹、未定 id
+  _staging/<kind>.resolved.json  已对账的产物，记录对应 staging 的指纹
+  _staging/<kind>.minted.json    已生成但未提交的 key → id
+  _pending/<kind>.json           内容类待裁定队列
+  _pending/facts.json            事实类待裁定队列
+  _reports/<kind>-<时间>.md      对账文件
+  _decisions/<名称>-<时间>.json  裁定记录
+  _derived/closure.json          传递闭包，可重建
+  _derived/entry.json            入口层，可重建
+  _changes/log.jsonl             变更记录
+```
+
+分片名中的文件系统保留字符替换为 `_`；分片只是存储单位，完整的 key 在条目和索引列中。
+
+## 各类文件的格式
+
+| 文件 | 格式 |
+|---|---|
+| `<kind>/entries/*.json` | `{ schema: "resourcify/entries/1", kind, extractorVersion, entries: Entry[] }` |
+| `<kind>/index/*.tsv` | 首行列名 `id\tkey\ttitle\tfingerprint`；制表符与换行替换为空格 |
+| `relations.json` | `{ schema: "resourcify/relations/1", relations: [{ from, type, to, provenance, basis? }] }` |
+| `marks.json` | `{ status?: { [id]: "active" \| "retired" }, advisory?: [{ id, text, provenance, evidence?, at? }] }` |
+| `kg/store.json` | `{ schema: "resourcify/kg/1", facts: Fact[], entities: [{ id, name, aliases, provenance }] }` |
+| `_staging/<kind>.json` | `{ schema: "resourcify/staging/1", kind, extractorVersion, records: Staged[] }` |
+| `_staging/<kind>.resolved.json` | `{ schema: "resourcify/resolved/1", kind, extractorVersion, stagedFingerprint, entries: Entry[] }` |
+| `_staging/<kind>.minted.json` | `{ schema: "resourcify/minted/1", kind, ids: { [key]: id } }` |
+| `_pending/<kind>.json` | `{ schema: "resourcify/pending/1", kind, at, items: [{ key, reason, side, entries, nearby }] }` |
+| `_pending/facts.json` | `{ schema: "resourcify/fact-queue/1", nominations: [{ n, basis, provenance, evidence, at }] }` |
+| `_decisions/*.json` | 内容类：`{ schema: "resourcify/decision/1", kind, by, at, decisions }`；事实类：`{ schema: "resourcify/fact-decision/1", by, at, accepted }` |
+| `_derived/closure.json` | `{ schema: "resourcify/closure/1", superseded: { [id]: { target, chain } }, corrected: { [id]: id[] }, conflicts: { [id]: id[] } }` |
+| `_derived/entry.json` | `{ aliases, axes, entrypoints }` |
+| `entry/misses.jsonl` | 每行 `{ purpose, path, result, at }` |
+| `_changes/log.jsonl` | 每行 `{ kind, id, key, what: "added" \| "fingerprint" \| "status" \| "source-added", at }` |
+
+## 存储端口
+
+以上布局由文件系统实现 `FsStore` 产生。存储端口 `Store` 是异步接口，另有内存实现 `MemoryStore`；对象存储或数据库的实现遵循同一份契约测试。见 [architecture.md](../contributing/architecture.md)。

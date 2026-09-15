@@ -9,7 +9,7 @@ Register document evidence, publish its resources, and process external effects 
 
 ## Preconditions and external configuration
 
-Confirm that the document's resource kinds are declared. Read the instance's `external` capability and scenario declarations before import. If external dependencies exist, read [External-system collaboration](../../docs/external-systems.md) and identify the authoritative provider, confirmed entity mappings, triggers, available operations, and permissions.
+Confirm that the document's resource kinds are declared. Read the instance's `external` capability and scenario declarations before import. If external dependencies exist, read [External-system collaboration](../../docs/reference/external-systems.md) and identify the authoritative provider, confirmed entity mappings, triggers, available operations, and permissions.
 
 A scenario without external dependencies requires only resource import. An external declaration does not grant write permission. Local `kg` commands operate on the local fact store; they are not remote adapters.
 

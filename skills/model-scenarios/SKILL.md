@@ -25,7 +25,7 @@ Within this project, a resource must have an identifiable source, be read-only t
 
 ## External requirements
 
-Keep an explicit `external` section in the instance's scenario model, including when no external dependency is required. For scenarios with external dependencies, read [External-system collaboration](../../docs/external-systems.md) and define:
+Keep an explicit `external` section in the instance's scenario model, including when no external dependency is required. For scenarios with external dependencies, read [External-system collaboration](../../docs/reference/external-systems.md) and define:
 
 - Solution capabilities: provider, integration status, authoritative owner, entity mapping, evidence references, available operations, permissions, and failure states.
 - Scenario obligations: ingestion and update triggers, retrieval triggers, inputs, required results, completion criteria, and fallback behavior.

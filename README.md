@@ -2,63 +2,111 @@
 
 English | [中文](README.zh.md)
 
-**Turn an industry's existing content into resources an AI agent can cite reliably.**
+Turn existing content such as regulations, SOPs, textbooks and manuals into resources an AI agent can cite reliably: every resource has a stable id, a traceable source and a current state; ids survive re-extraction; questions the material does not cover get an explicit `not-covered` instead of an empty result.
 
-Regulations, SOPs, textbooks, manuals: content that has a source, is read-only, and gets referenced again and again. resourcify gives each piece a stable identity, a traceable origin, a known currency state, and an honest empty answer when the material is not there.
+Developer preview · Apache-2.0 · Node.js 20.19+ · zero runtime dependencies in the core.
 
-Built by [Kedge Agentic](https://github.com/kedge-agentic) (即见) · developer preview · Apache-2.0 · Node.js 20.19+ · zero runtime dependencies in the core.
+## What it does
 
-## Why
+- Mints one id per piece of content, never reused; the position is the key, content change is the fingerprint.
+- Re-extraction matches by position: revised entries keep their id, new ones get a new id, unmatched ones stop for a human decision and nothing is written until every item is decided.
+- Every read returns the current state with the entry: the successor (already resolved to the end of the chain), validity, conflicts, advisories.
+- Assembles a container's current view at a date: superseded children replaced, retired ones removed with a record, so the agent never interleaves old and new steps.
+- Finds resources from the task's own wording through scenario entrypoints, aliases and topic axes; empty results are `not-covered` or `not-found`, never bare.
+- Governs facts mentioned in the text (who holds a role, a limit) separately, with validity and evidence; when a fact changes the text and fingerprint stay untouched and affected entries carry an advisory.
+- Serves the same read path over REST, standard MCP and a DeepSeek Harness bundle; mount scope isolates by kind.
+- Ships seven `SKILL.md` files so an agent can run ingestion, adjudication, retrieval and entry-layer maintenance, stopping only where a human must decide.
 
-An agent answering "a customer's refund never arrived, amount 900, what do I do?" can go wrong in five places, and in all five the wrong answer looks exactly like the right one: nothing throws, nothing warns.
+## Architecture
 
-| The silent failure | What resourcify returns instead |
-|---|---|
-| The user's words are not the document's words, search comes back empty, the agent answers from memory | Aliases and scenario entrypoints that lead to existing ids |
-| A superseded step is returned as if it were current | The successor id travels with the entry, already resolved to the end of the chain |
-| Steps from two versions get interleaved in an order no document supports | The current sequence, assembled by the server |
-| A name or a limit quoted from the text has changed since | The text untouched, plus an advisory with the current value and its evidence |
-| The question is outside the corpus and the agent fills the gap itself | `not-covered`, kept distinct from `not-found` |
-
-[One question, all five traps](docs/answer-path.md) walks through it end to end.
-
-## What you get
-
-- **Identity that survives updates.** `id` is minted once and never reused; `key` is the position and the matching key; `fingerprint` says whether content changed. Re-extraction keeps ids for revised entries and stops for a human when structure changed.
-- **Currency in the same response.** Every read returns supersession, validity, conflicts and advisories with the entry. No second query, no pointer chasing.
-- **Human gates where automation is unsafe.** Unmatched entries, conflicts and fact changes go to a queue with a named decision; analyzers and agents can only nominate.
-
-## Quick start
-
-```bash
-npm install && npm run build && npm test
-npm run example
+```text
+source material ──instance extractor──▶ candidates ──▶ resourcify registry ──▶ REST · MCP · dsh ──▶ host app / agent
+(stays with the owner)                                  id · key · fingerprint                        │
+                                                        reconcile · adjudicate · companion · facts ◀── nominations only ── external systems
 ```
 
-The example builds a registry from two versions of a refund SOP and an appointment notice, walks through reconciliation and human adjudication, serves it over REST and MCP, and answers the question above.
+The framework owns identity, updates, serving and consistency. Deciding where one resource ends and the next begins belongs to the instance's extractor; the framework only calls it.
 
-## Read next
+## Install
 
-| If you want to… | Read |
-|---|---|
-| understand the design | [Concepts and boundaries](docs/overview.md) → [The protocol](docs/protocol.md) |
-| build an instance | [Integration and deployment](docs/integration.md) → [The workflow and the seven skills](docs/workflow.md) |
-| let agents find things | [Findability](docs/findability.md) |
-| handle facts that change | [Facts and supporting systems](docs/facts.md) → [External systems contract](docs/external-systems.md) |
-| contribute | [Code structure and verification](docs/architecture.md) → [Status and known limits](docs/status.md) |
+```bash
+# command line
+npm install -g @kedge-agentic/resourcify
+resourcify
 
-The documentation is written in Chinese; the skills in `skills/` are in English.
+# standard MCP server
+npx @kedge-agentic/resourcify-mcp --registry /srv/registry --kinds sop-stage,sop-step
 
-## Packages
+# DeepSeek Harness
+dsh plugin --profile web add @kedge-agentic/dsh-resourcify
+```
+
+From source:
+
+```bash
+git clone https://github.com/kedge-agentic/resourcify.git && cd resourcify
+npm install && npm run build && npm test
+```
+
+## Use
+
+Ingest a batch of material:
+
+```bash
+resourcify source add --kind source --locator sop.md --segment 客服规 --segment '客服规〔2026〕3号' --doc-number '客服规〔2026〕3号' --from 2026-05-01
+resourcify ingest    --kind sop-step --from candidates.json --source <src_id> --extractor-version sop-md/1
+resourcify reconcile --kind sop-step        # unmatched → exit code 2, adjudicate first
+resourcify validate  --kind sop-step
+resourcify commit    --kind sop-step
+resourcify index build --kind sop-step
+```
+
+Read:
+
+```bash
+resourcify entry find 'the customer says the refund never arrived'   # candidate ids; exit 2 when not covered or not found
+resourcify get  <id>                                                    # entry plus companion
+resourcify view <container id> --as-of 2026-09-15                      # current view
+```
+
+Serve:
+
+```bash
+resourcify serve --registry /srv/registry --kinds sop-stage,sop-step --token <token>
+```
+
+The shipped example walks the whole path: [Quickstart](docs/guide/quickstart.md).
+
+## Develop and verify
+
+```bash
+npm run build && npm run typecheck && npm test   # core and MCP
+npm run test:dsh                                  # dsh bundle, via pnpm
+node scripts/review-check.mjs                     # review regression
+```
 
 | Package | Role |
 |---|---|
 | [`@kedge-agentic/resourcify`](packages/libs-core/resourcify) | Core: domain rules, storage port, use cases, CLI, REST |
 | [`@kedge-agentic/resourcify-mcp`](packages/mcp/resourcify-mcp) | Standard MCP server |
-| [`@kedge-agentic/resourcify-skills`](skills) | The seven `SKILL.md` bundles, for any host that reads them |
-| [`@kedge-agentic/dsh-resourcify`](packages/dsh/dsh-resourcify) | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle: tools, prompt, skills |
+| [`@kedge-agentic/resourcify-skills`](skills) | The seven `SKILL.md` bundles |
+| [`@kedge-agentic/dsh-resourcify`](packages/dsh/dsh-resourcify) | DeepSeek Harness bundle |
 
-Host-framework bindings (NestJS and others) live with their consumers and depend only on the core's public API.
+Code layout and commit conventions: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Boundaries
+
+- No extractor is provided. The criteria belong to the instance; the framework fixes the candidate format, validation and publishing.
+- Publishing is not yet atomic across entries, index, closure and change log. Use a single writer and offline build-then-publish.
+- Kind mounting controls resource scope, not tenancy. Authorization and tenant isolation belong to the deployment and the host.
+- The local fact store answers only locally registered facts; it does not forward to remote providers.
+- `view --as-of` filters validity over the stored content and relations; it is not a historical snapshot.
+
+Full list: [Known limitations](docs/contributing/limitations.md).
+
+## Documentation
+
+[docs/README.md](docs/README.md) is the index. Tutorials live in `docs/guide/`, references in `docs/reference/`, contributor documents in `docs/contributing/`, design rationale in [`docs/rationale.md`](docs/rationale.md). The documentation is written in Chinese.
 
 ## License
 

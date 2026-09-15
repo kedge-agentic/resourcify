@@ -1,0 +1,75 @@
+# 提供服务
+
+本页说明如何将已经构建好的注册表提供给应用与 Agent。三种门面共用同一条读取路径：REST、标准 MCP、DeepSeek Harness bundle。挂载范围（`--kinds`）决定一个服务实例能读取哪些 kind；每类受众使用一个独立的实例。
+
+## REST
+
+```bash
+resourcify serve --registry /srv/registry --kinds sop-stage,sop-step --token <token> --port 8787
+```
+
+- 不指定 `--kinds` 时挂载全部已声明的 kind。范围外的 id 返回 `out-of-scope`，与 `not-found` 区分。
+- `--token` 启用 Bearer 鉴权；不指定时不鉴权，只适用于本机与内网。隔离依靠挂载范围，不依靠 token。
+- 端口被占用时进程以非零退出码结束。每个请求重新读取注册表，`commit` 之后不需要重启。
+
+验证：
+
+```bash
+curl -H 'Authorization: Bearer <token>' localhost:8787/kinds
+curl -H 'Authorization: Bearer <token>' 'localhost:8787/find?q=客户说钱退不回来'
+curl -H 'Authorization: Bearer <token>' localhost:8787/entries/<id>
+```
+
+接口清单见 [api.md](../reference/api.md)。
+
+## 标准 MCP
+
+```json
+{ "mcpServers": { "resourcify": {
+    "command": "npx",
+    "args": ["-y", "@kedge-agentic/resourcify-mcp", "--registry", "/srv/registry", "--kinds", "sop-stage,sop-step"] } } }
+```
+
+使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有三个：`find`、`view`、`current-value`。远程传输与认证需要另行适配。
+
+## DeepSeek Harness
+
+```bash
+dsh plugin --profile web add @kedge-agentic/dsh-resourcify
+```
+
+在 profile 的 `cordis.patch.yml` 中按 id 覆盖配置行，或者只设置环境变量 `RESOURCIFY_REGISTRY`：
+
+```yaml
+- id: resourcify
+  name: '@kedge-agentic/dsh-resourcify'
+  config:
+    registry: /srv/registry
+    kinds: [sop-stage, sop-step]
+```
+
+使用 `dsh web --dump-config | grep resourcify` 核对配置，然后向 Agent 提出一个注册表覆盖的问题。Agent 获得五个工具（`resourcify_find`、`resourcify_get`、`resourcify_view`、`resourcify_current_value`、`resourcify_nominate`）、一段系统提示词和七个 skill。一个组合对应一个注册表；另一类受众使用另一个 profile 或 agent preset。
+
+dsh 的 MCP 客户端只桥接工具，不呈现 `resource://` 与 `index://` 资源，因此在 dsh 中使用 bundle 而不是标准 MCP。详见 [packages/dsh/dsh-resourcify](../../packages/dsh/dsh-resourcify/README.zh.md)。
+
+## 自行编写宿主绑定
+
+宿主框架的绑定由消费方在自己的仓库中维护，只依赖核心包的公开 API：
+
+```ts
+import { openRegistry } from '@kedge-agentic/resourcify';
+
+const reg = await openRegistry('/srv/registry', { kinds: ['sop-stage', 'sop-step'] });
+reg.get(id);                                   // { entry, companion } | { result: 'not-found' | 'out-of-scope' }
+reg.view(containerId, '2026-09-15');
+await reg.find(purpose, { log: true });
+await reg.currentValue(subject, attribute);
+```
+
+路由、鉴权、用户与租户由宿主负责。完整 API 见 [api.md](../reference/api.md)。
+
+## 部署前提
+
+- 按权限域使用独立的注册表目录与进程。
+- 单写者、离线构建、验收后发布。
+- 本地事实库不转发远程提供方；场景要求的外部核查由宿主按[外部系统协作](../reference/external-systems.md)执行。

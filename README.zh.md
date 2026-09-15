@@ -2,61 +2,111 @@
 
 [English](README.md) | 中文
 
-**把一个行业既有的内容，变成 AI Agent 能可靠引用的资源。**
+将规程、SOP、教材、手册等既有内容转换为 AI Agent 能够可靠引用的资源：每条资源具有稳定的 id、可追溯的原件来源和现行状态；材料更新时 id 保持不变；材料未覆盖的问题返回明确的 `not-covered`，而不是空结果。
 
-规程、SOP、教材、手册：有出处、只读、会被反复引用的内容。resourcify 给其中每一条一个稳定的身份、可追溯的来源、可查的时效状态，以及在材料里没有时一句诚实的回答。
+开发者预览版 · Apache-2.0 · Node.js 20.19 及以上 · 核心包无运行时依赖。
 
-由[即见](https://github.com/kedge-agentic)（Kedge Agentic）构建 · 开发者预览版 · Apache-2.0 · Node.js 20.19 及以上 · 核心包零运行时依赖。
+## 功能
 
-## 为什么
+- 为每条内容生成一次生成、永不复用的 id；位置以 key 表示，内容变化以 fingerprint 表示。
+- 重新抽取时按位置配对：已修订的沿用 id，新增的生成新 id，无法配对的暂停并交由人工裁定，裁定完成前不写入。
+- 读取一条资源时同时返回其现行状态：取代它的条目（已解析到链条末端）、生效期、冲突、警示，不需要二次查询。
+- 按日期组装容器的现行视图：被取代的子项替换为目标，已废止的移除并保留记录，不由 Agent 自行拼接新旧步骤。
+- 以任务原话检索：场景入口、别名、主题轴；空结果区分 `not-covered`（本库不覆盖）与 `not-found`（覆盖范围内未找到）。
+- 材料中提及的事实（在任人员、额度等）单独治理，附带有效期与证据；事实变化时正文与指纹不变，受影响的条目附加警示。
+- REST、标准 MCP、DeepSeek Harness bundle 三种门面共用同一条读取路径；挂载范围按 kind 隔离。
+- 七个 `SKILL.md` 使 Agent 能够执行引入、裁定、检索和入口维护，只在必须由人工决定的位置暂停。
 
-Agent 回答「客户说钱退不回来，金额 900 元，该怎么办」时，有五处会出错。五处的共同点是：错误答案与正确答案在数据上无法区分，不报错，没有任何检查会响。
+## 架构
 
-| 静默的错法 | resourcify 返回的是 |
-|---|---|
-| 使用者的词不是材料的词，检索为空，Agent 凭记忆作答 | 指向已有 id 的别名与场景入口 |
-| 一条已被取代的步骤被当作现行版本返回 | 继任者的 id 随条目返回，而且已经是链的末端 |
-| 新旧两版的步骤按编号交错排列，这个顺序没有任何材料依据 | 由服务方组装的现行序列 |
-| 正文里引用的人名或额度在那之后变了 | 正文不动，附一条警示：现行值与它的证据 |
-| 问题在语料之外，Agent 自己把空补上 | `not-covered`，与 `not-found` 分开 |
-
-[一个问题，五处陷阱](docs/answer-path.md)从头到尾走一遍。
-
-## 你拿到什么
-
-- **经得住更新的身份。** `id` 一次铸造、永不复用；`key` 是位置也是配对键；`fingerprint` 只答内容变没变。重抽取时修订的条目沿用 id，结构变了就停下等人。
-- **现行状态在同一个返回里。** 每次读取都带取代、生效期、冲突、警示。不用二次查询，不用跟指针。
-- **不能自动的地方有人把关。** 配不上的条目、冲突、事实变更进队列，由署名的裁定处理；分析器和 Agent 只能提名。
-
-## 快速开始
-
-```bash
-npm install && npm run build && npm test
-npm run example
+```text
+原件（内容方保管）──实例抽取器──▶ 候选记录 ──▶ resourcify 注册表 ──▶ REST · MCP · dsh ──▶ 宿主应用 / Agent
+                                           id · key · fingerprint                         │
+                                           对账 · 裁定 · 伴随信息 · 事实 ◀── 只能提交候选 ── 外部系统（事实 · 业务状态）
 ```
 
-示例用两版退款规程和一份任免通知建一个注册表，走完对账与人工裁定，用 REST 和 MCP 提供服务，最后回答上面那个问题。
+框架负责身份、更新、服务和一致性；从材料中识别边界的判定规则归实例，框架只调用它。
 
-## 接着读什么
+## 安装
 
-| 你想… | 读 |
-|---|---|
-| 理解设计 | [概念与边界](docs/overview.md) → [协议](docs/protocol.md) |
-| 建一个实例 | [接入与部署](docs/integration.md) → [主循环与七个 skill](docs/workflow.md) |
-| 让 Agent 找得到 | [可达性](docs/findability.md) |
-| 处理会变的事实 | [事实与支持性系统](docs/facts.md) → [外部系统协作](docs/external-systems.md) |
-| 参与开发 | [代码结构与验证](docs/architecture.md) → [实现状态与已知限制](docs/status.md) |
+```bash
+# 命令行
+npm install -g @kedge-agentic/resourcify
+resourcify
 
-## 软件包
+# 标准 MCP 服务
+npx @kedge-agentic/resourcify-mcp --registry /srv/registry --kinds sop-stage,sop-step
+
+# DeepSeek Harness
+dsh plugin --profile web add @kedge-agentic/dsh-resourcify
+```
+
+从源码安装：
+
+```bash
+git clone https://github.com/kedge-agentic/resourcify.git && cd resourcify
+npm install && npm run build && npm test
+```
+
+## 使用
+
+引入一批材料：
+
+```bash
+resourcify source add --kind source --locator 规程.md --segment 客服规 --segment '客服规〔2026〕3号' --doc-number '客服规〔2026〕3号' --from 2026-05-01
+resourcify ingest    --kind sop-step --from 候选.json --source <src_id> --extractor-version sop-md/1
+resourcify reconcile --kind sop-step        # 存在无法配对的条目时退出码为 2，需要先裁定
+resourcify validate  --kind sop-step
+resourcify commit    --kind sop-step
+resourcify index build --kind sop-step
+```
+
+读取：
+
+```bash
+resourcify entry find '客户说钱退不回来'      # 候选 id；不覆盖或未找到时退出码为 2
+resourcify get  <id>                           # 条目与伴随信息
+resourcify view <容器 id> --as-of 2026-09-15   # 现行视图
+```
+
+提供服务：
+
+```bash
+resourcify serve --registry /srv/registry --kinds sop-stage,sop-step --token <token>
+```
+
+使用自带示例完整走一遍：[快速上手](docs/guide/quickstart.md)。
+
+## 开发与验证
+
+```bash
+npm run build && npm run typecheck && npm test   # 核心包与 MCP
+npm run test:dsh                                  # dsh bundle，使用 pnpm
+node scripts/review-check.mjs                     # 评审回归
+```
 
 | 包 | 职责 |
 |---|---|
 | [`@kedge-agentic/resourcify`](packages/libs-core/resourcify) | 核心：领域规则、存储端口、用例、CLI、REST |
 | [`@kedge-agentic/resourcify-mcp`](packages/mcp/resourcify-mcp) | 标准 MCP 服务 |
-| [`@kedge-agentic/resourcify-skills`](skills) | 七个 `SKILL.md`，任何读它的宿主都能用 |
-| [`@kedge-agentic/dsh-resourcify`](packages/dsh/dsh-resourcify) | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle：工具、提示词、skill |
+| [`@kedge-agentic/resourcify-skills`](skills) | 七个 `SKILL.md` |
+| [`@kedge-agentic/dsh-resourcify`](packages/dsh/dsh-resourcify) | DeepSeek Harness bundle |
 
-宿主框架的绑定（NestJS 等）由各消费方在自己的仓库里维护，只依赖核心包的公开 API。
+代码结构与提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 边界
+
+- 框架不提供抽取器。判定规则归实例；框架规定候选记录的格式、验收方式和发布方式。
+- 发布尚未实现跨条目、索引、闭包、变更记录的原子事务。请使用单写者、离线构建、验收后发布的方式。
+- kind 挂载控制的是资源范围，不是租户隔离。用户授权与租户隔离由部署与宿主负责。
+- 本地事实库只回答本地登记的事实，不转发远程提供方。
+- `view --as-of` 依据当前存储的正文与关系过滤生效期，不是历史快照。
+
+完整清单见[已知限制](docs/contributing/limitations.md)。
+
+## 文档
+
+[docs/README.md](docs/README.md) 是索引：教程在 `docs/guide/`，参考在 `docs/reference/`，贡献者文档在 `docs/contributing/`，设计理由在 [`docs/rationale.md`](docs/rationale.md)。
 
 ## 许可
 

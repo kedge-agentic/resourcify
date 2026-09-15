@@ -1,0 +1,151 @@
+# 主循环与七个 skill
+
+七个 skill 是框架的交付形态：由 Agent 执行的工序，在固定的几个点上交由人工裁定。skill 遵守三条约束：不包含任何判定规则的描述；每一步对应一条命令；不使用宿主专有特性。`skills/` 下的七份 `SKILL.md` 使用英文编写。
+
+```
+   新的目标场景
+        │
+        ▼
+ ① model-scenarios ──→ 该场景需要哪几类资源、什么粒度、哪些表现形式
+        │
+        ▼
+ ② add-kind ─────────→ 段位 / 指纹输入 / provenance 取值 / 冲突策略 → 注册
+        │
+        ▼
+ ③ ingest ───────────→ 执行判定规则 → 对账 → 写入
+        │
+        ├─ 无法配对 ──→ ④ reconcile ──→ 逐条交负责人裁定
+        ▼
+     可提供服务
+        │
+        ▼
+ ⑤ explore ──────────→ Agent 按目的检索 → 取得 id → 写入产出
+        │
+        ├─ 未命中 / 绕行 / 空结果 ──→ ⑥ curate-entry ──→ 更新入口层 → 回到 ⑤
+        └─ 材料更新 / 勘误 / 冲突 ──→ 回到 ③
+
+ ⑦ import-doc：一份新文档进入时执行 ③ 的工序，并额外判断它设立了哪些事实
+```
+
+③ 与 ⑥ 是两条循环：③ 因材料变化而运行，产物是注册表；⑥ 因使用中暴露的可达性缺口而运行，产物是入口层。入口层不包含新的 id，出错时可以整层重建；注册表出错时需要迁移。
+
+| skill | 职责 | 交由人工裁定的位置 |
+|---|---|---|
+| `model-scenarios` | 目标场景建模，产出候选资源表与覆盖声明 | 粒度取值；本轮不支持的场景 |
+| `add-kind` | 将一种新资源写入类型声明 | 段位取值的来源；可选段的语义；冲突策略 |
+| `ingest` | 登记原件、执行判定规则、对账、验收、写入 | 对账出现无法配对的条目 |
+| `reconcile` | 呈现无法配对的条目与候选关系 | 每一条 |
+| `explore` | 带目的检索、取得 id、写入产出 | 无 |
+| `curate-entry` | 从未命中记录中形成别名、轴、场景入口 | 别名与轴的采纳；组织缺陷的判定 |
+| `import-doc` | 一份文档同时进入注册表与事实侧 | 对账无法配对；事实候选 |
+
+## ① model-scenarios
+
+输入是一个业务目标与一批材料样本，输出是候选资源表：kind、粒度、表现形式、数量级、服务的场景。
+
+1. 先列出场景，每行一个：`<谁> 为了 <什么> 需要 <什么东西> 的 <什么形态>`。列不出三条时停止。
+2. 按「需要什么东西」归类，每一类是一种候选资源。
+3. 每类中的「什么形态」是这种资源需要提供的表现形式。保存生成源优于保存像素。没有场景需要的形态不做。
+4. 确定粒度：是否有场景需要单独引用它。
+5. 边界检查：会被外部按 id 引用、有出处且非用户创作、对使用方只读。
+
+产出的场景表写入 `coverage.json`。方案层声明可用的外部能力，场景层声明调用触发、输入、所需结果与降级方式，见 [external-systems.md](external-systems.md)。
+
+## ② add-kind
+
+| 需要确定的 | 确定方式 |
+|---|---|
+| `key` 段位 | 每段表示位置而非内容 |
+| 段数与可选段 | 定长；空段编码为空串 |
+| 分隔符 | 对全部段值做统计 |
+| `fingerprint` 参与字段 | 声明哪几个字段进入指纹 |
+| `provenance` 取值 | 从闭表中选择 |
+| `conflictPolicy` | `latest-effective` 或 `none` |
+
+```bash
+resourcify keystat --kind <kind> --sample <候选文件或目录> --candidate-sep '/' --candidate-sep '·'
+resourcify validate --kind <kind> --fixtures fixtures/<kind>
+```
+
+## ③ ingest
+
+```bash
+resourcify source add --kind source --locator <原件> --segment <段>… [--doc-number] [--from] [--basis printed] [--supersedes <旧文号>]
+resourcify ingest    --kind <kind> --from <候选.json> --source <src_id> --extractor-version <版本>
+resourcify reconcile --kind <kind> [--against <上一版注册表>]
+resourcify validate  --kind <kind> [--report json]
+resourcify commit    --kind <kind>
+resourcify index build --kind <kind>
+```
+
+规则：
+
+- 产出目录由写入方独占：先清空，再写入。
+- 对账出现无法配对的条目时停止：产出对账文件与待裁定队列，不写入已对账的产物。`commit` 核对已对账产物对应的是否为当前批次的 staging，不一致时拒绝。
+- `commit` 重新验收待写入的条目，存在 error 时拒绝。
+- 判定规则变更时升级 `extractorVersion`，执行完整对账。本轮产出 0 条而上一轮不为 0 时停止。
+- 对账时生成的 id 保存在 `_staging/<kind>.minted.json`，下一轮沿用；已注销的条目不参与对账。
+
+对账四种状态：
+
+| 状态 | 判定条件 | 处置 |
+|---|---|---|
+| 未变 | 位置存在，指纹一致 | 沿用原 id |
+| 已修订 | 位置存在，指纹变化 | 沿用原 id，更新正文 |
+| 新增 | 仅存在于新一批 | 生成新 id |
+| 无法配对 | 仅存在于旧一批，或同批内位置冲突 | 停止，产出对账文件，不写入 |
+
+## ④ reconcile
+
+```bash
+resourcify reconcile --pending --kind <kind>
+resourcify reconcile --apply <裁定.json>
+```
+
+队列中的每一项呈现四部分：旧条目（标题、指纹、来源、被引用次数）、新版同范围的条目、依据、可选动作。裁定文件：
+
+```json
+{ "kind": "sop-stage", "by": "内容负责人",
+  "decisions": [
+    { "key": "…", "action": "supersededBy", "target": "<id>", "provenance": "human", "basis": "…" },
+    { "key": "…", "action": "correctedBy", "target": "<id>", "basis": "…" },
+    { "key": "…", "action": "retire", "reason": "…" },
+    { "key": "…", "action": "keep", "reason": "…" },
+    { "key": "…", "action": "skip" } ] }
+```
+
+`keep` 必须填写理由。未裁定的条目保留在队列中。每次 apply 在 `_decisions/` 中写入一份裁定记录。
+
+## ⑤ explore
+
+```bash
+resourcify entry find '<任务原话>'
+resourcify get <id>
+resourcify view <容器 id> [--as-of <日期>]
+```
+
+收窄四步：`ls` 确定 kind，`ls` 确定范围，在范围内 grep，`cut -f1` 取回 id。停止条件：取得可写入产出的 id；当前层级已足以回答问题；连续两次收窄范围没有缩小。路径无法缩小范围时切换检索轴，不退回全库 grep。取得条目后先处理伴随信息。未命中时区分 `not-covered` 与 `not-found` 报告，不转而依据模型自身的知识作答。写入产出时只写 id。资源命中之外，场景要求的外部核查按 [external-systems.md](external-systems.md) 执行。
+
+## ⑥ curate-entry
+
+```bash
+resourcify findability misses [--since <日期>]
+resourcify entry nominate --type alias --from <任务词> --to <材料词> --evidence <未命中记录> [--provenance human]
+resourcify entry nominate --type axis --name <轴名> --value '<取值>=<id>,<id>' --evidence <未命中记录>
+resourcify entry nominate --type entrypoint --scenario '<场景原话>' --ids <id>,<id> --evidence <未命中记录>
+resourcify entry adopt --index <n>
+resourcify entry build
+resourcify findability eval --baseline <上次结果>
+```
+
+每一条候选都对应一次真实的未命中。判定为组织缺陷的写入交付物，不以别名掩盖。见 [findability.md](findability.md)。
+
+## ⑦ import-doc
+
+在 ③ 的工序之后判断这份文档设立了什么。设立性的材料（例如任免通知）使用 `kg assert` 登记事实；仅提及的材料不设立事实，但可能需要实体映射与核对。见 [facts.md](facts.md)。
+
+```bash
+resourcify kg assert --kind <设立性 kind> --subject <s> --attribute <a> --value <v> --from <日期> --evidence <src_id>
+resourcify kg sweep  --subject <s> --attribute <a>
+resourcify nominate --list
+```
