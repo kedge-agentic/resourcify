@@ -1,0 +1,109 @@
+/**
+ * The five model-facing tools. Read path plus one write: `nominate` is the only thing an agent may
+ * write, and it lands in a review queue (§10.4). No commit, no apply, no relations tool.
+ *
+ * Every call reopens the registry through the same read path the CLI, REST and MCP use, so the
+ * companion information cannot go missing here.
+ */
+import type { Context } from '@deepseek-ai/cordis';
+import { defineTool, type InferValue, type JsonValueSchemaSpec } from '@deepseek-ai/dsh-tools';
+import { isIsoDate, isNomination, nominationInScope, type Nominated, type Registry } from '@kedge-agentic/resourcify';
+
+/** dsh 的 JSON 值类型,经它导出的推断类型拿到,不直接依赖 dsh-util-values。 */
+type JsonValue = InferValue<JsonValueSchemaSpec>;
+
+export const TOOL_NAMES = ['resourcify_find', 'resourcify_get', 'resourcify_view', 'resourcify_current_value', 'resourcify_nominate'] as const;
+
+const json = (v: unknown): JsonValue => v as JsonValue;
+const OUTPUT = {
+  schema: { type: 'json' } as const,
+  render: (_args: unknown, value: JsonValue) => [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }],
+};
+const NOT_FOUND_NOTE = 'Coverage is never complete: a missing fact does not mean the fact did not change.';
+
+function checkAsOf(asOf: string | undefined): string | undefined {
+  if (asOf !== undefined && !isIsoDate(asOf)) throw new Error(`asOf must be a valid YYYY-MM-DD date, got ${JSON.stringify(asOf)}`);
+  return asOf;
+}
+
+export function registerTools(ctx: Context, open: () => Promise<Registry>): void {
+  ctx.tools.register(defineTool({
+    name: 'resourcify_find',
+    description:
+      'Find candidate resource ids from the task in the user\'s own words. Tries scenario entrypoints, aliases and topic axes before the index. '
+      + 'An `empty` result is final: `not-covered` means this registry does not cover the question, `not-found` means it should but nothing matched. Never answer from model knowledge instead.',
+    parameters: { purpose: { type: 'string', required: true, description: 'The task as the user phrased it.' } },
+    output: OUTPUT,
+    async execute(args) {
+      return json(await (await open()).find(args.purpose, { log: true }));
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_get',
+    description:
+      'Read one resource by id together with its companion: status, validity, supersededBy (already the end of the chain), correctedBy, conflictsWith, advisory. '
+      + 'Act on the companion before the text. `out-of-scope` means the id exists but not in this mount scope; `not-found` means it does not exist.',
+    parameters: { id: { type: 'string', required: true, description: 'A resource id such as sop_01M1...' } },
+    output: OUTPUT,
+    async execute(args) {
+      return json((await open()).get(args.id));
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_view',
+    description:
+      'The current view of a container (a stage, a section, a document) at a date: its direct children with supersession applied, '
+      + 'not-yet-effective and retired-without-successor children removed and listed under `removed`. Use this instead of assembling children yourself.',
+    parameters: {
+      containerId: { type: 'string', required: true, description: 'The container resource id.' },
+      asOf: { type: 'string', description: 'YYYY-MM-DD; defaults to today. Filters validity only, it does not reconstruct historical text.' },
+    },
+    output: OUTPUT,
+    async execute(args) {
+      return json((await open()).view(args.containerId, checkAsOf(args.asOf)));
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_current_value',
+    description:
+      'The current value of a fact (subject + attribute) at a date from the local fact store, with validity and evidence. Only facts whose evidence is in this mount scope are visible. '
+      + 'Does not call external providers. A `not-found` result leaves the dependent conclusion unresolved.',
+    parameters: {
+      subject: { type: 'string', required: true, description: 'The fact subject, e.g. a role or an entity id.' },
+      attribute: { type: 'string', required: true, description: 'The attribute, e.g. role-holder.' },
+      asOf: { type: 'string', description: 'YYYY-MM-DD; defaults to today.' },
+    },
+    output: OUTPUT,
+    async execute(args) {
+      const f = await (await open()).currentValue(args.subject, args.attribute, checkAsOf(args.asOf));
+      return json(f ? { value: f.value, from: f.from, to: f.to, evidence: f.evidence, provenance: f.provenance } : { result: 'not-found', subject: args.subject, attribute: args.attribute, note: NOT_FOUND_NOTE });
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_nominate',
+    description:
+      'Propose facts, entity links, or advisories for human review. Each item needs `n` (type fact | entity-link | advisory), a written `basis`, and an `evidence` resource id in this mount scope. '
+      + 'Nominations enter a queue; they are not decisions and do not change any resource.',
+    parameters: {
+      nominations: {
+        type: 'array',
+        required: true,
+        description: 'Items shaped like { n, basis, evidence, provenance? }. provenance defaults to model:per-item.',
+        items: { type: 'json' },
+      },
+    },
+    output: OUTPUT,
+    async execute(args) {
+      const items = args.nominations.map((item) => (item && typeof item === 'object' ? { provenance: 'model:per-item', ...(item as object) } : item));
+      if (!items.length || !items.every(isNomination)) throw new Error('Every nomination needs a valid type, fields, dates, a written basis, an evidence id, and a provenance from the closed list.');
+      const reg = await open();
+      const valid = items as Omit<Nominated, 'at'>[];
+      if (!valid.every((item) => nominationInScope(item, reg.evidenceIds))) throw new Error('Nomination evidence or advisory target is not in this mount scope.');
+      return json({ ...(await reg.nominate(valid)), note: 'Queued for review. Not a decision.' });
+    },
+  }));
+}

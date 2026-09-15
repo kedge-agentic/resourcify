@@ -102,7 +102,7 @@ resourcify-mcp   --registry /srv/registry --kinds sop-stage,sop-step
 | `GET /kg/facts` | 证据在范围内的本地事实 |
 | `GET /nominations`、`POST /nominations` | 分析器唯一的写入口；202 表示排队，不表示裁定 |
 
-MCP 服务用 `index://<kind>/<路径>.tsv` 做发现，`resource://{kind}/{id}` 返回条目与伴随信息，另有 `find`、`view`、`current-value` 三个工具。所有门面共用一条读路径，伴随信息不会在其中一条上悄悄缺席。
+MCP 服务用 `index://<kind>/<路径>.tsv` 做发现，`resource://{kind}/{id}` 返回条目与伴随信息，另有 `find`、`view`、`current-value` 三个工具。DeepSeek Harness bundle 提供 `resourcify_find`、`resourcify_get`、`resourcify_view`、`resourcify_current_value`、`resourcify_nominate` 五个工具。所有门面共用一条读路径，伴随信息不会在其中一条上悄悄缺席。
 
 ## Skill
 
@@ -124,8 +124,10 @@ MCP 服务用 `index://<kind>/<路径>.tsv` 做发现，`resource://{kind}/{id}`
 |---|---|
 | [`@kedge-agentic/resourcify`](packages/libs-core/resourcify) | 核心：领域规则、带文件系统与内存两种后端的存储端口、用例、CLI、REST。零运行时依赖 |
 | [`@kedge-agentic/resourcify-mcp`](packages/mcp/resourcify-mcp) | 标准 MCP 服务 |
+| [`@kedge-agentic/resourcify-skills`](skills) | 七个 skill 打成的包，每个宿主 bundle 靠依赖拿到同一份 `SKILL.md` |
+| [`@kedge-agentic/dsh-resourcify`](packages/dsh/dsh-resourcify) | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle：五个工具、一段提示词、随包的 skill。pnpm 管理，不在 npm workspace 里 |
 
-宿主框架的绑定（NestJS 等）由各消费方在自己的仓库里维护，只依赖核心包的公开 API。[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 bundle 是下一个。
+宿主框架的绑定（NestJS 等）由各消费方在自己的仓库里维护，只依赖核心包的公开 API。
 
 核心包分四层，依赖方向由测试强制：`domain/`（纯规则）、`store/`（异步持久化端口，新后端过一份契约测试即可）、`app/`（用例）、`cli/` 与 `http/`（适配器）。每个源文件不超过 500 行，同样由测试强制。
 

@@ -1,0 +1,16 @@
+# The @kedge-agentic/dsh-resourcify bundle layer.
+#
+#   dsh plugin --profile <name> add @kedge-agentic/dsh-resourcify
+#
+# mounts this row into the profile. Override it by id in the profile's own
+# cordis.patch.yml to set the registry root and the mount scope; a patch replaces
+# the whole `config` value, so restate every key you need. When `registry` is
+# unset the plugin reads $RESOURCIFY_REGISTRY, the same convention as the CLI.
+#
+# One registry per composition: the five tool names are fixed. Serve a second
+# audience (a different mount scope) from a second profile or agent preset.
+- insert:
+    - id: resourcify
+      name: '@kedge-agentic/dsh-resourcify'
+      config:
+        registry: !!js process.env.RESOURCIFY_REGISTRY

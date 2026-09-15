@@ -102,7 +102,7 @@ resourcify-mcp   --registry /srv/registry --kinds sop-stage,sop-step
 | `GET /kg/facts` | Local facts whose evidence is in scope |
 | `GET /nominations`, `POST /nominations` | The only write an analyzer gets; 202 means queued, not decided |
 
-The MCP server exposes `index://<kind>/<path>.tsv` for discovery, `resource://{kind}/{id}` for entry plus companion, and three tools: `find`, `view`, `current-value`. All facades share one read path, so companion information cannot go missing on one of them.
+The MCP server exposes `index://<kind>/<path>.tsv` for discovery, `resource://{kind}/{id}` for entry plus companion, and three tools: `find`, `view`, `current-value`. The DeepSeek Harness bundle exposes `resourcify_find`, `resourcify_get`, `resourcify_view`, `resourcify_current_value`, and `resourcify_nominate`. All facades share one read path, so companion information cannot go missing on one of them.
 
 ## Skills
 
@@ -124,8 +124,10 @@ Seven skills in [`skills/`](skills/) are the delivery form of the framework. Eac
 |---|---|
 | [`@kedge-agentic/resourcify`](packages/libs-core/resourcify) | Core: domain rules, storage port with filesystem and in-memory backends, use cases, CLI, REST. No runtime dependencies |
 | [`@kedge-agentic/resourcify-mcp`](packages/mcp/resourcify-mcp) | Standard MCP server over a registry |
+| [`@kedge-agentic/resourcify-skills`](skills) | The seven skills as a package, so every host bundle ships the same `SKILL.md` files by dependency |
+| [`@kedge-agentic/dsh-resourcify`](packages/dsh/dsh-resourcify) | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle: five tools, a prompt section, the skills. pnpm-managed, outside the npm workspace |
 
-Host-framework bindings (NestJS and others) live with their consumers and depend only on the core's public API. A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle is next.
+Host-framework bindings (NestJS and others) live with their consumers and depend only on the core's public API.
 
 The core is organized in four layers with the dependency direction enforced by a test: `domain/` (pure rules), `store/` (an async persistence port; a new backend passes one contract test), `app/` (use cases), and `cli/` and `http/` adapters. Every source file stays under 500 lines, also enforced by a test.
 
