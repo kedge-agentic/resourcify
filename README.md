@@ -38,20 +38,20 @@ The protocol is eight invariants plus the minimum machinery that makes them chec
 ## How it fits together
 
 ```mermaid
-flowchart LR
-  A["Source material<br/>(owned by the content side)"] -->|"instance extractor: candidate records"| R
-  subgraph R["resourcify registry"]
-    direction TB
-    R1["identity: id · key · fingerprint"]
-    R2["reconcile → adjudicate → commit"]
-    R3["companion: supersession · validity · conflicts · advisories"]
-    R4["entry layer: aliases · axes · scenario entrypoints"]
-    R5["facts: current values with validity and evidence"]
-  end
-  R -->|"REST · MCP · host plugin"| H["Host application / Agent"]
-  H -->|"scenario-required checks"| X["External systems<br/>facts · relations · business state"]
-  X -->|"nominations only, never direct writes"| R
+flowchart TD
+  M["Source material<br/>stays with the content owner"]
+  C["Candidate records<br/>from the instance's extractor"]
+  R["resourcify registry<br/>id · key · fingerprint · companion · facts"]
+  H["Host application / Agent<br/>REST · MCP · host plugin"]
+  X["External systems<br/>facts · relations · business state"]
+  M --> C
+  C -->|"reconcile · adjudicate · commit"| R
+  R -->|"entry + companion · current view · current value"| H
+  H -->|"scenario-required checks"| X
+  X -.->|"nominations only, never direct writes"| R
 ```
+
+Inside the registry: identity (`id` · `key` · `fingerprint`), reconciliation with human adjudication, companion information (supersession, validity, conflicts, advisories), a rebuildable entry layer (aliases, axes, scenario entrypoints), and facts kept outside the entries with validity and evidence.
 
 The framework owns identity, updates, serving, and consistency. **The criteria for where one resource ends and the next begins belong to the instance**, in its extractor. Seven skills turn the framework into a workflow that an agent executes and that stops at exactly the points where a human must decide.
 
