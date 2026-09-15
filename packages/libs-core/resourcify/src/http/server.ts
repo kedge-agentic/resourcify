@@ -11,7 +11,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIsoDate } from '../domain/facts.js';
 import { isNomination, nominationInScope } from '../domain/support.js';
 import type { Registry, Scope } from '../app/query.js';
-import { openRegistry } from '../open.js';
+import type { Context } from '../app/context.js';
+import { describe as describeRegistry } from '../app/describe.js';
+import { unfiled } from '../app/inbox.js';
+import { getProposal, listProposals, propose, type DraftItem } from '../app/proposal.js';
+import { openContext, openRegistry } from '../open.js';
 
 export interface ServeOptions extends Scope {
   root: string;
@@ -56,10 +60,11 @@ const MISS_CODE = { 'not-found': 404, 'out-of-scope': 404 } as const;
 
 const sortByKey = <T extends { key: string }>(xs: T[]): T[] => xs.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
-export async function handle(reg: Registry, opts: ServeOptions, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://x');
   const seg = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const q = (name: string) => url.searchParams.get(name);
+  const scope: Scope = opts.kinds?.length ? { kinds: opts.kinds } : {};
 
   if (opts.token && req.headers.authorization !== `Bearer ${opts.token}`) return json(res, 401, { code: 'UNAUTHORIZED', message: '缺少 Authorization: Bearer' });
   if (url.searchParams.has('asOf') && !isIsoDate(q('asOf'))) return json(res, 400, { code: 'BAD_REQUEST', message: 'asOf must be a valid YYYY-MM-DD date.' });
@@ -119,6 +124,40 @@ export async function handle(reg: Registry, opts: ServeOptions, req: IncomingMes
     }
     return json(res, 200, { facts: await reg.facts({ subject, attribute }) });
   }
+  // 自述与未归档清单走同一条读取路径，因此挂载范围同样生效：范围之外的结构不出现在这里。
+  if (seg.length === 1 && seg[0] === 'describe') return json(res, 200, await describeRegistry(ctx, scope));
+  if (seg.length === 1 && seg[0] === 'inbox') {
+    const list = await unfiled(ctx, scope);
+    return json(res, 200, { count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
+  }
+
+  /**
+   * 变更提案。调用方不直接写入：每一项取自闭表，接受之前对照当前状态重新比对基线，
+   * 只有机械的那几种不经人工。`by` 固定为 agent，不是请求字段：自动与否取决于产出方，
+   * 让调用方自称人工等于把绕过裁定的开关交出去。
+   */
+  if (seg[0] === 'proposals') {
+    if (req.method === 'GET') {
+      if (seg.length === 2) {
+        const one = await getProposal(ctx, seg[1]);
+        return one ? json(res, 200, one) : json(res, 404, { code: 'NOT_FOUND', message: '该提案不在未决列表中，已处理完毕的提案归档在 _decisions/ 下。' });
+      }
+      return json(res, 200, { proposals: await listProposals(ctx) });
+    }
+    if (req.method === 'POST' && seg.length === 1) {
+      return body(req, res, async (parsed) => {
+        const raw = parsed && typeof parsed === 'object' ? (parsed as { items?: unknown; prompt?: unknown }) : {};
+        const items = Array.isArray(raw.items) ? raw.items : [];
+        if (!items.length || !items.every((i) => !!i && typeof i === 'object' && typeof (i as { mode?: unknown }).mode === 'string')) {
+          return json(res, 400, { code: 'BAD_REQUEST', message: '每一项都需要闭表中的一个 mode 与一个 payload。' });
+        }
+        const r = await propose(ctx, { by: 'agent', ...(typeof raw.prompt === 'string' ? { prompt: raw.prompt } : {}), items: items as DraftItem[] });
+        json(res, 202, { id: r.proposal.id, applied: r.applied, open: r.open, outcomes: r.outcomes });
+      });
+    }
+    return json(res, 405, { code: 'METHOD_NOT_ALLOWED' });
+  }
+
   // 三 · 候选入口。这是分析器唯一可以写入的位置，只产生候选，不产生裁定。
   if (seg[0] === 'nominations') {
     if (req.method === 'GET') return json(res, 200, { nominations: await reg.nominations() });
@@ -170,8 +209,8 @@ export async function handle(reg: Registry, opts: ServeOptions, req: IncomingMes
  */
 export function serve(opts: ServeOptions): Server {
   const server = createServer((req, res) => {
-    openRegistry(opts.root, { kinds: opts.kinds })
-      .then((reg) => handle(reg, opts, req, res))
+    openContext(opts.root)
+      .then(async (ctx) => handle(ctx, await openRegistry(ctx, { kinds: opts.kinds }), opts, req, res))
       .catch((e: Error) => json(res, 500, { code: 'INTERNAL', message: e.message }));
   });
   // 绑定失败必须显式报告。不处理时 EADDRINUSE 是一个未捕获异常，而调用方常常重定向了输出，

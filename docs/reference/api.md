@@ -19,10 +19,17 @@
 | `GET /index/<kind>/<路径>.tsv` | 索引文件正文，`text/tab-separated-values` |
 | `GET /changes?since=` | `{ changes: Change[] }`，只含挂载范围内的 kind |
 | `GET /kg/facts?subject=&attribute=&asOf=` | 同时给出 `subject` 与 `attribute` 时返回一条事实或 404；否则返回 `{ facts }`，只含证据在范围内的事实 |
+| `GET /describe` | 注册表自述。只含挂载范围内的结构 |
+| `GET /inbox` | `{ count, items }`，未归档材料。只代表「零派生产物」，不是完整性检查 |
+| `GET /proposals` | `{ proposals }`，未决提案 |
+| `GET /proposals/<id>` | 一份提案；已归档时返回 404 |
+| `POST /proposals` `{ "items": [], "prompt"? }` | 202 `{ id, applied, open, outcomes }`；形状不合法时 400。**`by` 固定为 agent，不是请求字段** |
 | `GET /nominations` | `{ nominations }`，按依据强度排序，只含范围内的候选 |
 | `POST /nominations` `{ "nominations": [] }` | 202 `{ accepted, queued, note }`；形状不合法时 400；证据或目标不在范围内时 404 |
 
 请求体上限 1 MB。不提供关系查询接口。
+
+**三个门面都把提案的产出方固定为 `agent`，它不是参数。** 自动与否取决于产出方：让调用方自称人工，等于把唯一一个绕过人工裁定的开关交出去。因此 Agent 提交的取代、更正、注销与警示一律进入提案等人裁定，无论它声明的来源等级是什么。
 
 ## MCP
 
@@ -35,6 +42,10 @@
 | 工具 | `find` `{ purpose }` | 候选 id 或带类型的空结果 |
 | 工具 | `view` `{ containerId, asOf? }` | 现行视图 |
 | 工具 | `current-value` `{ subject, attribute, asOf? }` | 事实现行值或 `{ result: "not-found" }` |
+| 工具 | `describe` | 注册表自述，遵守挂载范围 |
+| 工具 | `inbox` | 未归档材料 |
+| 工具 | `proposals` `{ id? }` | 未决提案，或其中一份 |
+| 工具 | `propose` `{ items, prompt? }` | 提交变更提案。可自动接受的项立即应用 |
 
 ## DeepSeek Harness
 
@@ -47,6 +58,10 @@
 | `resourcify_view` | `containerId`, `asOf?` | 现行视图 |
 | `resourcify_current_value` | `subject`, `attribute`, `asOf?` | 事实现行值或 `not-found` |
 | `resourcify_nominate` | `nominations[]` | `{ accepted, queued }`；候选不合法或不在范围内时报错 |
+| `resourcify_describe` | 无 | 注册表自述，遵守挂载范围 |
+| `resourcify_inbox` | 无 | 未归档材料 |
+| `resourcify_proposals` | `id?` | 未决提案，或其中一份 |
+| `resourcify_propose` | `items[]`, `prompt?` | 提交变更提案 |
 
 配置项：`registry`（默认 `$RESOURCIFY_REGISTRY`）、`kinds`、`skills`（默认 `true`，注册七个 skill）。
 

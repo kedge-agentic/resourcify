@@ -13,7 +13,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
 import type {} from '@deepseek-ai/dsh-system-prompt';
 import type {} from '@deepseek-ai/dsh-skill';
-import { openRegistry } from '@kedge-agentic/resourcify';
+import { openContext, openRegistry } from '@kedge-agentic/resourcify';
 import { registerTools, TOOL_NAMES } from './tools.js';
 import { PROMPT_ORDER, PROMPT_TEXT } from './prompt.js';
 import { createSkillProvider } from './skills.js';
@@ -46,12 +46,13 @@ export function apply(ctx: Context, config: Config): void {
   const kinds = config.kinds?.length ? config.kinds : undefined;
   // 每次调用重新打开注册表，不缓存。commit 之后不需要重启，下一次调用读取到的即是新内容。
   const open = () => openRegistry(root, { kinds });
+  const openCtx = () => openContext(root);
 
   ctx.systemPrompt.section({
     name: 'tool:resourcify',
     order: PROMPT_ORDER,
     text: ({ scope }) => (ctx.tools.get(TOOL_NAMES[0], scope) === undefined ? '' : PROMPT_TEXT),
   });
-  registerTools(ctx, open);
+  registerTools(ctx, open, openCtx, kinds ? { kinds } : {});
   if (config.skills !== false) ctx.skills.registerProvider(() => createSkillProvider());
 }

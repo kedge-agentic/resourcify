@@ -15,17 +15,37 @@
  *
  * 发现依靠索引，而不是 `list`：条目数量常以十万计，全量列出对任何客户端都不可用。
  *
- * ## 三个 tool
+ * ## tool
  *
  * `find` 与 `view` 无法用 resource 表达：前者的输入是一句任务原话，后者需要 `asOf`。
- * `current-value` 查询本地事实库。除此之外不增加 tool，尤其不增加 `relations`。
+ * `current-value` 查询本地事实库。`describe` 与 `inbox` 回答「这里面有什么」与「哪些材料还没处理」，
+ * 客户端连上一份陌生的注册表时第一件事应当是问它，而不是从检索结果里猜。
+ * `proposals` 与 `propose` 是变更的唯一入口。不增加 `relations`：前向指针与闭包末端已经随每一次
+ * 返回给出，单独的关系接口会引导调用方沿指针逐跳查询。
+ *
+ * ## 写入
+ *
+ * 客户端不直接写入。它提交提案，提案的每一项都取自闭表，接受之前对照当前状态重新比对基线，
+ * 只有机械的那几种（新增、修订、条件满足的事实）不经人工。**`by` 固定为 agent，不是参数**：
+ * 自动与否取决于产出方，让调用方自称人工等于把绕过裁定的开关交出去。
  *
  * 取数与范围判断全部在核心包的 `openRegistry` 中完成。本层只做协议转换，不访问文件系统。
  */
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { isIsoDate, openRegistry, type Scope } from '@kedge-agentic/resourcify';
+import {
+  describeRegistry,
+  getProposal,
+  isIsoDate,
+  listProposals,
+  openContext,
+  openRegistry,
+  propose,
+  unfiled,
+  type DraftItem,
+  type Scope,
+} from '@kedge-agentic/resourcify';
 
 export interface McpOptions extends Scope {
   root: string;
@@ -35,6 +55,8 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
   const server = new McpServer({ name: 'resourcify', version: '0.1.0' });
   // 每次调用重新打开注册表。`commit` 之后不需要重启，下一次调用读取到的即是新内容。
   const open = () => openRegistry(opts.root, { kinds: opts.kinds });
+  const openCtx = () => openContext(opts.root);
+  const scope: Scope = opts.kinds?.length ? { kinds: opts.kinds } : {};
   const mounted = Object.keys((await open()).mounted);
 
   server.registerResource(
@@ -119,6 +141,66 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     async ({ subject, attribute, asOf: at }) => {
       const f = await (await open()).currentValue(subject, attribute, at);
       return text(f ? { value: f.value, from: f.from, to: f.to, evidence: f.evidence, provenance: f.provenance } : { result: 'not-found', subject, attribute, note: '事实库的覆盖不完整属于正常情况，查询不到不等于事实未发生变更。' });
+    },
+  );
+
+  server.registerTool(
+    'describe',
+    {
+      title: '注册表自述',
+      description:
+        'What this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule and entry count, relation counts, fact-store state including which kinds may assert facts and which are swept for mentions, the entry layer, the coverage declaration, queue depths and unfiled material. Ask this first on an unfamiliar registry. Respects the mounted scope.',
+      inputSchema: {},
+    },
+    async () => text(await describeRegistry(await openCtx(), scope)),
+  );
+
+  server.registerTool(
+    'inbox',
+    {
+      title: '未归档材料',
+      description:
+        'Material registered as an original that has produced no derived entries yet. It means "zero derived output" and is not a completeness check: partial extraction and wrong-but-complete extraction do not appear here.',
+      inputSchema: {},
+    },
+    async () => {
+      const list = await unfiled(await openCtx(), scope);
+      return text({ count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
+    },
+  );
+
+  server.registerTool(
+    'proposals',
+    {
+      title: '未决提案',
+      description: 'Open proposals: changes that could not be decided mechanically and are waiting for a person. Pass an id to read one in full.',
+      inputSchema: { id: z.string().optional().describe('提案 id，形如 prop_01M2…；省略则列出全部未决提案') },
+    },
+    async ({ id }) => {
+      const c = await openCtx();
+      if (!id) return text(await listProposals(c));
+      const one = await getProposal(c, id);
+      if (!one) throw new McpError(ErrorCode.InvalidParams, `提案 ${id} 不在未决列表中，已处理完毕的提案归档在 _decisions/ 下。`);
+      return text(one);
+    },
+  );
+
+  server.registerTool(
+    'propose',
+    {
+      title: '提交变更提案',
+      description:
+        'Submit a change proposal. Every item needs a `mode` from the closed set (add, revise, supersede, correct, retire, conflict, advise, assert-fact, link-entity, alias, axis, entrypoint, declare-kind, migrate-kind, out-of-coverage) and a `payload`. Record `base` so a stale item is refused instead of overwriting an edit made in between. Mechanical items apply at once; anything needing judgement waits for a person. Stop and report material that fits no mode rather than forcing it into the nearest one.',
+      inputSchema: {
+        items: z.array(z.record(z.string(), z.unknown())).min(1).describe('形如 { mode, payload, why?, dependsOn?, base? } 的项。dependsOn 是本提案内从 1 起的序号'),
+        prompt: z.string().optional().describe('使用者的任务原话，留档供复核'),
+      },
+    },
+    async ({ items, prompt }) => {
+      if (!items.every((i) => typeof i.mode === 'string')) throw new McpError(ErrorCode.InvalidParams, '每一项都需要闭表中的一个 mode 与一个 payload。');
+      // `by` 固定为 agent：自动与否取决于产出方，因此它永远不是参数。
+      const r = await propose(await openCtx(), { by: 'agent', ...(prompt ? { prompt } : {}), items: items as unknown as DraftItem[] });
+      return text({ id: r.proposal.id, applied: r.applied, open: r.open, outcomes: r.outcomes });
     },
   );
 

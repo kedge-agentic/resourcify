@@ -148,3 +148,45 @@ describe('skills', () => {
     expect(def?.content).toContain('resourcify');
   });
 });
+
+describe('提案与自述的工具', () => {
+  it('自述回答「这里面有什么」，并遵守挂载范围', async () => {
+    const d = (await call('resourcify_describe', {})) as { kinds: Array<{ kind: string }>; entries: number };
+    // 只挂载了 web-step。同一份注册表中的 web-answer 不得出现在自述里，否则自述会泄露范围之外的结构。
+    expect(d.kinds.map((k) => k.kind)).toEqual(['web-step']);
+    expect(d.entries).toBe(1);
+  });
+
+  it('未归档清单只代表零派生产物', async () => {
+    const r = (await call('resourcify_inbox', {})) as { count: number; items: unknown[] };
+    expect(r.items).toHaveLength(r.count);
+  });
+
+  /**
+   * 自动与否取决于产出方。门面把 `by` 固定为 agent，因此调用方无法声称自己是人工，
+   * 也就拿不到那个绕过裁定的开关。
+   */
+  it('Agent 提交的警示不自动接受，留在提案中等人裁定', async () => {
+    const before = (await call('resourcify_proposals', {})) as unknown[];
+    const r = (await call('resourcify_propose', {
+      items: [{ mode: 'advise', payload: { id: 'wst_missing', text: '提及的人已变更' }, why: '测试' }],
+      prompt: '某人不再担任该职务',
+    })) as { applied: number; open: number; id: string };
+    expect(r.applied).toBe(0);
+    expect(r.open).toBe(1);
+    expect(((await call('resourcify_proposals', {})) as unknown[]).length).toBe(before.length + 1);
+
+    const one = (await call('resourcify_proposals', { id: r.id })) as { items: Array<{ auto: boolean; status: string }> };
+    expect(one.items[0].auto).toBe(false);
+    expect(one.items[0].status).toBe('pending');
+  });
+
+  it('模式不在闭表中时报错，不强行归入最接近的一种', async () => {
+    await expect(call('resourcify_propose', { items: [{ payload: {} }] })).rejects.toThrow(/closed set/);
+    await expect(call('resourcify_propose', { items: [] })).rejects.toThrow(/closed set/);
+  });
+
+  it('查看一份不存在的提案时明确说明它已归档', async () => {
+    await expect(call('resourcify_proposals', { id: 'prop_nope' })).rejects.toThrow(/archived/);
+  });
+});

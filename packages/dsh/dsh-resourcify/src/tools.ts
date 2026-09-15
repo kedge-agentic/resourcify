@@ -1,18 +1,49 @@
 /**
- * The five model-facing tools. Read path plus one write: `nominate` is the only thing an agent may
- * write, and it lands in a review queue (§10.4). No commit, no apply, no relations tool.
+ * The model-facing tools: the read path, plus the proposal surface.
+ *
+ * An agent never writes directly. It submits a proposal whose every item comes from a closed set of
+ * change modes; each item is re-checked against current state before it is applied, and only the
+ * mechanical modes (a new item, a revision of one, a fact whose conditions hold) apply without a
+ * person. Everything that needs judgement waits in the proposal.
+ *
+ * **`by: 'agent'` is hardcoded here and is not an argument.** Auto-acceptance depends on the
+ * producer, so letting a caller claim to be human would hand it the one switch that bypasses
+ * adjudication.
  *
  * Every call reopens the registry through the same read path the CLI, REST and MCP use, so the
  * companion information cannot go missing here.
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { defineTool, type InferValue, type JsonValueSchemaSpec } from '@deepseek-ai/dsh-tools';
-import { isIsoDate, isNomination, nominationInScope, type Nominated, type Registry } from '@kedge-agentic/resourcify';
+import {
+  describeRegistry,
+  getProposal,
+  isIsoDate,
+  isNomination,
+  listProposals,
+  nominationInScope,
+  propose,
+  unfiled,
+  type Context as RegistryContext,
+  type DraftItem,
+  type Nominated,
+  type Registry,
+} from '@kedge-agentic/resourcify';
 
 /** dsh 的 JSON 值类型，通过其导出的推断类型取得，不直接依赖 dsh-util-values。 */
 type JsonValue = InferValue<JsonValueSchemaSpec>;
 
-export const TOOL_NAMES = ['resourcify_find', 'resourcify_get', 'resourcify_view', 'resourcify_current_value', 'resourcify_nominate'] as const;
+export const TOOL_NAMES = [
+  'resourcify_find',
+  'resourcify_get',
+  'resourcify_view',
+  'resourcify_current_value',
+  'resourcify_nominate',
+  'resourcify_describe',
+  'resourcify_inbox',
+  'resourcify_proposals',
+  'resourcify_propose',
+] as const;
 
 const json = (v: unknown): JsonValue => v as JsonValue;
 const OUTPUT = {
@@ -26,7 +57,7 @@ function checkAsOf(asOf: string | undefined): string | undefined {
   return asOf;
 }
 
-export function registerTools(ctx: Context, open: () => Promise<Registry>): void {
+export function registerTools(ctx: Context, open: () => Promise<Registry>, openCtx: () => Promise<RegistryContext>, scope: { kinds?: string[] } = {}): void {
   ctx.tools.register(defineTool({
     name: 'resourcify_find',
     description:
@@ -104,6 +135,78 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>): void
       const valid = items as Omit<Nominated, 'at'>[];
       if (!valid.every((item) => nominationInScope(item, reg.evidenceIds))) throw new Error('Nomination evidence or advisory target is not in this mount scope.');
       return json({ ...(await reg.nominate(valid)), note: 'Queued for review. Not a decision.' });
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_describe',
+    description:
+      'What this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule and entry count, relation counts, fact-store state including which kinds may assert and which are swept, the entry layer, the coverage declaration, queue depths and unfiled material. '
+      + 'Ask this first when the registry is unfamiliar, rather than guessing from search results. Respects the mount scope: kinds outside it do not appear.',
+    parameters: {},
+    output: OUTPUT,
+    async execute() {
+      return json(await describeRegistry(await openCtx(), scope));
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_inbox',
+    description:
+      'Material registered as an original that has produced no derived entries yet. It means "zero derived output" and is not a completeness check: partial extraction and wrong-but-complete extraction do not show up here.',
+    parameters: {},
+    output: OUTPUT,
+    async execute() {
+      const list = await unfiled(await openCtx(), scope);
+      return json({ count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_proposals',
+    description: 'Open proposals: changes that could not be decided mechanically and are waiting for a person. Pass an id to read one in full.',
+    parameters: { id: { type: 'string', description: 'A proposal id such as prop_01M2... Omit to list all open proposals.' } },
+    output: OUTPUT,
+    async execute(args) {
+      const c = await openCtx();
+      if (args.id) {
+        const one = await getProposal(c, args.id);
+        if (!one) throw new Error(`Proposal ${args.id} is not open. Closed proposals are archived under _decisions/.`);
+        return json(one);
+      }
+      return json(await listProposals(c));
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_propose',
+    description:
+      'Submit a change proposal. Every item needs a `mode` from the closed set (add, revise, supersede, correct, retire, conflict, advise, assert-fact, link-entity, alias, axis, entrypoint, declare-kind, migrate-kind, out-of-coverage) and a `payload`. '
+      + 'Record `base` (the fingerprint or current value the item was written against) so a stale item is refused instead of overwriting someone else\'s edit. '
+      + 'Mechanical items apply at once; supersede, correct, retire, conflict, advise, entity links and entry-layer items always wait for a person, whatever provenance they claim. Stop and report anything that fits no mode rather than forcing it into the nearest one.',
+    parameters: {
+      items: {
+        type: 'array',
+        required: true,
+        description: 'Items shaped like { mode, payload, why?, dependsOn?, base? }. dependsOn holds 1-based indexes within this proposal.',
+        items: { type: 'json' },
+      },
+      prompt: { type: 'string', description: 'The request in the user\'s own words, kept for review.' },
+    },
+    output: OUTPUT,
+    async execute(args) {
+      const ok = (i: JsonValue): boolean => !!i && typeof i === 'object' && !Array.isArray(i) && typeof (i as Record<string, unknown>).mode === 'string';
+      if (!args.items.length || !args.items.every(ok)) throw new Error('Every item needs a `mode` from the closed set and a `payload` object.');
+      const items = args.items as unknown as DraftItem[];
+      // `by` is fixed to 'agent': auto-acceptance depends on the producer, so it is never an argument.
+      const r = await propose(await openCtx(), { by: 'agent', ...(args.prompt ? { prompt: args.prompt } : {}), items });
+      return json({
+        id: r.proposal.id,
+        applied: r.applied,
+        open: r.open,
+        outcomes: r.outcomes,
+        note: r.open ? 'Items needing judgement are waiting in this proposal. A person decides them.' : 'All items resolved.',
+      });
     },
   }));
 }

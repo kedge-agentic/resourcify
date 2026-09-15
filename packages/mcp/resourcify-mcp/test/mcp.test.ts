@@ -121,11 +121,32 @@ describe('resource:// 解引用', () => {
 });
 
 describe('工具', () => {
-  it('只有 find、view、current-value 三个工具，没有 relations', async () => {
+  it('工具是一张闭表，其中没有 relations', async () => {
     // 不提供 relations：S1 与 S3 已将前向指针与闭包末端放进每一次返回，
     // 单独的关系接口只会引导调用方沿指针逐跳查询。
     const t = await client.listTools();
-    expect(t.tools.map((x) => x.name).sort()).toEqual(['current-value', 'find', 'view']);
+    expect(t.tools.map((x) => x.name).sort()).toEqual(['current-value', 'describe', 'find', 'inbox', 'proposals', 'propose', 'view']);
+  });
+
+  it('自述回答「这里面有什么」，并遵守挂载范围', async () => {
+    const d = JSON.parse((await client.callTool({ name: 'describe', arguments: {} }) as { content: Array<{ text: string }> }).content[0].text) as { kinds: Array<{ kind: string }> };
+    expect(d.kinds.map((k) => k.kind)).toEqual(['mcp-step']);
+  });
+
+  /**
+   * 自动与否取决于产出方。门面把 `by` 固定为 agent，因此调用方无法声称自己是人工，
+   * 也就拿不到那个绕过裁定的开关。
+   */
+  it('提交的警示不自动接受，留在提案中等人裁定', async () => {
+    const r = JSON.parse((await client.callTool({
+      name: 'propose',
+      arguments: { items: [{ mode: 'advise', payload: { id: 'mcp_missing', text: '提及的人已变更' } }], prompt: '某人不再担任该职务' },
+    }) as { content: Array<{ text: string }> }).content[0].text) as { applied: number; open: number };
+    expect(r.applied).toBe(0);
+    expect(r.open).toBe(1);
+
+    const open = JSON.parse((await client.callTool({ name: 'proposals', arguments: {} }) as { content: Array<{ text: string }> }).content[0].text) as unknown[];
+    expect(open).toHaveLength(1);
   });
 
   it('current-value 查询不到时显式返回 not-found，覆盖不完整属于正常情况', async () => {

@@ -212,3 +212,52 @@ describe('支持性系统的三个接口', () => {
     expect((await get('/nominations')).status).toBe(401);
   });
 });
+
+const AUTH = { headers: { authorization: 'Bearer T' } };
+
+describe('自述、未归档与提案', () => {
+  it('自述遵守挂载范围：范围之外的资源种类不出现', async () => {
+    const d = (await (await get('/describe', AUTH)).json()) as { kinds: Array<{ kind: string }>; entries: number };
+    expect(d.kinds.map((k) => k.kind)).toEqual(['web-step']);
+  });
+
+  it('未归档清单只代表零派生产物', async () => {
+    const r = (await (await get('/inbox', AUTH)).json()) as { count: number; items: unknown[] };
+    expect(r.items).toHaveLength(r.count);
+  });
+
+  /**
+   * 自动与否取决于产出方。门面把 `by` 固定为 agent，因此调用方无法声称自己是人工，
+   * 也就拿不到那个绕过裁定的开关。
+   */
+  it('提交的警示不自动接受，留在提案中等人裁定', async () => {
+    const r = await get('/proposals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer T' },
+      body: JSON.stringify({ items: [{ mode: 'advise', payload: { id: 'wst_missing', text: '提及的人已变更' } }], prompt: '某人不再担任该职务' }),
+    });
+    expect(r.status).toBe(202);
+    const d = (await r.json()) as { id: string; applied: number; open: number };
+    expect(d.applied).toBe(0);
+    expect(d.open).toBe(1);
+
+    const list = (await (await get('/proposals', AUTH)).json()) as { proposals: Array<{ id: string }> };
+    expect(list.proposals.map((p) => p.id)).toContain(d.id);
+    expect((await get(`/proposals/${d.id}`, AUTH)).status).toBe(200);
+  });
+
+  it('形状不合法的提案以 400 拒绝，不猜测缺失的模式', async () => {
+    const r = await get('/proposals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer T' },
+      body: JSON.stringify({ items: [{ payload: {} }] }),
+    });
+    expect(r.status).toBe(400);
+  });
+
+  it('不存在的提案返回 404，并说明已处理完毕的提案在哪里', async () => {
+    const r = await get('/proposals/prop_nope', AUTH);
+    expect(r.status).toBe(404);
+    expect(((await r.json()) as { message: string }).message).toContain('_decisions/');
+  });
+});
