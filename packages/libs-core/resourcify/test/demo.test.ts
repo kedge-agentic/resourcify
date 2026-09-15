@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { describe as describeRegistry, type Description } from '../src/app/describe.js';
 import { openContext, openRegistry } from '../src/open.js';
 import { ZH } from '../src/demo/corpus.zh.js';
+import { EN } from '../src/demo/corpus.en.js';
 import { availableLangs, corpusFor, isLang } from '../src/demo/corpus.js';
 import { splitStages } from '../src/demo/extract.js';
 import { seedDemo, type SeedResult } from '../src/demo/seed.js';
@@ -121,9 +122,66 @@ describe('语料与抽取器', () => {
   });
 
   it('语言取值受限，未提供的语料明确报错而不是静默退化', async () => {
-    expect(availableLangs()).toEqual(['zh']);
+    expect(availableLangs().sort()).toEqual(['en', 'zh']);
     expect(isLang('zh')).toBe(true);
     expect(isLang('de')).toBe(false);
-    await expect(corpusFor('en')).rejects.toThrow(/尚未提供/);
+    // 未登记的语言必须报错而不是退回默认语料：静默退化会让使用者以为拿到的是他要的那一份。
+    await expect(corpusFor('de' as never)).rejects.toThrow(/尚未提供/);
+  });
+});
+
+/**
+ * 英文语料与中文语料结构相同、内容独立，不是互为译文：中文语料的 key 中含中文段值，
+ * 直接翻译会改变 key 与指纹。因此它不是「同一份数据的另一种呈现」，而是另一份数据，
+ * 必须自己跑一遍才算数。
+ */
+describe('英文语料', () => {
+  let enRoot: string;
+  let en: Description;
+
+  beforeAll(async () => {
+    const home = mkdtempSync(join(tmpdir(), 'rsfy-demo-en-'));
+    enRoot = initRegistry({ env: { RESOURCIFY_HOME: home }, name: 'demo', template: 'empty', at: '2026-09-16' }).root;
+    await seedDemo({ root: enRoot, corpus: EN });
+    en = await describeRegistry(await openContext(enRoot));
+  }, 60_000);
+
+  it('与中文语料建出同样的形状：条目数、资源种类、关系、事实、覆盖', () => {
+    expect(en.entries).toBe(d.entries);
+    expect(en.kinds.map((k) => k.kind).sort()).toEqual(d.kinds.map((k) => k.kind).sort());
+    expect(en.relations.supersededBy).toBe(d.relations.supersededBy);
+    expect(en.facts.total).toBe(d.facts.total);
+    expect(en.coverage).toEqual(d.coverage);
+    expect(en.unfiled.count).toBe(0);
+  });
+
+  it('段值不含空格：段值会成为索引文件名与 index:// 的路径', () => {
+    const keys = Object.values(EN.kinds)
+      .flatMap((s) => s.position?.segments ?? [])
+      .concat(EN.editions.flatMap((e) => (e.adjudications ?? []).flatMap((a) => a.decisions.map((x) => x.key))));
+    expect(keys.filter((k) => k.includes(' '))).toEqual([]);
+  });
+
+  it('用词不一致时经由入口层到达步骤', async () => {
+    const reg = await openRegistry(enRoot);
+    const r = await reg.find('the customer says the money never came back', { log: false });
+    expect(r.via).toBe('alias');
+    expect(r.candidates.length).toBeGreaterThan(0);
+  });
+
+  it('超出覆盖范围的问题返回带类型的空结果', async () => {
+    const reg = await openRegistry(enRoot);
+    const r = await reg.find('finance needs the month-end reconciliation rule', { log: false });
+    expect(r.empty?.result).toBe('not-covered');
+  });
+
+  it('现行值是接任者，历史值仍然查得到', async () => {
+    const reg = await openRegistry(enRoot);
+    expect((await reg.currentValue('cross-border finance reviewer', 'role-holder'))?.value).toBe('Robin Avery');
+    expect((await reg.currentValue('cross-border finance reviewer', 'role-holder', '2025-01-01'))?.value).toBe('Lee Morgan');
+  });
+
+  it('两种语料都已登记，命令行的 --lang 两者都接受', () => {
+    expect(availableLangs().sort()).toEqual(['en', 'zh']);
   });
 });

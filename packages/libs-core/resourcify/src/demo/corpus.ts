@@ -126,10 +126,14 @@ export interface Corpus {
 }
 
 /**
- * 已经就绪的语料。英文语料尚未编写，补上之后在此登记即可，其余代码不必改动。
+ * 已经就绪的语料。补一种语言只需增加一个数据文件并在此登记，其余代码不必改动。
+ *
+ * 两套语料结构相同、内容独立，不是互为译文：中文语料的 key 中含中文段值，直接翻译会改变
+ * key 与指纹。两份各自构建，互不影响。
  */
 export const CORPORA: Partial<Record<Lang, () => Promise<Corpus>>> = {
   zh: async () => (await import('./corpus.zh.js')).ZH,
+  en: async () => (await import('./corpus.en.js')).EN,
 };
 
 export function availableLangs(): Lang[] {
