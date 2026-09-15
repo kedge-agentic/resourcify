@@ -12,6 +12,7 @@
  * 远端后端需要先测量，再决定是否为 `entries(kind)` 增加按 id 或 key 前缀的定点读取。
  */
 import type { KindSpec } from '../domain/kind.js';
+import type { Manifest } from '../domain/manifest.js';
 import type { Entry, Staged } from '../domain/entry.js';
 import type { Closure, Marks, Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
@@ -68,6 +69,9 @@ export interface Store {
 
   /** 该实例产出哪几种资源。声明归产出方，框架只规定其形状。不存在时抛出错误。 */
   kinds(): Promise<Record<string, KindSpec>>;
+
+  /** 注册表清单。不存在时读出 `undefined`：没有清单的注册表照常工作，按第 1 版指纹处理。 */
+  readonly manifest: Doc<Manifest | undefined>;
 
   entries(kind: string): EntriesDoc;
   /** 索引：第一列永远是 id，第二列是 key，不包含正文。 */

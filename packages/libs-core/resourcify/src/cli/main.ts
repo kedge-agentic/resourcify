@@ -13,9 +13,16 @@ import { cmdCommit, cmdGet, cmdIndexBuild, cmdIngest, cmdKeystat, cmdKinds, cmdR
 import { cmdEntry, cmdFindability } from './findability.js';
 import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
 import { cmdServe } from './serve.js';
+import { cmdDescribe } from './describe.js';
+import { cmdInit, cmdRegistry } from './workspace.js';
+import { NO_REGISTRY, resolveRegistry } from '../workspace/resolve.js';
 
 const USAGE = `resourcify <命令>
 
+  init [--name <名称> | --path <目录>] [--template note|empty]
+                                            创建一份注册表。已经存在时只补写清单，不触碰数据
+  registry list | registry use <名称或路径>  列出已知的注册表 / 切换当前激活的一份
+  describe [--kinds a,b] [--json]           自述：结构、关系、事实库、入口层、覆盖声明与队列
   kinds                                     列出本实例声明的资源种类
   source add --kind <kind> --locator <路径> --segment <值> … [--doc-number <文号>]
              [--supersedes <旧文号>]        登记一份原件：字节指纹与获取方式。
@@ -54,13 +61,18 @@ const USAGE = `resourcify <命令>
                                             位置冲突与分隔符统计。确定段位之前先实际统计一遍
   get <id>                                  取得一条条目
 
-全局参数：--registry <目录>（默认 $RESOURCIFY_REGISTRY 或 ./registry）`;
+全局参数：--registry <名称或路径>
+  解析顺序：--registry → $RESOURCIFY_REGISTRY → 当前目录本身 → ./registry → 当前激活的注册表`;
 
 /**
  * 可识别的命令。七个 skill 中出现的每一条都必须在这里。两者发生偏离时，使用者依据
  * skill 执行得到的将是用法说明，而不是报错。
  */
 export const COMMANDS = [
+  'init',
+  'registry list',
+  'registry use',
+  'describe',
   'kinds',
   'source add',
   'ingest',
@@ -88,6 +100,9 @@ export const COMMANDS = [
 ] as const;
 
 const TABLE: Record<string, Command> = {
+  init: cmdInit,
+  registry: cmdRegistry,
+  describe: cmdDescribe,
   kinds: cmdKinds,
   'source add': cmdSourceAdd,
   ingest: cmdIngest,
@@ -111,13 +126,35 @@ function dispatch(a: Args): Command | undefined {
   return TABLE[two] ?? TABLE[a._[0] ?? ''];
 }
 
+/** 这两条不需要一份已经存在的注册表：它们的作用正是创建或选择注册表。 */
+const WITHOUT_REGISTRY = new Set(['init', 'registry']);
+
+/**
+ * 写入类的命令。运行前把目标注册表打印到 stderr。
+ *
+ * 解析链里「当前目录」与「当前激活的一份」并存，两者并存正是「提交到了错误的注册表」
+ * 得以发生的条件。写完之后再说为时已晚，因此这一行在执行之前打印。
+ */
+const WRITES = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate']);
+
 export async function main(argv: readonly string[]): Promise<number> {
   const a = parse(argv);
-  const root = a.flags.get('registry')?.[0] ?? process.env.RESOURCIFY_REGISTRY ?? 'registry';
   const cmd = dispatch(a);
   if (!cmd) {
     console.log(USAGE);
     return a._.length ? 1 : 0;
+  }
+  const head = a._[0] ?? '';
+  const two = [a._[0], a._[1]].filter(Boolean).join(' ');
+  let root = '';
+  if (!WITHOUT_REGISTRY.has(head)) {
+    const found = resolveRegistry({ flag: a.flags.get('registry')?.[0] });
+    if (!found) {
+      console.error(`resourcify: ${NO_REGISTRY}`);
+      return 1;
+    }
+    root = found.root;
+    if (WRITES.has(two) || WRITES.has(head)) console.error(`注册表：${root}`);
   }
   try {
     return (await cmd(root, a)) ?? 0;

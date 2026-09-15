@@ -10,6 +10,7 @@ import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domai
 import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
 import { emptyKg, type Kg } from '../domain/facts.js';
+import type { Manifest } from '../domain/manifest.js';
 import type { Change, Nominated } from '../domain/support.js';
 import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store } from './store.js';
 import { byShard, entriesFile, renderIndex } from './layout.js';
@@ -17,6 +18,7 @@ import { byShard, entriesFile, renderIndex } from './layout.js';
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 
 export class MemoryStore implements Store {
+  readonly manifest: Doc<Manifest | undefined>;
   readonly relations: Doc<Relation[]>;
   readonly marks: Doc<Marks>;
   readonly closure: Doc<Closure>;
@@ -35,6 +37,7 @@ export class MemoryStore implements Store {
 
   constructor(specs?: Record<string, KindSpec>, readonly root = 'memory://') {
     if (specs) this.docs.set('kinds.json', clone(specs));
+    this.manifest = this.doc<Manifest | undefined>('resourcify.json', () => undefined);
     this.relations = this.doc<Relation[]>('relations.json', () => []);
     this.marks = this.doc<Marks>('marks.json', () => ({}));
     this.closure = this.doc<Closure>('_derived/closure.json', () => EMPTY_CLOSURE);

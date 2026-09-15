@@ -22,6 +22,7 @@ import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domai
 import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
 import { emptyKg, type Kg } from '../domain/facts.js';
+import type { Manifest } from '../domain/manifest.js';
 import type { Change, Nominated } from '../domain/support.js';
 import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store } from './store.js';
 import { byShard, entriesFile, renderIndex } from './layout.js';
@@ -60,6 +61,7 @@ function walk(dir: string, ext: string): string[] {
 const stamp = (at: string): string => at.replace(/[:.]/g, '-');
 
 export class FsStore implements Store {
+  readonly manifest: Doc<Manifest | undefined>;
   readonly relations: Doc<Relation[]>;
   readonly marks: Doc<Marks>;
   readonly closure: Doc<Closure>;
@@ -73,6 +75,7 @@ export class FsStore implements Store {
   readonly changes: Log<Change>;
 
   constructor(readonly root: string) {
+    this.manifest = this.doc<Manifest | undefined>('resourcify.json', () => undefined);
     this.relations = this.doc('relations.json', () => [], (v) => ({ schema: 'resourcify/relations/1', relations: v }), (r: { relations: Relation[] }) => r.relations);
     this.marks = this.doc<Marks>('marks.json', () => ({}));
     this.closure = this.doc<Closure>(
