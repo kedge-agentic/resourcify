@@ -31,8 +31,8 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('种子程序建出来的注册表', () => {
-  it('三种资源种类，条目数与语料一致', () => {
-    expect(d.kinds.map((k) => k.kind).sort()).toEqual(['sop-stage', 'sop-step', 'source']);
+  it('四种资源种类，条目数与语料一致', () => {
+    expect(d.kinds.map((k) => k.kind).sort()).toEqual(['note', 'sop-stage', 'sop-step', 'source']);
     // 原件 4 条；阶段 3 条（受理已注销留档，审批、初审）；步骤 7 条（受理三条注销留档，初审两条新增，审批两条为修订）。
     expect(d.entries).toBe(seeded.entries);
     expect(d.kinds.find((k) => k.kind === 'source')?.entries).toBe(4);

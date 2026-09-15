@@ -78,9 +78,17 @@ export const ZH: Corpus = {
   kinds: {
     source: {
       prefix: 'src',
-      position: { segments: ['体系', '文号'] },
+      // 末段可选：既有文件按体系与文号定位，末段留空；口头捕获的一句话补上捕获时刻，
+      // 因为同一位置上的两次表述是两次事件，需要各自留档。
+      position: { segments: ['体系', '文号', '捕获'], lastOptional: true },
       fingerprint: { fields: ['data.locator'] },
       asserts: ['role-holder'],
+    },
+    /** 证据捕获。口头说的一件事要成为事实的依据，必须先有身份。不是通用笔记。 */
+    note: {
+      prefix: 'note',
+      position: { segments: ['分组', '标识'] },
+      fingerprint: { fields: ['data.text'] },
     },
     'sop-stage': {
       prefix: 'stg',
