@@ -9,6 +9,7 @@ import { MemoryStore } from '../src/store/memory.js';
 import { createContext, Blocked } from '../src/app/context.js';
 import { capture, retire, type CaptureInput } from '../src/app/capture.js';
 import { describe as describeRegistry } from '../src/app/describe.js';
+import { dismiss, unfiled } from '../src/app/inbox.js';
 import { templateKinds } from '../src/domain/template.js';
 
 const KINDS = templateKinds('note');
@@ -126,5 +127,40 @@ describe('自述中的未归档统计', () => {
     const d = await describeRegistry(ctx);
     expect(d.unfiled.count).toBe(0);
     expect(d.entries).toBe(3);
+  });
+});
+
+describe('未归档清单', () => {
+  it('明确决定不建模之后不再出现在清单中，原件仍然取得到', async () => {
+    const ctx = await ctxOf();
+    const r = await capture(ctx, input('要被排除的一条。', 'T1'));
+    // 派生条目引用了原件，因此先把条目注销并解除引用，制造一份真正未归档的材料。
+    await ctx.store.entries('note').write([]);
+    expect((await unfiled(ctx)).map((u) => u.entry.id)).toEqual([r.source.id]);
+
+    await dismiss(ctx, { id: r.source.id, basis: '一次性的记录，不值得建模' });
+    expect(await unfiled(ctx)).toEqual([]);
+    expect((await ctx.store.entries('source').read()).map((e) => e.id)).toEqual([r.source.id]);
+  });
+
+  it('理由必须写得下来', async () => {
+    const ctx = await ctxOf();
+    const r = await capture(ctx, input('一条。', 'T1'));
+    await expect(dismiss(ctx, { id: r.source.id, basis: '  ' })).rejects.toThrow(/理由必须写得下来/);
+  });
+
+  it('派生条目不是原件，不纳入这个清单', async () => {
+    const ctx = await ctxOf();
+    const r = await capture(ctx, input('一条。', 'T1'));
+    await expect(dismiss(ctx, { id: r.entry.id, basis: '试图排除一条派生条目' })).rejects.toThrow(/不是原件/);
+  });
+
+  it('自述与清单共用同一个查询，两者不会对不上', async () => {
+    const ctx = await ctxOf();
+    const r = await capture(ctx, input('一条。', 'T1'));
+    await ctx.store.entries('note').write([]);
+    const d = await describeRegistry(ctx);
+    expect(d.unfiled.ids).toEqual((await unfiled(ctx)).map((u) => u.entry.id));
+    expect(d.unfiled.ids).toEqual([r.source.id]);
   });
 });

@@ -40,6 +40,7 @@ export type { Registry, Scope, Unreachable } from './app/query.js';
 export * from './app/ingest.js';
 export * from './app/capture.js';
 export * from './app/proposal.js';
+export * from './app/inbox.js';
 export * from './app/apply.js';
 export * from './app/adjudicate.js';
 export * from './app/findability.js';

@@ -17,6 +17,8 @@ import { cmdDescribe } from './describe.js';
 import { cmdDemo, cmdInit, cmdRegistry } from './workspace.js';
 import { cmdAdd, cmdRetire } from './capture.js';
 import { cmdProposals } from './proposal.js';
+import { cmdInbox } from './inbox.js';
+import { cmdConnect } from './connect.js';
 import { NO_REGISTRY, resolveRegistry } from '../workspace/resolve.js';
 
 const USAGE = `resourcify <命令>
@@ -34,6 +36,8 @@ const USAGE = `resourcify <命令>
   proposals [<id>] [--accept <序号>…] [--reject <序号>… --basis <理由>] [--json]
                                             变更提案。可自动接受的项在产出时已经应用，
                                             这里处理无法自动决定的部分
+  inbox [dismiss <id> --basis <理由>]        未归档材料：已登记为原件但尚无派生条目
+  connect claude-code|claude-desktop|dsh     打印宿主的接入配置。只打印，不写入
   kinds                                     列出本实例声明的资源种类
   source add --kind <kind> --locator <路径> --segment <值> … [--doc-number <文号>]
              [--supersedes <旧文号>]        登记一份原件：字节指纹与获取方式。
@@ -88,6 +92,9 @@ export const COMMANDS = [
   'add',
   'retire',
   'proposals',
+  'inbox',
+  'inbox dismiss',
+  'connect',
   'kinds',
   'source add',
   'ingest',
@@ -122,6 +129,8 @@ const TABLE: Record<string, Command> = {
   add: cmdAdd,
   retire: cmdRetire,
   proposals: cmdProposals,
+  inbox: cmdInbox,
+  connect: cmdConnect,
   kinds: cmdKinds,
   'source add': cmdSourceAdd,
   ingest: cmdIngest,
@@ -154,7 +163,7 @@ const WITHOUT_REGISTRY = new Set(['init', 'registry', 'demo']);
  * 解析链里「当前目录」与「当前激活的一份」并存，两者并存正是「提交到了错误的注册表」
  * 得以发生的条件。写完之后再说为时已晚，因此这一行在执行之前打印。
  */
-const WRITES = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'proposals']);
+const WRITES = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'proposals', 'inbox dismiss']);
 
 export async function main(argv: readonly string[]): Promise<number> {
   const a = parse(argv);

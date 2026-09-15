@@ -26,6 +26,12 @@ export interface Doc<T> {
   write(value: T): Promise<void>;
 }
 
+export interface Dismissal {
+  id: string;
+  basis: string;
+  at: string;
+}
+
 /** 释放锁。重复调用无副作用。 */
 export type Unlock = () => Promise<void>;
 
@@ -124,6 +130,14 @@ export interface Store {
    * 未决提案。关闭的提案归档为决定记录并移出这里，因此这份文档始终很小，整读整写的成本可以忽略。
    */
   readonly proposals: Doc<Proposal[]>;
+
+  /**
+   * 已明确决定不建模的材料。
+   *
+   * 它就是那条决定记录，只是存放在读得到的地方：未归档清单要把它们排除出去，而只写不读的
+   * 归档目录支撑不了这个查询。理由必须一并保存，否则清单会变成一堆无人知道为什么留着的文件。
+   */
+  readonly dismissed: Doc<Dismissal[]>;
 
   /**
    * 单写者保护。取得后到释放之间，同一份注册表不接受第二个写入者。

@@ -9,8 +9,8 @@
  */
 import { buildClosure } from '../domain/companion.js';
 import { fingerprintVersionOf, type Manifest } from '../domain/manifest.js';
-import type { Entry } from '../domain/entry.js';
 import { openRegistry, type Scope } from './query.js';
+import { unfiled as unfiledOf } from './inbox.js';
 import type { Context } from './context.js';
 
 export interface KindReport {
@@ -43,9 +43,6 @@ export interface Description {
   /** 已登记为原件但尚未产生派生条目的材料。只代表「零派生产物」，不是完整性检查。 */
   unfiled: { count: number; ids: string[] };
 }
-
-/** 原件没有 `sources`，派生条目一定有（验收的 V05 要求）。据此区分，不依赖 kind 的命名。 */
-const isOriginal = (e: Entry): boolean => !e.sources?.length;
 
 export async function describe(ctx: Context, scope: Scope = {}): Promise<Description> {
   const { store, kinds } = ctx;
@@ -86,17 +83,8 @@ export async function describe(ctx: Context, scope: Scope = {}): Promise<Descrip
   const inScope = relations.filter((r) => mounted.includes(kinds.kindOf(r.from) ?? ''));
   const count = (type: string) => inScope.filter((r) => r.type === type).length;
   const pending = (await Promise.all(mounted.map(async (k) => ((await store.pending(k).read())?.items.length ?? 0)))).reduce((a, b) => a + b, 0);
-  // 被引用有两种形态：产出了派生条目，或者充当了事实与警示的证据。任免通知一类的材料
-  // 只做后者，它不产生任何条目，但它已经完成了自己的用途，不属于未归档。
-  const marks = await store.marks.read();
-  const referenced = new Set([
-    ...reg.entries.flatMap((e) => (e.sources ?? []).map((s) => s.sourceId)),
-    ...facts.map((f) => f.evidence),
-    ...(marks.advisory ?? []).map((adv) => adv.evidence).filter((v): v is string => !!v),
-  ]);
-  // 已注销的原件不算未归档：它或者被新一次捕获取代，或者由人明确废止，两种都已有结论。
-  const status = marks.status ?? {};
-  const unfiled = reg.entries.filter((e) => isOriginal(e) && !referenced.has(e.id) && status[e.id] !== 'retired');
+  // 与 inbox 共用同一个查询：自述与清单对不上会让使用者无从判断该信哪一个。
+  const waiting = await unfiledOf(ctx, scope);
 
   return {
     root: store.root,
@@ -128,6 +116,6 @@ export async function describe(ctx: Context, scope: Scope = {}): Promise<Descrip
     },
     queues: { pending, contentNominations: contentNominations.length, factNominations: factQueue.length },
     misses: misses.length,
-    unfiled: { count: unfiled.length, ids: unfiled.map((e) => e.id) },
+    unfiled: { count: waiting.length, ids: waiting.map((u) => u.entry.id) },
   };
 }
