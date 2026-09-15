@@ -1,0 +1,8 @@
+{
+  "scenarios": [
+    { "scenario": "客服 agent 为了处理跨境退款需要那一步的操作要求", "covered": true },
+    { "scenario": "质检为了核对是否照做需要那一步的稳定 id", "covered": true },
+    { "scenario": "财务为了核对口径需要月结规则", "covered": false },
+    { "scenario": "法务为了应诉需要判例", "covered": false }
+  ]
+}

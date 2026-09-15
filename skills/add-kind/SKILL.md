@@ -1,0 +1,45 @@
+---
+name: add-kind
+description: Define a resource kind after its scenarios and reference granularity are approved. Specify keys, fingerprints, provenance, conflict policy, relationships, and validation fixtures. Use model-scenarios when resource boundaries remain undecided, and ingest for full data processing.
+---
+
+# Define a resource kind
+
+Create one type declaration and its validation fixtures per invocation.
+
+## Preconditions
+
+Use the approved candidate from `model-scenarios`. Confirm the reference unit and intended consumers before defining the type. Published key and fingerprint rules are compatibility contracts; changes require an explicit migration.
+
+## Type declaration
+
+1. Define ordered key segments using structural location: collection, edition, document category, chapter, section, or local sequence number. Exclude titles, body text, summaries, and semantic labels. A correction to body text must not change the key.
+2. Prefer printed identifiers. Where no identifier exists, limit sequence numbers to the smallest relevant container so that extraction changes do not renumber an entire document.
+3. Specify a fixed segment count and the meaning of optional segments. Preserve empty segments as empty strings; `A//03` and `A/03` must remain distinguishable.
+4. Select a separator absent from all observed segment values. Check candidate separators and key collisions using the instance's candidate sample.
+5. Specify fingerprint fields and normalization rules, including whitespace, character width, and punctuation. Include content changes consumers need to detect. Exclude companion metadata such as `validity`, `status`, forward references, and advisory records.
+6. Declare field-level provenance using the supported values: `printed`, `ocr`, `derived`, `model:per-item`, `model:page-transcription`, and `human`. Record the applicable checks: bidirectional for printed/OCR content, dependency checks for derived values, and the available one-way checks for model output.
+7. Set `conflictPolicy` to `latest-effective` only when the domain's effective-date rule is established; otherwise use `none`. Policy selection must remain labeled `resolvedBy: policy` and expose the alternative.
+8. Declare permitted relationships, including whether replacement may target a container at another level. For source types, specify the origin of `docNumber` and `validity`.
+9. Declare `asserts` only for types authorized to establish the relevant facts. Types that merely mention facts do not acquire assertion authority.
+
+Keep extraction heuristics in the instance extractor, not in the type declaration.
+
+## Validation
+
+Command examples use placeholders; substitute instance values before execution.
+
+```bash
+resourcify keystat --kind <kind> --sample <candidate.json> --candidate-sep '/' --candidate-sep '|' --candidate-sep ':'
+resourcify validate --kind <kind> --fixtures fixtures/<kind>/
+```
+
+Require zero separator occurrences within segment values and zero unexplained key collisions. Investigate duplicate records or missing structural distinctions when keys collide. Correct the structural definition; do not append content hashes to conceal collisions.
+
+Provide candidate records under `fixtures/<kind>/pass/` and `fixtures/<kind>/fail/`. Cover segment grammar, empty segments, embedded separators, missing fingerprint fields, and unsupported provenance. The failure directory must contain negative cases. See the repository's `fixtures/sop-step/` for the existing fixture format.
+
+## Owner decisions and output
+
+Confirm segment sources, optional-segment semantics, and conflict policy with the responsible owner unless already approved.
+
+Return the type declaration, positive and negative fixtures, validation results, and unresolved decisions. State how editions are represented: within the key, or as distinct sources connected by relationships. Full extraction and publication belong to `ingest`.

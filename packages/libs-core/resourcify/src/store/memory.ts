@@ -1,0 +1,129 @@
+/**
+ * 内存里的注册表 —— `Store` 的第二个实现。
+ *
+ * 两个用途:用例层的测试不落盘;证明端口真的与后端无关(对象存储、数据库照这个形状实现)。
+ * 逻辑路径与文件系统实现一一对应,所以 `index://` 的 URI 在两个后端上长得一样。
+ */
+import { fingerprint, type KindSpec } from '../domain/kind.js';
+import type { Entry } from '../domain/entry.js';
+import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
+import type { PendingFile } from '../domain/adjudicate.js';
+import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
+import { emptyKg, type Kg } from '../domain/facts.js';
+import type { Change, Nominated } from '../domain/support.js';
+import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store } from './store.js';
+import { byShard, entriesFile, renderIndex } from './layout.js';
+
+const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
+
+export class MemoryStore implements Store {
+  readonly relations: Doc<Relation[]>;
+  readonly marks: Doc<Marks>;
+  readonly closure: Doc<Closure>;
+  readonly nominations: Doc<Nomination[]>;
+  readonly adopted: Doc<Nomination[]>;
+  readonly layer: Doc<EntryLayer>;
+  readonly coverage: Doc<Coverage>;
+  readonly misses: Log<Miss>;
+  readonly kg: Doc<Kg>;
+  readonly factQueue: Doc<Nominated[]>;
+  readonly changes: Log<Change>;
+
+  /** 逻辑路径 → 文档;与盘上布局同名,方便对照。 */
+  private readonly docs = new Map<string, unknown>();
+  private readonly logs = new Map<string, unknown[]>();
+
+  constructor(specs?: Record<string, KindSpec>, readonly root = 'memory://') {
+    if (specs) this.docs.set('kinds.json', clone(specs));
+    this.relations = this.doc<Relation[]>('relations.json', () => []);
+    this.marks = this.doc<Marks>('marks.json', () => ({}));
+    this.closure = this.doc<Closure>('_derived/closure.json', () => EMPTY_CLOSURE);
+    this.nominations = this.doc<Nomination[]>('entry/nominations.json', () => []);
+    this.adopted = this.doc<Nomination[]>('entry/adopted.json', () => []);
+    this.layer = this.doc<EntryLayer>('_derived/entry.json', () => EMPTY_LAYER);
+    this.coverage = this.doc<Coverage>('coverage.json', () => ({ scenarios: [] }));
+    this.misses = this.log<Miss>('entry/misses.jsonl');
+    this.kg = this.doc<Kg>('kg/store.json', emptyKg);
+    this.factQueue = this.doc<Nominated[]>('_pending/facts.json', () => []);
+    this.changes = this.log<Change>('_changes/log.jsonl');
+  }
+
+  private doc<T>(path: string, fallback: () => T): Doc<T> {
+    return {
+      read: async () => (this.docs.has(path) ? clone(this.docs.get(path) as T) : fallback()),
+      write: async (v) => void this.docs.set(path, clone(v)),
+    };
+  }
+
+  private log<T extends { at: string }>(path: string): Log<T> {
+    return {
+      append: async (items) => void this.logs.set(path, [...(this.logs.get(path) ?? []), ...clone([...items])]),
+      read: async (since) => ((this.logs.get(path) ?? []) as T[]).filter((c) => !since || c.at >= since).map(clone),
+    };
+  }
+
+  async kinds(): Promise<Record<string, KindSpec>> {
+    const specs = this.docs.get('kinds.json') as Record<string, KindSpec> | undefined;
+    if (!specs) throw new Error(`${this.root}kinds.json 不存在 —— 这个实例还没声明产哪几种资源(走 add-kind)`);
+    return clone(specs);
+  }
+
+  private shards(prefix: string): string[] {
+    return [...this.docs.keys()].filter((k) => k.startsWith(prefix)).sort();
+  }
+
+  entries(kind: string): EntriesDoc {
+    const prefix = `${kind}/entries/`;
+    return {
+      read: async () => this.shards(prefix).flatMap((k) => clone((this.docs.get(k) as { entries: Entry[] }).entries)),
+      write: async (entries, extractorVersion) => {
+        for (const k of this.shards(prefix)) this.docs.delete(k); // 先清空再写
+        const shards = byShard(entries);
+        for (const [shard, list] of shards) this.docs.set(`${prefix}${shard}.json`, clone(entriesFile(kind, list, extractorVersion)));
+        return shards.size;
+      },
+    };
+  }
+
+  index(kind: string): IndexDoc {
+    const prefix = `${kind}/index/`;
+    return {
+      build: async (entries) => {
+        for (const k of this.shards(prefix)) this.docs.delete(k);
+        const shards = byShard(entries);
+        for (const [shard, list] of shards) this.docs.set(`${prefix}${shard}.tsv`, renderIndex(list));
+        return shards.size;
+      },
+      files: async () => this.shards(prefix).map((k) => k.slice(prefix.length)),
+      file: async (path) => (this.docs.get(`${prefix}${path}`) as string | undefined) ?? null,
+    };
+  }
+
+  staging(kind: string): Doc<StagingFile | undefined> {
+    return this.doc<StagingFile | undefined>(`_staging/${kind}.json`, () => undefined);
+  }
+  async stagingFingerprint(kind: string): Promise<string | undefined> {
+    const s = this.docs.get(`_staging/${kind}.json`);
+    return s === undefined ? undefined : fingerprint(JSON.stringify(s));
+  }
+  resolved(kind: string): Doc<ResolvedFile | undefined> {
+    return this.doc<ResolvedFile | undefined>(`_staging/${kind}.resolved.json`, () => undefined);
+  }
+  minted(kind: string): Doc<Record<string, string>> {
+    return this.doc<Record<string, string>>(`_staging/${kind}.minted.json`, () => ({}));
+  }
+  pending(kind: string): Doc<PendingFile | undefined> {
+    return this.doc<PendingFile | undefined>(`_pending/${kind}.json`, () => undefined);
+  }
+
+  async report(kind: string, text: string, at: string): Promise<string> {
+    const p = `_reports/${kind}-${at.replace(/[:.]/g, '-')}.md`;
+    this.docs.set(p, text);
+    return `${this.root}${p}`;
+  }
+  async decision(name: string, report: unknown, at: string): Promise<string> {
+    const p = `_decisions/${name}-${at.replace(/[:.]/g, '-')}.json`;
+    this.docs.set(p, clone(report));
+    return `${this.root}${p}`;
+  }
+}

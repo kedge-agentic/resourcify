@@ -1,0 +1,19 @@
+{
+  "name": "kedge-resourcify",
+  "private": true,
+  "version": "0.1.0",
+  "description": "resourcify — 即见旗下的资源库构建方案",
+  "type": "module",
+  "workspaces": [
+    "packages/libs-core/*",
+    "packages/mcp/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "resourcify": "node packages/libs-core/resourcify/dist/cli/main.js",
+    "example": "bash examples/run-all.sh"
+  },
+  "license": "Apache-2.0"
+}

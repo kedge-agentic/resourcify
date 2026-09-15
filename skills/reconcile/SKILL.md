@@ -1,0 +1,77 @@
+---
+name: reconcile
+description: Present unmatched resources and relationship or fact nominations for owner review, then apply approved decisions. Use when reconciliation reports pending decisions or a nomination queue requires review. Use ingest to run extraction and publication.
+---
+
+# Reconcile pending decisions
+
+Prepare evidence for the responsible owner and apply the resulting decisions without changing the meaning of existing references.
+
+## Inputs and classification
+
+```bash
+resourcify reconcile --pending --kind <kind>
+```
+
+Review unmatched records before nominations. An unmatched record existed in the previous batch but cannot be located in the new structure.
+
+Assign unmatched resource decisions to the content owner. Route fact and entity nominations to the appropriate fact owner, and advisory publication to the content owner. For external providers, use the instance's declared authority and review process.
+
+Present nominations supported by explicit or computable evidence before model-generated nominations. Label provenance and uncertainty; similarity or a matching name alone does not establish a relationship.
+
+## Decision presentation
+
+For each item, provide:
+
+1. Previous resource: ID, key, relevant content, source, document identifier, effective dates, and known reference counts, including external references.
+2. New resources in the same scope: candidate IDs, content differences, fingerprints, and source versions.
+3. Evidence: explicit replacement text, computable structural comparison, or labeled model inference.
+4. Applicable actions without a preselected default.
+
+Report unavailable reference counts as unknown and obtain the owner's assessment of the resulting uncertainty. Never infer zero references.
+
+| Action | Use when |
+|---|---|
+| Replace with an entry | Evidence establishes a successor |
+| Replace with a container | Reorganization prevents reliable item-level matching |
+| Retire without successor | Evidence establishes withdrawal without replacement |
+| Retain as active | The owner rejects the nomination with a recorded reason |
+| Defer | Evidence or a decision is incomplete |
+
+For a partial correction, use `correctedBy` rather than whole-entry replacement. Include container-level actions when relevant.
+
+Keep policy resolutions labeled `resolvedBy: policy` and expose the unselected alternative. Change the label to `resolvedBy: human` only after owner review. Queue reduction is not a reason to dismiss a candidate.
+
+## Apply approved resource decisions
+
+```bash
+resourcify reconcile --apply <decision-file>
+```
+
+Record the reviewer, timestamp, evidence, and action for each item.
+
+- Replacement retires the old entry and adds the appropriate outgoing relationship.
+- Withdrawal without replacement retires the entry without a successor.
+- Retired entries retain their last key, fingerprint, and source references.
+- IDs are never reused.
+- Unmatched records are not automatically classified as additions.
+- Batch inheritance is permitted only after the owner approves the container decision and confirms the complete affected-child list.
+
+Return control to `ingest` for reconciliation and validation of the current staging batch before publication.
+
+## Fact and advisory nominations
+
+Fact changes update the selected fact authority, not resource body content. Preserve historical facts, intervals, and evidence. Publish an advisory only after the responsible owner confirms its applicability to the resource.
+
+For local nominations, use the existing nomination queue and apply operation:
+
+```bash
+resourcify nominate --list
+resourcify nominate --apply <decision-file>
+```
+
+For externally maintained facts, use the provider's approved workflow rather than duplicating writes locally. Retain low-confidence entity matches as candidates. Resource content and fingerprints remain unchanged when an external fact changes.
+
+## Output
+
+Return the decision record, applied resource relationships, fact or advisory outcomes, deferred items, and responsible owners. Mark unresolved items explicitly and state the next required review or ingestion step.

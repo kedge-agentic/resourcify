@@ -1,0 +1,35 @@
+{
+  "source": {
+    "prefix": "src",
+    "position": { "segments": ["套系", "文件", "版次"] },
+    "fingerprint": { "fields": ["data.locator"] }
+  },
+
+  "textbook-figure": {
+    "prefix": "fig",
+    "position": { "segments": ["套系", "册", "页", "图序"] },
+    "fingerprint": { "fields": ["data.bbox:n4", "description"] },
+    "conflictPolicy": "none"
+  },
+
+  "answer-zone": {
+    "prefix": "azn",
+    "position": { "segments": ["套系", "册", "页", "题序", "区序"] },
+    "fingerprint": { "fields": ["data.bbox:n4", "data.zoneType", "data.gradingChannel"] },
+    "conflictPolicy": "none"
+  },
+
+  "workbook-figure": {
+    "prefix": "wfg",
+    "position": { "segments": ["套系", "册", "页", "图序"] },
+    "fingerprint": { "external": "切片的字节数 —— 切片在外部文件里，判据手上有，条目里没有" },
+    "conflictPolicy": "none"
+  },
+
+  "teacher-guide-section": {
+    "prefix": "tgs",
+    "position": { "segments": ["套系", "册", "节点号"] },
+    "fingerprint": { "external": "章节 book/sections/<节点号>.md 的原文；册级取有序的「节点号|标题」串" },
+    "conflictPolicy": "none"
+  }
+}

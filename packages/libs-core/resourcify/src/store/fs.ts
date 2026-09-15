@@ -1,0 +1,190 @@
+/**
+ * 盘上的注册表 —— `Store` 的文件系统实现。**布局只在这一个文件里。**
+ *
+ * ```
+ * <root>/kinds.json                    这个实例产哪几种(归产出方,不归框架)
+ * <root>/<kind>/entries/<分片>.json     条目全文
+ * <root>/<kind>/index/<分片>.tsv        第一列永远是 id · 第二列 key · 正文不在索引里
+ * <root>/_staging/<kind>[.resolved|.minted].json
+ * <root>/_pending/<kind>.json · _pending/facts.json
+ * <root>/_reports/ · _decisions/ · _derived/ · _changes/
+ * <root>/relations.json · marks.json · coverage.json · kg/store.json · entry/*
+ * ```
+ *
+ * ponytail: 同步 fs 包成 Promise。注册表是文件,读它是毫秒级;真的顶不住了换 `fs/promises`,接口不变。
+ */
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, normalize, relative, sep } from 'node:path';
+import { fingerprint, type KindSpec } from '../domain/kind.js';
+import type { Entry } from '../domain/entry.js';
+import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
+import type { PendingFile } from '../domain/adjudicate.js';
+import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
+import { emptyKg, type Kg } from '../domain/facts.js';
+import type { Change, Nominated } from '../domain/support.js';
+import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store } from './store.js';
+import { byShard, entriesFile, renderIndex } from './layout.js';
+
+export { shardOf } from './layout.js';
+
+/** 原件的**字节指纹** —— 回答「是不是同一份材料」,不是「内容改没改」。 */
+export function byteFingerprint(path: string): { hash: string; extent: number } {
+  return { hash: createHash('sha256').update(readFileSync(path)).digest('hex'), extent: statSync(path).size };
+}
+
+const readJson = <T>(p: string): T | undefined => (existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as T) : undefined);
+
+export function writeJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function writeText(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text.endsWith('\n') ? text : `${text}\n`);
+}
+
+function walk(dir: string, ext: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name.startsWith('.')) continue; // .DS_Store 不是产物
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...walk(p, ext));
+    else if (e.name.endsWith(ext)) out.push(p);
+  }
+  return out.sort();
+}
+
+const stamp = (at: string): string => at.replace(/[:.]/g, '-');
+
+export class FsStore implements Store {
+  readonly relations: Doc<Relation[]>;
+  readonly marks: Doc<Marks>;
+  readonly closure: Doc<Closure>;
+  readonly nominations: Doc<Nomination[]>;
+  readonly adopted: Doc<Nomination[]>;
+  readonly layer: Doc<EntryLayer>;
+  readonly coverage: Doc<Coverage>;
+  readonly misses: Log<Miss>;
+  readonly kg: Doc<Kg>;
+  readonly factQueue: Doc<Nominated[]>;
+  readonly changes: Log<Change>;
+
+  constructor(readonly root: string) {
+    this.relations = this.doc('relations.json', () => [], (v) => ({ schema: 'resourcify/relations/1', relations: v }), (r: { relations: Relation[] }) => r.relations);
+    this.marks = this.doc<Marks>('marks.json', () => ({}));
+    this.closure = this.doc<Closure>(
+      join('_derived', 'closure.json'),
+      () => EMPTY_CLOSURE,
+      (v) => ({ schema: 'resourcify/closure/1', ...v }),
+      (r: Partial<Closure>) => ({ superseded: r.superseded ?? {}, corrected: r.corrected ?? {}, conflicts: r.conflicts ?? {} }),
+    );
+    this.nominations = this.doc<Nomination[]>(join('entry', 'nominations.json'), () => []);
+    this.adopted = this.doc<Nomination[]>(join('entry', 'adopted.json'), () => []);
+    this.layer = this.doc<EntryLayer>(join('_derived', 'entry.json'), () => EMPTY_LAYER);
+    this.coverage = this.doc<Coverage>('coverage.json', () => ({ scenarios: [] }));
+    this.misses = this.log<Miss>(join('entry', 'misses.jsonl'));
+    this.kg = this.doc<Kg>(join('kg', 'store.json'), emptyKg, (v) => ({ schema: 'resourcify/kg/1', ...v }), (r: Kg) => ({ facts: r.facts ?? [], entities: r.entities ?? [] }));
+    this.factQueue = this.doc<Nominated[]>(join('_pending', 'facts.json'), () => [], (v) => ({ schema: 'resourcify/fact-queue/1', nominations: v }), (r: { nominations: Nominated[] }) => r.nominations);
+    this.changes = this.log<Change>(join('_changes', 'log.jsonl'));
+  }
+
+  private doc<T>(rel: string, fallback: () => T, wrap: (v: T) => unknown = (v) => v, unwrap: (raw: never) => T = (r) => r as T): Doc<T> {
+    const p = join(this.root, rel);
+    return {
+      read: async () => {
+        const raw = readJson<never>(p);
+        return raw === undefined ? fallback() : unwrap(raw);
+      },
+      write: async (v) => writeJson(p, wrap(v)),
+    };
+  }
+
+  private log<T extends { at: string }>(rel: string): Log<T> {
+    const p = join(this.root, rel);
+    return {
+      append: async (items) => {
+        if (!items.length) return;
+        mkdirSync(dirname(p), { recursive: true });
+        appendFileSync(p, `${items.map((c) => JSON.stringify(c)).join('\n')}\n`);
+      },
+      read: async (since) => {
+        if (!existsSync(p)) return [];
+        return readFileSync(p, 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => JSON.parse(l) as T)
+          .filter((c) => !since || c.at >= since);
+      },
+    };
+  }
+
+  async kinds(): Promise<Record<string, KindSpec>> {
+    const p = join(this.root, 'kinds.json');
+    const specs = readJson<Record<string, KindSpec>>(p);
+    if (!specs) throw new Error(`${p} 不存在 —— 这个实例还没声明产哪几种资源(走 add-kind)`);
+    return specs;
+  }
+
+  entries(kind: string): EntriesDoc {
+    const dir = join(this.root, kind, 'entries');
+    return {
+      read: async () => walk(dir, '.json').flatMap((f) => (JSON.parse(readFileSync(f, 'utf8')) as { entries: Entry[] }).entries),
+      write: async (entries, extractorVersion) => {
+        rmSync(dir, { recursive: true, force: true }); // 产出目录由这里独占:先清空,再写
+        const shards = byShard(entries);
+        for (const [shard, list] of shards) writeJson(join(dir, `${shard}.json`), entriesFile(kind, list, extractorVersion));
+        return shards.size;
+      },
+    };
+  }
+
+  index(kind: string): IndexDoc {
+    const dir = join(this.root, kind, 'index');
+    return {
+      build: async (entries) => {
+        rmSync(dir, { recursive: true, force: true });
+        const shards = byShard(entries);
+        for (const [shard, list] of shards) writeText(join(dir, `${shard}.tsv`), renderIndex(list));
+        return shards.size;
+      },
+      files: async () => walk(dir, '.tsv').map((p) => relative(dir, p).split(sep).join('/')),
+      // **路径要关死** —— 注册表目录里还有 `_staging` 与裁定记录。
+      file: async (path) => {
+        const full = normalize(join(dir, path));
+        if (!full.startsWith(dir + sep) || !existsSync(full) || !statSync(full).isFile()) return null;
+        return readFileSync(full, 'utf8');
+      },
+    };
+  }
+
+  staging(kind: string): Doc<StagingFile | undefined> {
+    return this.doc<StagingFile | undefined>(join('_staging', `${kind}.json`), () => undefined);
+  }
+  async stagingFingerprint(kind: string): Promise<string | undefined> {
+    const p = join(this.root, '_staging', `${kind}.json`);
+    return existsSync(p) ? fingerprint(readFileSync(p, 'utf8')) : undefined;
+  }
+  resolved(kind: string): Doc<ResolvedFile | undefined> {
+    return this.doc<ResolvedFile | undefined>(join('_staging', `${kind}.resolved.json`), () => undefined);
+  }
+  minted(kind: string): Doc<Record<string, string>> {
+    return this.doc<Record<string, string>>(join('_staging', `${kind}.minted.json`), () => ({}), (ids) => ({ schema: 'resourcify/minted/1', kind, ids }), (r: { ids: Record<string, string> }) => r.ids);
+  }
+  pending(kind: string): Doc<PendingFile | undefined> {
+    return this.doc<PendingFile | undefined>(join('_pending', `${kind}.json`), () => undefined);
+  }
+
+  async report(kind: string, text: string, at: string): Promise<string> {
+    const p = join(this.root, '_reports', `${kind}-${stamp(at)}.md`);
+    writeText(p, text);
+    return p;
+  }
+  async decision(name: string, report: unknown, at: string): Promise<string> {
+    const p = join(this.root, '_decisions', `${name}-${stamp(at)}.json`);
+    writeJson(p, report);
+    return p;
+  }
+}

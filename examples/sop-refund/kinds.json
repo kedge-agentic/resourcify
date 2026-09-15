@@ -1,0 +1,53 @@
+{
+  "source": {
+    "prefix": "src",
+    "position": {
+      "segments": [
+        "体系",
+        "文号"
+      ]
+    },
+    "fingerprint": {
+      "fields": [
+        "data.locator"
+      ]
+    },
+    "asserts": [
+      "role-holder"
+    ]
+  },
+  "sop-stage": {
+    "prefix": "stg",
+    "position": {
+      "segments": [
+        "流程",
+        "阶段"
+      ]
+    },
+    "fingerprint": {
+      "fields": [
+        "title"
+      ]
+    },
+    "conflictPolicy": "latest-effective"
+  },
+  "sop-step": {
+    "prefix": "sop",
+    "position": {
+      "segments": [
+        "流程",
+        "阶段",
+        "步"
+      ]
+    },
+    "fingerprint": {
+      "fields": [
+        "data.text"
+      ]
+    },
+    "conflictPolicy": "latest-effective",
+    "mentions": [
+      "role-holder"
+    ]
+  }
+}

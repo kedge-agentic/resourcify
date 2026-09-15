@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.DS_Store
+
+# 合作方资料与 ccaas 私有对接,不进公开仓
+private/

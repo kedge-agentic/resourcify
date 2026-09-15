@@ -1,0 +1,46 @@
+{
+  "name": "@kedge-agentic/resourcify-mcp",
+  "version": "0.1.0",
+  "description": "MCP server over a resourcify registry: index:// for grep-based discovery, resource://{kind}/{id} for entry + companion info, find/view tools. Mount scope is per-instance.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "resourcify-mcp": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@kedge-agentic/resourcify": "*",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.0",
+    "@types/node": "^22.0.0",
+    "vitest": "^1.6.0"
+  },
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kedge-agentic/resourcify.git",
+    "directory": "packages/mcp/resourcify-mcp"
+  }
+}
