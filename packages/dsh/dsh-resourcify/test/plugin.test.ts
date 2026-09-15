@@ -138,10 +138,10 @@ describe('工具', () => {
 });
 
 describe('skills', () => {
-  it('七个 skill 来自 @kedge-agentic/resourcify-skills，正文不含 frontmatter', async () => {
+  it('八个 skill 来自 @kedge-agentic/resourcify-skills，正文不含 frontmatter', async () => {
     const list = await providers[0].list({});
     const names = (Array.isArray(list) ? list : list.candidates).map((c) => c.name).sort();
-    expect(names).toEqual(['add-kind', 'curate-entry', 'explore', 'import-doc', 'ingest', 'model-scenarios', 'reconcile']);
+    expect(names).toEqual(['add-kind', 'curate-entry', 'explore', 'import-doc', 'ingest', 'model-scenarios', 'reconcile', 'record-change']);
     const first = (Array.isArray(list) ? list : list.candidates)[0];
     const def = await providers[0].get(first, {});
     expect(def?.content.startsWith('---')).toBe(false);

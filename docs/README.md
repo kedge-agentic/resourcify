@@ -16,7 +16,7 @@
 |---|---|
 | [concepts.md](reference/concepts.md) | 资源的定义、五层产物、粒度、框架与判定规则的边界 |
 | [protocol.md](reference/protocol.md) | 八项不变量、服务层五条规则、三种关系、伴随信息、生效期、验收检查 |
-| [workflow.md](reference/workflow.md) | 主循环、七个 skill 的职责与人工裁定点、每一步对应的命令 |
+| [workflow.md](reference/workflow.md) | 主循环、八个 skill 的职责与人工裁定点、每一步对应的命令 |
 | [findability.md](reference/findability.md) | 入口层、覆盖声明、可达性的三项指标 |
 | [facts.md](reference/facts.md) | 事实的治理、支持性系统的三个接口、写入权限规则 |
 | [external-systems.md](reference/external-systems.md) | 方案层与场景层的外部能力声明，引入侧与检索侧的义务 |

@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-The [resourcify](../../../README.md) bundle for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`). It gives an agent five tools over a resourcify registry, a system-prompt section that forbids answering from model knowledge when the material is not there, and the seven resourcify skills.
+The [resourcify](../../../README.md) bundle for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`). It gives an agent nine tools over a resourcify registry, a system-prompt section that forbids answering from model knowledge when the material is not there, and the eight resourcify skills.
 
 ## Install
 

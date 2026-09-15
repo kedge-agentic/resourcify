@@ -145,4 +145,4 @@ resourcify findability eval --baseline 基线.json      # 指标下降时退出�
 
 ## 下一步
 
-向应用与 Agent 提供注册表：[serve.md](serve.md)。七个 skill 让 Agent 执行以上步骤：[workflow.md](../reference/workflow.md)。
+向应用与 Agent 提供注册表：[serve.md](serve.md)。八个 skill 让 Agent 执行以上步骤：[workflow.md](../reference/workflow.md)。

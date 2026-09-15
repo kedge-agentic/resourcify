@@ -1,6 +1,6 @@
-# 主循环与七个 skill
+# 主循环与八个 skill
 
-七个 skill 是框架的交付形态：由 Agent 执行的工序，在固定的几个点上交由人工裁定。skill 遵守三条约束：不包含任何判定规则的描述；每一步对应一条命令；不使用宿主专有特性。`skills/` 下的七份 `SKILL.md` 使用英文编写。
+八个 skill 是框架的交付形态：由 Agent 执行的工序，在固定的几个点上交由人工裁定。skill 遵守三条约束：不包含任何判定规则的描述；每一步对应一条命令；不使用宿主专有特性。`skills/` 下的八份 `SKILL.md` 使用英文编写。
 
 ```
    新的目标场景
@@ -38,6 +38,7 @@
 | `explore` | 带目的检索、取得 id、写入产出 | 无 |
 | `curate-entry` | 从未命中记录中形成别名、轴、场景入口 | 别名与轴的采纳；组织缺陷的判定 |
 | `import-doc` | 一份文档同时进入注册表与事实侧 | 对账无法配对；事实候选 |
+| `record-change` | 有人口头说了一件事，把它变成证据、事实与一份提案 | 提案中无法自动接受的每一项 |
 
 ## ① model-scenarios
 
@@ -149,3 +150,15 @@ resourcify kg assert --kind <设立性 kind> --subject <s> --attribute <a> --val
 resourcify kg sweep  --subject <s> --attribute <a>
 resourcify nominate --list
 ```
+
+## ⑧ record-change
+
+触发时机与 ⑦ 不同：那时有一份文档，这时只有一句话。因此第一步是把这句话本身变成一条不可变的原件，它才能充当事实的证据。
+
+```bash
+resourcify add --segment <分组> --segment <标识> --text '<原话>'
+resourcify kg sweep --subject <主体> --attribute <属性>
+resourcify proposals
+```
+
+`add` 先登记原件再派生条目：条目可以被修订，原件不可以，因此事实的证据指向原件。受影响的记录合成一份提案，可自动接受的项在产出时已经应用，其余等人裁定。缺少的字段显式询问，不猜测：一条日期不明的事实会悄悄成为后来某个问题的答案。

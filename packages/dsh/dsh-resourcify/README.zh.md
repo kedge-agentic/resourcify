@@ -41,7 +41,7 @@ dsh plugin --profile web add link:$PWD/packages/dsh/dsh-resourcify
 
 系统提示词向模型陈述同样的规则，只在工具可见的范围内出现。
 
-引入不是工具。随包的七个 skill（`model-scenarios`、`add-kind`、`ingest`、`reconcile`、`import-doc`、`explore`、`curate-entry`）通过宿主的 shell 调用 `resourcify` CLI；两处人工裁定（`reconcile --apply`、`nominate --apply`）要求带署名的裁定文件，模型无法绕过。
+引入不是工具。随包的八个 skill（`model-scenarios`、`add-kind`、`ingest`、`reconcile`、`import-doc`、`record-change`、`explore`、`curate-entry`）通过宿主的 shell 调用 `resourcify` CLI；两处人工裁定（`reconcile --apply`、`nominate --apply`）要求带署名的裁定文件，模型无法绕过。
 
 ## 边界
 

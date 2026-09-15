@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `resourcify` 命令，七个 skill 调用的唯一入口。
+ * `resourcify` 命令，八个 skill 调用的唯一入口。
  *
  * skill 是这个框架的交付形态，而它们只调用这一个 CLI；因此这里的命令集就是需求规格，
  * 不多一条，不少一条。`test/skills.test.ts` 保证两者不发生偏离。
@@ -80,7 +80,7 @@ const USAGE = `resourcify <命令>
   解析顺序：--registry → $RESOURCIFY_REGISTRY → 当前目录本身 → ./registry → 当前激活的注册表`;
 
 /**
- * 可识别的命令。七个 skill 中出现的每一条都必须在这里。两者发生偏离时，使用者依据
+ * 可识别的命令。八个 skill 中出现的每一条都必须在这里。两者发生偏离时，使用者依据
  * skill 执行得到的将是用法说明，而不是报错。
  */
 export const COMMANDS = [

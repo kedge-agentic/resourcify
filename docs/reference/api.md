@@ -63,7 +63,7 @@
 | `resourcify_proposals` | `id?` | 未决提案，或其中一份 |
 | `resourcify_propose` | `items[]`, `prompt?` | 提交变更提案 |
 
-配置项：`registry`（默认 `$RESOURCIFY_REGISTRY`）、`kinds`、`skills`（默认 `true`，注册七个 skill）。
+配置项：`registry`（默认 `$RESOURCIFY_REGISTRY`）、`kinds`、`skills`（默认 `true`，注册八个 skill）。
 
 ## 库 API
 

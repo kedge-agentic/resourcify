@@ -2,7 +2,7 @@
  * `@kedge-agentic/dsh-resourcify` — the resourcify bundle for DeepSeek Harness.
  *
  * Three contributions, all thin: five tools over the registry's shared read path, one
- * system-prompt section carrying the S5 discipline, and the seven resourcify skills as a
+ * system-prompt section carrying the S5 discipline, and the eight resourcify skills as a
  * bundled `ctx.skills` provider. Ingestion is not a tool: the skills run the `resourcify` CLI
  * through the host's shell, and the two human gates (`reconcile --apply`, `nominate --apply`)
  * stay outside the model's reach.
@@ -30,14 +30,14 @@ export interface Config {
   registry?: string;
   /** Mount scope (I7): the kinds this composition may read. Omit to mount every declared kind. */
   kinds?: string[];
-  /** Register the seven resourcify skills as a bundled provider. */
+  /** Register the eight resourcify skills as a bundled provider. */
   skills?: boolean;
 }
 
 export const Config: Schema<Config> = Schema.object({
   registry: Schema.string().description('Registry root directory. Defaults to $RESOURCIFY_REGISTRY.'),
   kinds: Schema.array(Schema.string()).description('Mount scope: the kinds this composition may read. Omit to mount every declared kind.'),
-  skills: Schema.boolean().default(true).description('Register the seven resourcify skills as a bundled provider.'),
+  skills: Schema.boolean().default(true).description('Register the eight resourcify skills as a bundled provider.'),
 });
 
 export function apply(ctx: Context, config: Config): void {

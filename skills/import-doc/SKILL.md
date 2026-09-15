@@ -13,6 +13,34 @@ Confirm that the document's resource kinds are declared. Read the instance's `ex
 
 A scenario without external dependencies requires only resource import. An external declaration does not grant write permission. Local `kg` commands operate on the local fact store; they are not remote adapters.
 
+## When you are the extractor
+
+An instance with its own extractor uses it. Without one, you produce the candidate file yourself, and these rules are not optional.
+
+**Extract item by item. Never transcribe a whole page.** Measured mispair rates are 17 to 27 percentage points for page transcription against 0 to 1 for per-item extraction. The two are identical in the data and cannot be told apart afterwards, so recording provenance honestly is the only remaining defense.
+
+**Record provenance as `model:per-item`.** Never `printed` or `human`. Provenance describes how a field was obtained, not how confident you are. Marking model output as printed makes every downstream consumer treat it as verified.
+
+**Take segments from structural position printed on the material** — collection, edition, chapter, section, local sequence number — never from titles, summaries, or semantic labels. When position cannot be determined, report that and stop; do not invent one.
+
+**Hand the candidate file to `ingest`.** Do not compose keys and do not mint ids: both belong to the framework, and an id you invent will collide with one it later generates.
+
+Before settling segments for a new kind, run the statistics rather than deciding by impression:
+
+```bash
+resourcify keystat --kind <kind> --sample <candidate.json> --candidate-sep '/' --candidate-sep '·'
+```
+
+Require zero separator occurrences inside segment values and zero unexplained key collisions.
+
+When the material matches no declared kind, stop. Register it as an original so it is never lost, and leave it for review:
+
+```bash
+resourcify inbox
+```
+
+Do not force material into the nearest kind. A wrong kind is not a smaller error than an unfiled document; it is the same error with the evidence removed.
+
 ## Procedure
 
 ### 1. Register and publish document evidence
