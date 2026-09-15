@@ -17,7 +17,7 @@ node scripts/review-check.mjs                        # 评审回归
 | `kg.test.ts` | 设立性与提及性、事实时效与取代、反查、候选排序 |
 | `gates.test.ts` | 两道写入检查：对账未通过时 commit 不写入；已生成未提交的 id 不重新生成 |
 | `http.test.ts` | 挂载范围、状态码、支持性系统的三个接口、路径限制、端口占用时的退出 |
-| `skills.test.ts` | 八个 skill 中调用的每条命令都存在于 CLI；不出现宿主专有特性 |
+| `skills.test.ts` | 九个 skill 中调用的每条命令都存在于 CLI；不出现宿主专有特性 |
 | `examples.test.ts` | 自带语料的五个示例脚本实际执行，执行后不残留后台进程 |
 | `layering.test.ts` | 500 行上限与依赖方向 |
 | `conformance.test.ts` | 与两套既有实现（一套 TypeScript、一套 Python）逐条比对身份算法。设置 `CCAAS_RESOURCE_CORE`、`BOOK_MCP_RESOURCE_CORE` 时运行，否则跳过 |

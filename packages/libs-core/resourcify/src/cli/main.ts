@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `resourcify` 命令，八个 skill 调用的唯一入口。
+ * `resourcify` 命令，九个 skill 调用的唯一入口。
  *
  * skill 是这个框架的交付形态，而它们只调用这一个 CLI；因此这里的命令集就是需求规格，
  * 不多一条，不少一条。`test/skills.test.ts` 保证两者不发生偏离。
@@ -20,6 +20,7 @@ import { cmdProposals } from './proposal.js';
 import { cmdInbox } from './inbox.js';
 import { cmdConnect } from './connect.js';
 import { cmdAudit } from './audit.js';
+import { cmdMigrate } from './migrate.js';
 import { NO_REGISTRY, resolveRegistry } from '../workspace/resolve.js';
 
 const USAGE = `resourcify <命令>
@@ -38,6 +39,9 @@ const USAGE = `resourcify <命令>
                                             变更提案。可自动接受的项在产出时已经应用，
                                             这里处理无法自动决定的部分
   audit [--schema] [--json]                 定期审计：积压了哪些需要决定的事。只读，不自动运行
+  migrate --kind <kind> --to <新声明.json> [--keys <映射.json>] [--apply]
+                                            类型声明的迁移。先出计划，确认后 --apply 执行。
+                                            id 永不改变；禁止更换前缀
   inbox [dismiss <id> --basis <理由>]        未归档材料：已登记为原件但尚无派生条目
   connect claude-code|claude-desktop|dsh     打印宿主的接入配置。只打印，不写入
   kinds                                     列出本实例声明的资源种类
@@ -82,7 +86,7 @@ const USAGE = `resourcify <命令>
   解析顺序：--registry → $RESOURCIFY_REGISTRY → 当前目录本身 → ./registry → 当前激活的注册表`;
 
 /**
- * 可识别的命令。八个 skill 中出现的每一条都必须在这里。两者发生偏离时，使用者依据
+ * 可识别的命令。九个 skill 中出现的每一条都必须在这里。两者发生偏离时，使用者依据
  * skill 执行得到的将是用法说明，而不是报错。
  */
 export const COMMANDS = [
@@ -95,6 +99,7 @@ export const COMMANDS = [
   'retire',
   'proposals',
   'audit',
+  'migrate',
   'inbox',
   'inbox dismiss',
   'connect',
@@ -133,6 +138,7 @@ const TABLE: Record<string, Command> = {
   retire: cmdRetire,
   proposals: cmdProposals,
   audit: cmdAudit,
+  migrate: cmdMigrate,
   inbox: cmdInbox,
   connect: cmdConnect,
   kinds: cmdKinds,
@@ -167,7 +173,7 @@ const WITHOUT_REGISTRY = new Set(['init', 'registry', 'demo']);
  * 解析链里「当前目录」与「当前激活的一份」并存，两者并存正是「提交到了错误的注册表」
  * 得以发生的条件。写完之后再说为时已晚，因此这一行在执行之前打印。
  */
-const WRITES = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'proposals', 'inbox dismiss']);
+const WRITES = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'proposals', 'inbox dismiss', 'migrate']);
 
 export async function main(argv: readonly string[]): Promise<number> {
   const a = parse(argv);

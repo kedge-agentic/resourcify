@@ -159,6 +159,10 @@ export class FsStore implements Store {
     return specs;
   }
 
+  async declareKinds(specs: Record<string, KindSpec>): Promise<void> {
+    writeJson(join(this.root, 'kinds.json'), specs);
+  }
+
   entries(kind: string): EntriesDoc {
     const dir = join(this.root, kind, 'entries');
     return {

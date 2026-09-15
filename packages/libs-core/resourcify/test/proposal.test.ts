@@ -212,12 +212,40 @@ describe('裁定与归档', () => {
     expect((await ctx.store.coverage.read()).scenarios).toHaveLength(1);
   });
 
-  it('类型声明的新增与变更属于 P1，不在这里半途实现', async () => {
+  /**
+   * 免费版对证据要求只提示不阻拦：依据单份样本声明是允许的，声明标注为暂定，
+   * 后续审计在样本增多之后复核。过多的仪式会阻碍采用。
+   */
+  it('新增一种声明可以接受，证据不足时标注为暂定而不是拒绝', async () => {
     const ctx = await ctxOf();
-    const created = await propose(ctx, { by: 'human', items: [{ mode: 'declare-kind', payload: { kind: 'meeting-note' } }] });
+    const created = await propose(ctx, {
+      by: 'human',
+      items: [{ mode: 'declare-kind', payload: { kind: 'meeting-note', spec: { prefix: 'mtg', position: { segments: ['年月', '会议'] }, fingerprint: { fields: ['data.text'] } }, evidence: { samples: ['src_1'] } } }],
+    });
+    const r = await decideProposal(ctx, { id: created.proposal.id, accept: [1] });
+    expect(r.outcomes[0].status).toBe('accepted');
+    expect(r.outcomes[0].note).toMatch(/暂定：未提供 keystat/);
+    expect(r.outcomes[0].note).toMatch(/暂定：样本 1 份/);
+    expect(Object.keys(await ctx.store.kinds())).toContain('meeting-note');
+  });
+
+  it('前缀已被占用时拒绝：前缀是识别类型的唯一线索', async () => {
+    const ctx = await ctxOf();
+    const created = await propose(ctx, {
+      by: 'human',
+      items: [{ mode: 'declare-kind', payload: { kind: 'another', spec: { prefix: 'note' } } }],
+    });
     const r = await decideProposal(ctx, { id: created.proposal.id, accept: [1] });
     expect(r.outcomes[0].status).toBe('blocked');
-    expect(r.outcomes[0].reason).toMatch(/尚未实现/);
+    expect(r.outcomes[0].reason).toMatch(/不能共用/);
+  });
+
+  it('迁移不经由提案执行，这一项只指路', async () => {
+    const ctx = await ctxOf();
+    const created = await propose(ctx, { by: 'human', items: [{ mode: 'migrate-kind', payload: { kind: 'note' } }] });
+    const r = await decideProposal(ctx, { id: created.proposal.id, accept: [1] });
+    expect(r.outcomes[0].status).toBe('blocked');
+    expect(r.outcomes[0].reason).toMatch(/resourcify migrate --kind note/);
   });
 });
 

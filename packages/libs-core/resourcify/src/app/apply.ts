@@ -18,7 +18,9 @@ import { buildClosure, type Advisory, type RelationType, type Status } from '../
 import { currentValue } from '../domain/facts.js';
 import { relationDigest, type ProposalItem } from '../domain/proposal.js';
 import { buildLayer, type Nomination } from '../domain/findability.js';
+import type { KindSpec } from '../domain/kind.js';
 import { capture, retire } from './capture.js';
+import { declareKind } from './migrate.js';
 import { assertFactFor } from './facts.js';
 import { allEntries, allIds, type Context } from './context.js';
 
@@ -116,10 +118,39 @@ export async function applyItem(ctx: Context, item: ProposalItem): Promise<Appli
     case 'out-of-coverage':
       return applyCoverage(ctx, p);
     case 'declare-kind':
+      return applyDeclareKind(ctx, p);
     case 'migrate-kind':
-      // 类型声明是兼容性契约，变更需要迁移计划与证据要求，属于 P1。不在这里半途实现。
-      throw new Error(`${item.mode} 尚未实现：类型声明的新增与变更需要迁移计划，请使用 add-kind 与 model-scenarios。`);
+      // 迁移必须先出计划再应用，而计划要回答「会影响多少条、哪些 key 会变」。提案里放不下
+      // 一次逐条的段值映射，因此这一项只指路，不代替 resourcify migrate 执行。
+      throw new Error(`迁移不经由提案执行：请运行 resourcify migrate --kind ${pick(p, 'kind') ?? '<kind>'} --to <新声明.json> 先查看计划，确认后再 --apply。`);
   }
+}
+
+/**
+ * 新增一种资源声明。
+ *
+ * 免费版对证据要求只提示不阻拦：依据单份样本声明一个 kind 是允许的，声明标注为暂定，
+ * 后续审计在样本增多之后复核段位是否仍然成立。过多的仪式会阻碍采用，而没有人采用的
+ * 治理机制等于没有治理。
+ */
+async function applyDeclareKind(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
+  const kind = pick(p, 'kind');
+  const spec = p.spec as KindSpec | undefined;
+  if (!kind || !spec || typeof spec !== 'object' || !text(spec.prefix)) throw new Error('载荷缺少 kind 或 spec.prefix');
+  const notes = provisionalNotes(p);
+  const r = await declareKind(ctx, kind, spec);
+  return { ids: [], note: [`已声明 ${r.kind}，共 ${r.total} 种资源`, ...notes].join('；') };
+}
+
+/** 证据不足时标注为暂定并说明缺什么，而不是拒绝。 */
+function provisionalNotes(p: Record<string, unknown>): string[] {
+  const evidence = (p.evidence ?? {}) as { samples?: unknown; keystat?: unknown; scenarios?: unknown };
+  const samples = Array.isArray(evidence.samples) ? evidence.samples.length : 0;
+  const out: string[] = [];
+  if (!evidence.keystat) out.push('暂定：未提供 keystat 统计，请运行 resourcify keystat 核对分隔符与位置冲突');
+  if (samples < 2) out.push(`暂定：样本 ${samples} 份，一份样本推不出稳定的段位，后续审计会在样本增多后复核`);
+  if (!Array.isArray(evidence.scenarios) || !evidence.scenarios.length) out.push('暂定：未说明这一类材料服务哪些场景，无法判断粒度是否合适');
+  return out;
 }
 
 async function applyCapture(ctx: Context, p: Record<string, unknown>): Promise<Applied> {

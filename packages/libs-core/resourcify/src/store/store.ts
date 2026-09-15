@@ -111,6 +111,14 @@ export interface Store {
   /** 该实例产出哪几种资源。声明归产出方，框架只规定其形状。不存在时抛出错误。 */
   kinds(): Promise<Record<string, KindSpec>>;
 
+  /**
+   * 写入类型声明。只有新增一种声明与迁移一种既有声明会调用它。
+   *
+   * 声明是兼容性契约，因此这条写入路径刻意保持狭窄：整份写入，由调用方先算好完整的一份，
+   * 不提供逐字段修改。
+   */
+  declareKinds(specs: Record<string, KindSpec>): Promise<void>;
+
   /** 注册表清单。不存在时读出 `undefined`：没有清单的注册表照常工作，按第 1 版指纹处理。 */
   readonly manifest: Doc<Manifest | undefined>;
 

@@ -1,7 +1,7 @@
 {
   "name": "@kedge-agentic/dsh-resourcify",
   "version": "0.1.0",
-  "description": "DeepSeek Harness bundle for resourcify: nine model-facing tools over a registry, a system-prompt section, and the eight resourcify skills.",
+  "description": "DeepSeek Harness bundle for resourcify: nine model-facing tools over a registry, a system-prompt section, and the nine resourcify skills.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

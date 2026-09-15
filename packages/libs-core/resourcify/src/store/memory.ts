@@ -91,6 +91,10 @@ export class MemoryStore implements Store {
     return clone(specs);
   }
 
+  async declareKinds(specs: Record<string, KindSpec>): Promise<void> {
+    this.docs.set('kinds.json', clone(specs));
+  }
+
   private shards(prefix: string): string[] {
     return [...this.docs.keys()].filter((k) => k.startsWith(prefix)).sort();
   }

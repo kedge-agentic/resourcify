@@ -48,7 +48,7 @@ dsh plugin --profile web add @kedge-agentic/dsh-resourcify
     kinds: [sop-stage, sop-step]
 ```
 
-使用 `dsh web --dump-config | grep resourcify` 核对配置，然后向 Agent 提出一个注册表覆盖的问题。Agent 获得九个工具（`resourcify_find`、`resourcify_get`、`resourcify_view`、`resourcify_current_value`、`resourcify_nominate`、`resourcify_describe`、`resourcify_inbox`、`resourcify_proposals`、`resourcify_propose`）、一段系统提示词和八个 skill。一个组合对应一个注册表；另一类受众使用另一个 profile 或 agent preset。
+使用 `dsh web --dump-config | grep resourcify` 核对配置，然后向 Agent 提出一个注册表覆盖的问题。Agent 获得九个工具（`resourcify_find`、`resourcify_get`、`resourcify_view`、`resourcify_current_value`、`resourcify_nominate`、`resourcify_describe`、`resourcify_inbox`、`resourcify_proposals`、`resourcify_propose`）、一段系统提示词和九个 skill。一个组合对应一个注册表；另一类受众使用另一个 profile 或 agent preset。
 
 dsh 的 MCP 客户端只桥接工具，不呈现 `resource://` 与 `index://` 资源，因此在 dsh 中使用 bundle 而不是标准 MCP。详见 [packages/dsh/dsh-resourcify](../../packages/dsh/dsh-resourcify/README.zh.md)。
 

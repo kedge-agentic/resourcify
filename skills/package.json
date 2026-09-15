@@ -1,7 +1,7 @@
 {
   "name": "@kedge-agentic/resourcify-skills",
   "version": "0.1.0",
-  "description": "The eight resourcify skills (SKILL.md bundles): model-scenarios, add-kind, ingest, reconcile, import-doc, record-change, explore, curate-entry. Harness-agnostic; each step is one resourcify CLI command.",
+  "description": "The nine resourcify skills (SKILL.md bundles): model-scenarios, add-kind, migrate-kind, ingest, reconcile, import-doc, record-change, explore, curate-entry. Harness-agnostic; each step is one resourcify CLI command.",
   "files": [
     "*/SKILL.md",
     "README.md",

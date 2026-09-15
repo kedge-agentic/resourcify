@@ -1,5 +1,5 @@
 /**
- * 八个 skill 是这个框架的交付形态，而它们只调用这一个 CLI。
+ * 九个 skill 是这个框架的交付形态，而它们只调用这一个 CLI。
  *
  * 因此 skill 中列出的每一条命令都必须真实存在。发生偏离时，使用者依据 skill 执行，
  * 得到的是用法说明，表现为输入错误，而不是文档过期。
@@ -24,11 +24,12 @@ function invocations(text: string): string[] {
 }
 
 describe('skills ↔ CLI', () => {
-  it('八个 skill 全部存在', () => {
+  it('九个 skill 全部存在', () => {
     // 工作流的六个，加上 `import-doc` 与 `record-change`。增加它们的理由与拆分 `add-kind` 相同：
     // 触发时机不同。`ingest` 因材料变化而运行；`import-doc` 因一份新文档进入而运行；
-    // `record-change` 因有人口头说了一件事而运行，而那一刻既没有文档也没有一批材料。
-    expect(names.sort()).toEqual(['add-kind', 'curate-entry', 'explore', 'import-doc', 'ingest', 'model-scenarios', 'reconcile', 'record-change']);
+    // `record-change` 因有人口头说了一件事而运行，而那一刻既没有文档也没有一批材料；
+    // `migrate-kind` 因一份已经发布的声明必须变更而运行，它的代价落在已经发出去的引用上。
+    expect(names.sort()).toEqual(['add-kind', 'curate-entry', 'explore', 'import-doc', 'ingest', 'migrate-kind', 'model-scenarios', 'reconcile', 'record-change']);
   });
 
   for (const name of names) {

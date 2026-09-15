@@ -1,5 +1,5 @@
 /**
- * The eight resourcify skills as a bundled `ctx.skills` provider.
+ * The nine resourcify skills as a bundled `ctx.skills` provider.
  *
  * The SKILL.md files come from `@kedge-agentic/resourcify-skills`, resolved at load time,
  * so every host bundle ships the same skills by dependency instead of by copy.
