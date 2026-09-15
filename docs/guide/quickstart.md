@@ -1,6 +1,21 @@
 # 快速上手：从两份规程到一次应答
 
-本页使用仓库自带的示例语料完整走一遍：登记原件、抽取、对账、裁定、发布、检索、事实变更、最终应答。大约需要十分钟，只需要 Node.js 20.19 及以上。
+## 最短的一条路
+
+```bash
+npm install -g @kedge-agentic/resourcify
+resourcify demo          # 建出一份带内容的示范注册表
+resourcify describe      # 看清里面有什么
+resourcify entry find '客户说钱退不回来'
+```
+
+示范语料是客服退款 SOP：两个版次、一次跨层级取代、一次任职变更。它由程序化的种子每次真正跑一遍流水线建出来，因此不会与实现脱节。原件与裁定记录都保留在注册表中，可以逐条查看。
+
+要从零建立自己的一份，用 `resourcify init`：它写入 `source` 与 `note` 两个起步声明，随后 `resourcify describe` 会告诉你还缺什么。起步模板不是建模的结果，真实语料请走 `model-scenarios` 与 `add-kind`。
+
+## 完整的一遍
+
+以下使用仓库自带的示例脚本完整走一遍：登记原件、抽取、对账、裁定、发布、检索、事实变更、最终应答。大约需要十分钟，只需要 Node.js 20.19 及以上。
 
 语料在 `examples/sop-refund/材料/`：一份 2024 版退款规程、一份流程经过重组的 2026 版规程、一份任免通知。抽取器是 `examples/sop-refund/extract.mjs`，它属于实例，不属于框架。
 

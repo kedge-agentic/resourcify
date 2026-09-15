@@ -78,10 +78,15 @@ export function assertFact(kg: Kg, f: Omit<Fact, 'id' | 'status'>, opts: MintOpt
 }
 
 /** 某主体的某属性在某个时点的取值。查询不到即返回空，不推测。`evidenceIds` 限定可见的证据（I7）。 */
+/** 某一天是否落在事实的有效区间 `[from, to)` 内。呈现与查询共用同一条规则。 */
+export function isLiveAt(fact: Pick<Fact, 'from' | 'to'>, at: string): boolean {
+  return fact.from <= at && (fact.to === null || fact.to > at);
+}
+
 export function currentValue(kg: Kg, subject: string, attribute: string, asOf?: string, evidenceIds?: ReadonlySet<string>): Fact | null {
   const at = asOf ?? new Date().toISOString().slice(0, 10);
   if (!isIsoDate(at)) throw new Error('Expected asOf in YYYY-MM-DD format.');
-  const matches = kg.facts.filter((f) => f.subject === subject && f.attribute === attribute && f.from <= at && (f.to === null || f.to > at));
+  const matches = kg.facts.filter((f) => f.subject === subject && f.attribute === attribute && isLiveAt(f, at));
   if (matches.length > 1) throw new Error('Conflicting fact intervals; adjudication required.');
   const fact = matches[0];
   // 先解析时间线，再检查权限：一条不可见的继任事实不得使旧取值重新生效。

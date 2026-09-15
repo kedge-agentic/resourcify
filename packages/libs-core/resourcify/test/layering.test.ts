@@ -3,8 +3,9 @@
  *
  * 1. 每个源文件（含测试）不超过 500 行。超出时拆分文件，不调整阈值。
  * 2. 依赖单向：domain 不引用 node:* 与其他层；app 只依赖端口，不依赖文件系统；
- *    只有 `store/fs.ts` 与 `workspace/` 可以引用 `node:fs`；整个包不得引用任何非 Node 内置的运行时依赖。
+ *    只有 `store/fs.ts`、`workspace/` 与 `demo/` 可以引用 `node:fs`；整个包不得引用任何非 Node 内置的运行时依赖。
  *    `workspace/` 是第二个文件系统适配器：它处理的是「注册表在哪」，不属于任何一份注册表，因此不在 Store 端口内。
+ *    `demo/` 是第三个：示范语料的材料必须先落到磁盘，原件的身份依据的是字节，而不是内存中的字符串。
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -41,8 +42,8 @@ describe('硬性规则 · 依赖方向', () => {
     expect(bad).toEqual([]);
   });
 
-  it('只有 store/fs.ts 与 workspace/ 访问文件系统：端口是异步的，对象存储与数据库按 store.test 的契约接入', () => {
-    const bad = src.filter((f) => f !== 'src/store/fs.ts' && layer(f) !== 'cli' && layer(f) !== 'workspace').flatMap((f) => imports(f).filter((i) => i === 'node:fs' || i === 'node:path').map((i) => `${f} → ${i}`));
+  it('只有 store/fs.ts、workspace/ 与 demo/ 访问文件系统：端口是异步的，对象存储与数据库按 store.test 的契约接入', () => {
+    const bad = src.filter((f) => f !== 'src/store/fs.ts' && layer(f) !== 'cli' && layer(f) !== 'workspace' && layer(f) !== 'demo').flatMap((f) => imports(f).filter((i) => i === 'node:fs' || i === 'node:path').map((i) => `${f} → ${i}`));
     expect(bad).toEqual([]);
   });
 

@@ -14,7 +14,7 @@ import { cmdEntry, cmdFindability } from './findability.js';
 import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
 import { cmdServe } from './serve.js';
 import { cmdDescribe } from './describe.js';
-import { cmdInit, cmdRegistry } from './workspace.js';
+import { cmdDemo, cmdInit, cmdRegistry } from './workspace.js';
 import { NO_REGISTRY, resolveRegistry } from '../workspace/resolve.js';
 
 const USAGE = `resourcify <命令>
@@ -22,6 +22,8 @@ const USAGE = `resourcify <命令>
   init [--name <名称> | --path <目录>] [--template note|empty]
                                             创建一份注册表。已经存在时只补写清单，不触碰数据
   registry list | registry use <名称或路径>  列出已知的注册表 / 切换当前激活的一份
+  demo [--lang zh|en] [--name <名称>] [--reset]
+                                            创建一份带内容的示范注册表，独立于其他注册表
   describe [--kinds a,b] [--json]           自述：结构、关系、事实库、入口层、覆盖声明与队列
   kinds                                     列出本实例声明的资源种类
   source add --kind <kind> --locator <路径> --segment <值> … [--doc-number <文号>]
@@ -72,6 +74,7 @@ export const COMMANDS = [
   'init',
   'registry list',
   'registry use',
+  'demo',
   'describe',
   'kinds',
   'source add',
@@ -102,6 +105,7 @@ export const COMMANDS = [
 const TABLE: Record<string, Command> = {
   init: cmdInit,
   registry: cmdRegistry,
+  demo: cmdDemo,
   describe: cmdDescribe,
   kinds: cmdKinds,
   'source add': cmdSourceAdd,
@@ -127,7 +131,7 @@ function dispatch(a: Args): Command | undefined {
 }
 
 /** 这两条不需要一份已经存在的注册表：它们的作用正是创建或选择注册表。 */
-const WITHOUT_REGISTRY = new Set(['init', 'registry']);
+const WITHOUT_REGISTRY = new Set(['init', 'registry', 'demo']);
 
 /**
  * 写入类的命令。运行前把目标注册表打印到 stderr。

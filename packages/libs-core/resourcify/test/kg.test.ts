@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { Kinds } from '../src/domain/kind.js';
 import type { Entry } from '../src/domain/entry.js';
-import { affectedNames, assertFact, currentValue, resolveEntity, type Kg } from '../src/domain/facts.js';
+import { isLiveAt, affectedNames, assertFact, currentValue, resolveEntity, type Kg } from '../src/domain/facts.js';
 import { admissibleAdvisory, diffEntries, sortNominations, sweepMentions, type Nominated } from '../src/domain/support.js';
 
 const KINDS = {
@@ -165,5 +165,31 @@ describe('变更订阅（§10.4）', () => {
       ['b', 'fingerprint'],
       ['c', 'added'],
     ]);
+  });
+});
+
+describe('有效区间的呈现', () => {
+  const fact = { from: '2024-03-01', to: '2026-07-01' };
+
+  it('区间为 [from, to)：起点算在内，终点不算', () => {
+    expect(isLiveAt(fact, '2024-03-01')).toBe(true);
+    expect(isLiveAt(fact, '2026-06-30')).toBe(true);
+    expect(isLiveAt(fact, '2026-07-01')).toBe(false);
+    expect(isLiveAt(fact, '2024-02-29')).toBe(false);
+  });
+
+  it('没有终点时一直有效', () => {
+    expect(isLiveAt({ from: '2026-07-01', to: null }, '2030-01-01')).toBe(true);
+  });
+
+  /**
+   * 呈现层曾经在缺少查询日期时把每一条都标为现行，包括已被取代且有效期已过的那些：
+   * 界面说它现行，数据说它不是，而没有任何检查会报告。查询日期缺省时必须取今天，
+   * 不能退化成「一律为真」。
+   */
+  it('缺省日期不得退化为一律有效', () => {
+    const at = '2026-09-15';
+    expect(isLiveAt(fact, at)).toBe(false);
+    expect(isLiveAt({ from: '2026-07-01', to: null }, at)).toBe(true);
   });
 });

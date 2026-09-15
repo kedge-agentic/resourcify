@@ -1,6 +1,7 @@
 /** 支持性系统的命令。 */
 import { readFileSync } from 'node:fs';
 import type { Provenance } from '../domain/entry.js';
+import { isLiveAt } from '../domain/facts.js';
 import { admissibleAdvisory, isNomination, type FactNomination, type Nominated } from '../domain/support.js';
 import { applyFactDecisions, assertFactFor, changesSince, enqueueNominations, factQueue, listFacts, sweep } from '../app/facts.js';
 import { openContext } from '../open.js';
@@ -27,8 +28,11 @@ export const cmdKg: Command = async (root, a) => {
       console.log(JSON.stringify({ result: 'not-found', subject, note: '事实库的覆盖不完整属于正常情况，查询不到不等于事实未发生变更。' }, null, 2));
       return 2;
     }
+    // 不给 --as-of 时按今天判定。此前的写法在缺少 --as-of 时把每一条都标为现行，
+    // 包括已被取代且有效期已过的那些：呈现说它现行，数据说它不是，而没有任何检查会报告。
+    const at = asOf ?? ctx.now().toISOString().slice(0, 10);
     for (const f of hits) {
-      const live = !asOf || (f.from <= asOf && (f.to === null || f.to > asOf));
+      const live = isLiveAt(f, at);
       console.log(`${live ? '●' : '○'} ${f.id}  ${f.subject}·${f.attribute} = ${f.value}  [${f.from} → ${f.to ?? '至今'}]  ${f.provenance}  证据 ${f.evidence}` + (f.supersededBy ? `  已被 ${f.supersededBy} 取代` : ''));
     }
     return;
