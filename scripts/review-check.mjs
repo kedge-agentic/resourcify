@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../packages/mcp/resourcify-mcp/dist/index.js';
-import { FsStore, Kinds, writeJson, openRegistry, handle, currentView, assertFact, currentValue } from '../packages/libs-core/resourcify/dist/index.js';
+import { openContext, FsStore, Kinds, writeJson, openRegistry, handle, currentView, assertFact, currentValue } from '../packages/libs-core/resourcify/dist/index.js';
 
 const root = mkdtempSync(join(tmpdir(), 'resourcify-review-'));
 const kinds = {
@@ -34,7 +34,8 @@ try {
   const fact = await client.callTool({ name: 'current-value', arguments: { subject: 'private-role', attribute: 'holder' } });
   assert.ok(!fact.content[0].text.includes('PRIVATE_VALUE'));
   let response;
-  await handle(await openRegistry(root, { kinds: ['review-public'] }), { root, kinds: ['review-public'] }, { url: '/kg/facts', method: 'GET', headers: {} }, { writeHead() {}, end(body) { response = JSON.parse(body); } });
+  const reviewCtx = await openContext(root);
+  await handle(reviewCtx, await openRegistry(reviewCtx, { kinds: ['review-public'] }), { root, kinds: ['review-public'] }, { url: '/kg/facts', method: 'GET', headers: {} }, { writeHead() {}, end(body) { response = JSON.parse(body); } });
   assert.deepEqual(response.facts, []);
   console.log('PASS: REST and MCP fact reads respect evidence scope.');
 
