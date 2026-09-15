@@ -50,6 +50,26 @@ npm install && npm run build && npm test
 
 ## 使用
 
+三条命令看到它做什么：
+
+```bash
+resourcify demo                              # 建出一份带内容的示范注册表
+resourcify describe                          # 结构、关系、事实库、覆盖声明、队列
+resourcify entry find '客户说钱退不回来'      # 从任务的原话出发
+```
+
+示范语料是客服退款 SOP：两个版次、一次跨层级取代、一次任职变更。它由程序化的种子每次真正跑一遍流水线建出来，因此不会与实现脱节。
+
+建立自己的一份：
+
+```bash
+resourcify init                              # 写入 source 与 note 两个起步声明并设为激活
+resourcify registry list                     # 列出已知的注册表
+resourcify registry use <名称或路径>          # 切换当前激活的一份
+```
+
+起步模板不是建模的结果。真实语料请先走 `model-scenarios` 与 `add-kind` 确定段位与指纹口径。
+
 引入一批材料：
 
 ```bash

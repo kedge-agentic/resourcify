@@ -50,6 +50,26 @@ npm install && npm run build && npm test
 
 ## Use
 
+Three commands to see what it does:
+
+```bash
+resourcify demo                              # build a populated sample registry
+resourcify describe                          # structure, relations, facts, coverage, queues
+resourcify entry find 'the customer says the refund never arrived'
+```
+
+The sample corpus is a customer-service refund SOP: two editions, one cross-level supersession, one change of role holder. A seeding program builds it by running the real pipeline every time, so it cannot drift from the implementation.
+
+Create your own:
+
+```bash
+resourcify init                              # write the source and note starter kinds, and activate
+resourcify registry list                     # known registries
+resourcify registry use <name or path>       # switch the active one
+```
+
+The starter template is not the result of modeling. For real material, settle segments and fingerprint rules through `model-scenarios` and `add-kind` first.
+
 Ingest a batch of material:
 
 ```bash
