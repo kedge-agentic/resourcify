@@ -29,9 +29,9 @@ h "挂载范围（I7）—— source 这一种没挂，所以它在这个实例�
 c "localhost:$PORT/kinds" | node -pe "
 const d=JSON.parse(require('fs').readFileSync(0));
 '挂了 '+Object.keys(d.mounted).join(' · ')+'（'+d.count+' 条）'"
-SRC=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{console.log(r.entries.find(e=>e.kind==='source').id)})")
+SRC=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');console.log(r.entries.find(e=>e.kind==='source').id)")
 printf "  问一条 source → %s " "$(c -o /dev/null -w '%{http_code}' "localhost:$PORT/entries/$SRC")"
 c "localhost:$PORT/entries/$SRC" | node -pe "JSON.parse(require('fs').readFileSync(0)).result"
 

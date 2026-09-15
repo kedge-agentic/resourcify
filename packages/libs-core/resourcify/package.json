@@ -2,6 +2,7 @@
   "name": "@kedge-agentic/resourcify",
   "version": "0.1.0",
   "description": "Resource identity, reconciliation, serve rules and findability — framework-free. Criteria belong to the instance.",
+  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
@@ -39,5 +40,8 @@
     "type": "git",
     "url": "git+https://github.com/kedge-agentic/resourcify.git",
     "directory": "packages/libs-core/resourcify"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

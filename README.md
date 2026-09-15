@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 Regulations, SOPs, textbooks, product manuals, process cards: content that has a source, is read-only, and gets referenced again and again. resourcify gives every piece of it a stable identity, a traceable origin, a known currency state, and an honest answer when the material is not there. The host application and its agents read through REST, MCP, or a native plugin; they never have to guess whether what they hold is still the current version.
 
-resourcify is built by [Kedge Agentic](https://github.com/kedge-agentic) (即见). Developer preview. Apache-2.0. Node.js 18+. The core has zero runtime dependencies.
+resourcify is built by [Kedge Agentic](https://github.com/kedge-agentic) (即见). Developer preview. Apache-2.0. Node.js 20.19+ (ESM). The core has zero runtime dependencies.
 
 ## The problem it solves
 

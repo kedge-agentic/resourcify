@@ -19,14 +19,14 @@ r() { node "$ROOT/packages/libs-core/resourcify/dist/cli/main.js" --registry "$R
 h() { printf '\n\033[1m── %s\033[0m\n' "$*"; }
 [ -d "$REG/sop-step" ] || { echo "先跑 examples/sop-refund/run.sh"; exit 1; }
 
-STEP=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{const e=r.entries.find(x=>JSON.stringify(x.data??{}).includes('李明'));
+STEP=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');const e=r.entries.find(x=>JSON.stringify(x.data??{}).includes('李明'));
 if(!e){console.error('语料里没有提到李明的那一步 —— 重跑 run.sh');process.exit(1)}
-console.log(e.id)})")
-FP_BEFORE=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{console.log(r.get('$STEP').entry.fingerprint)})")
+console.log(e.id)")
+FP_BEFORE=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');console.log(r.get('$STEP').entry.fingerprint)")
 
 h "现状：规程里印着「复核人：李明」"
 r get "$STEP" | node -pe "
@@ -41,21 +41,21 @@ r source add --kind source --locator "$HERE/材料/任免通知-2026.md" \
   --segment 客服人 --segment '客服人〔2026〕11号' \
   --title '关于李明同志职务任免的通知' --doc-number '客服人〔2026〕11号' \
   --from 2026-07-01 --basis printed --media-type text/markdown
-NOTICE=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{const notice=r.entries.find(e=>e.kind==='source' && e.data?.docNumber==='客服人〔2026〕11号');
+NOTICE=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');const notice=r.entries.find(e=>e.kind==='source' && e.data?.docNumber==='客服人〔2026〕11号');
 if(!notice) throw new Error('Appointment notice not registered');
-console.log(notice.id)})")
+console.log(notice.id)")
 
 r source add --kind source --locator "$HERE/材料/任职记录-2024.md" \
   --segment 客服人 --segment '客服人〔2024〕1号' \
   --title '跨境订单财务复核岗任职记录' --doc-number '客服人〔2024〕1号' \
   --from 2024-03-01 --basis human --media-type text/markdown >/dev/null
-PREVIOUS_NOTICE=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{const notice=r.entries.find(e=>e.kind==='source' && e.data?.docNumber==='客服人〔2024〕1号');
+PREVIOUS_NOTICE=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');const notice=r.entries.find(e=>e.kind==='source' && e.data?.docNumber==='客服人〔2024〕1号');
 if(!notice) throw new Error('Historical appointment record not registered');
-console.log(notice.id)})")
+console.log(notice.id)")
 
 h "③ 设立性的门：不是设立性的 kind 想更新 KG 会被拒"
 set +e

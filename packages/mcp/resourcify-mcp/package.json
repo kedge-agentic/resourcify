@@ -2,6 +2,7 @@
   "name": "@kedge-agentic/resourcify-mcp",
   "version": "0.1.0",
   "description": "MCP server over a resourcify registry: index:// for grep-based discovery, resource://{kind}/{id} for entry + companion info, find/view tools. Mount scope is per-instance.",
+  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
@@ -42,5 +43,8 @@
     "type": "git",
     "url": "git+https://github.com/kedge-agentic/resourcify.git",
     "directory": "packages/mcp/resourcify-mcp"
+  },
+  "engines": {
+    "node": ">=20.19"
   }
 }

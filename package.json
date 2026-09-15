@@ -6,14 +6,16 @@
   "type": "module",
   "workspaces": [
     "packages/libs-core/*",
-    "packages/mcp/*"
+    "packages/mcp/*",
+    "skills"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "resourcify": "node packages/libs-core/resourcify/dist/cli/main.js",
-    "example": "bash examples/run-all.sh"
+    "example": "bash examples/run-all.sh",
+    "test:dsh": "cd packages/dsh/dsh-resourcify && pnpm install --frozen-lockfile && pnpm test"
   },
   "license": "Apache-2.0"
 }

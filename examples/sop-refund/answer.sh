@@ -35,9 +35,9 @@ STEP=$(r entry find '客户说钱退不回来' | tail -1 | cut -f1)
 cat <<'NOTE'
   仅返回正文时，此处会取得一条已被整体取代的条目，且不产生任何报错。
 NOTE
-OLD=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{console.log(r.entries.find(e=>e.key==='跨境退款/受理/01').id)})")
+OLD=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');console.log(r.entries.find(e=>e.key==='跨境退款/受理/01').id)")
 echo "  若手上是旧版本的标识符 ${OLD}："
 r get "${OLD}" | node -pe "
 const d=JSON.parse(require('fs').readFileSync(0));const c=d.companion;
@@ -50,9 +50,9 @@ cat <<'NOTE'
   最常见的错误是把新版的步骤与旧版剩余的步骤按编号交错排列，
   而该顺序在材料上没有任何依据。
 NOTE
-STAGE=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{console.log(r.entries.find(e=>e.key==='跨境退款/审批').id)})")
+STAGE=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');console.log(r.entries.find(e=>e.key==='跨境退款/审批').id)")
 r view "${STAGE}" --as-of 2026-09-15 | node -pe "
 const v=JSON.parse(require('fs').readFileSync(0));
 v.items.map(i=>'    '+i.entry.id+'  '+i.entry.data.text).join('\n')

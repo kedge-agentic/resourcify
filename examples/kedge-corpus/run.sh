@@ -37,15 +37,15 @@ add "$FIGS" 小学_数学北师   数学三下.figures     2024 '北师数学三
 add "$WB"   小学_数学北师练习 数学三上.workbook   2024 '北师数学三上练习 · 切题层' >/dev/null
 add "$TG"   小学_数学沪教教参 数学三上.teacherguide 2024 '沪教数学三上 · 教学参考'  >/dev/null
 r kinds | grep -A1 '^source' | head -2
-node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{for (const e of r.entries.filter(x=>x.kind==='source'))
-  console.log('  '+e.id+'  '+e.key);})"
+node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');for (const e of r.entries.filter(x=>x.kind==='source'))
+  console.log('  '+e.id+'  '+e.key);"
 
 h "★ 指纹口径 —— 五种里哪几种能用 fields 表达"
-node -e "
-const {readFileSync}=require('fs');
-const {Kinds}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
+node --input-type=module -e "
+import {readFileSync} from 'node:fs';
+import {Kinds} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
 const K=new Kinds(JSON.parse(readFileSync('$HERE/kinds.json','utf8')));
 const files={'textbook-figure':'$FIGS','answer-zone':'$WB','workbook-figure':'$WB','teacher-guide-section':'$TG'};
 for (const [kind,f] of Object.entries(files)) {
@@ -72,10 +72,10 @@ for spec in "textbook-figure:$FIGS" "answer-zone:$WB" "workbook-figure:$WB" "tea
 done
 
 h "③ 四种全跑一遍 ingest"
-SIDS=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{const e=r.entries.filter(x=>x.kind==='source');
-console.log(JSON.stringify(Object.fromEntries(e.map(x=>[x.key.split('/')[1],x.id]))));})")
+SIDS=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');const e=r.entries.filter(x=>x.kind==='source');
+console.log(JSON.stringify(Object.fromEntries(e.map(x=>[x.key.split('/')[1],x.id]))));")
 pick() { node -pe "JSON.parse(process.argv[1])['$1']" "$SIDS"; }
 run1() {
   local K="$1" F="$2" SID="$3"
@@ -108,9 +108,9 @@ S2=$!
 # 两者在交互式执行时都看不见，本仓一次测试跑下来曾遗留三十余个服务进程。
 trap 'kill ${S1} ${S2} 2>/dev/null || true' EXIT
 sleep 1
-TG_ID=$(node -e "
-const {openRegistry}=require('$ROOT/packages/libs-core/resourcify/dist/index.js');
-openRegistry('$REG').then(r=>{console.log(r.entries.find(e=>e.kind==='teacher-guide-section').id)})")
+TG_ID=$(node --input-type=module -e "
+import {openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+const r=await openRegistry('$REG');console.log(r.entries.find(e=>e.kind==='teacher-guide-section').id)")
 printf "\n  公开实例（只挂教材插图） 问一条教参     → %s " "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "localhost:${P1}/entries/$TG_ID")"
 curl -s -m 5 "localhost:${P1}/entries/$TG_ID" | node -pe "JSON.parse(require('fs').readFileSync(0)).result"
 printf "  公开实例（只挂教材插图） /kinds         → "; curl -s -m 5 localhost:${P1}/kinds | node -pe "Object.keys(JSON.parse(require('fs').readFileSync(0)).mounted).join(' · ')"

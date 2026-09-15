@@ -6,7 +6,7 @@
 
 规程、SOP、教材、产品手册、工艺卡：有出处、只读、会被反复引用的内容。resourcify 给其中每一条一个稳定的身份、可追溯的来源、可查的时效状态，以及在材料里没有时一句诚实的回答。宿主应用和它的 Agent 通过 REST、MCP 或宿主原生插件读取，不必猜手里拿到的是不是现行版本。
 
-resourcify 由[即见](https://github.com/kedge-agentic)（Kedge Agentic）构建。开发者预览版。Apache-2.0。Node.js 18 及以上。核心包零运行时依赖。
+resourcify 由[即见](https://github.com/kedge-agentic)（Kedge Agentic）构建。开发者预览版。Apache-2.0。Node.js 20.19 及以上（ESM）。核心包零运行时依赖。
 
 ## 它解决的问题
 

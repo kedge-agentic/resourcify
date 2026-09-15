@@ -1,0 +1,17 @@
+{
+  "name": "@kedge-agentic/resourcify-skills",
+  "version": "0.1.0",
+  "description": "The seven resourcify skills (SKILL.md bundles): model-scenarios, add-kind, ingest, reconcile, import-doc, explore, curate-entry. Harness-agnostic; each step is one resourcify CLI command.",
+  "files": [
+    "*/SKILL.md"
+  ],
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kedge-agentic/resourcify.git",
+    "directory": "skills"
+  }
+}
