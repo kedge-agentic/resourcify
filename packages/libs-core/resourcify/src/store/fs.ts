@@ -23,8 +23,9 @@ import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
 import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
+import type { Proposal } from '../domain/proposal.js';
 import type { Change, Nominated } from '../domain/support.js';
-import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store } from './store.js';
+import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store, Unlock } from './store.js';
 import { byShard, entriesFile, renderIndex, shardOf } from './layout.js';
 
 export { shardOf } from './layout.js';
@@ -62,6 +63,7 @@ const stamp = (at: string): string => at.replace(/[:.]/g, '-');
 
 export class FsStore implements Store {
   readonly manifest: Doc<Manifest | undefined>;
+  readonly proposals: Doc<Proposal[]>;
   readonly relations: Doc<Relation[]>;
   readonly marks: Doc<Marks>;
   readonly closure: Doc<Closure>;
@@ -76,6 +78,7 @@ export class FsStore implements Store {
 
   constructor(readonly root: string) {
     this.manifest = this.doc<Manifest | undefined>('resourcify.json', () => undefined);
+    this.proposals = this.doc<Proposal[]>(join('_pending', 'proposals.json'), () => [], (v) => ({ schema: 'resourcify/proposals/1', proposals: v }), (r: { proposals: Proposal[] }) => r.proposals);
     this.relations = this.doc('relations.json', () => [], (v) => ({ schema: 'resourcify/relations/1', relations: v }), (r: { relations: Relation[] }) => r.relations);
     this.marks = this.doc<Marks>('marks.json', () => ({}));
     this.closure = this.doc<Closure>(
@@ -121,6 +124,27 @@ export class FsStore implements Store {
           .map((l) => JSON.parse(l) as T)
           .filter((c) => !since || c.at >= since);
       },
+    };
+  }
+
+  async lock(owner: string, staleAfterMs = 10 * 60 * 1000): Promise<Unlock> {
+    const p = join(this.root, '_lock');
+    mkdirSync(this.root, { recursive: true });
+    const held = readJson<{ owner: string; at: string }>(p);
+    if (held) {
+      const age = Date.now() - Date.parse(held.at);
+      if (!(age >= staleAfterMs)) {
+        throw new Error(`注册表正被 ${held.owner} 写入（自 ${held.at}）。同一时刻只允许一个写入者。`);
+      }
+      // 超时的锁视为进程已经消失。接管它，并把这件事说出来，而不是静默继续。
+      process.stderr.write(`接管一把已失效的锁：此前的持有者 ${held.owner} 自 ${held.at} 起未释放。\n`);
+    }
+    writeJson(p, { owner, at: new Date().toISOString() });
+    let released = false;
+    return async () => {
+      if (released) return;
+      released = true;
+      rmSync(p, { force: true });
     };
   }
 

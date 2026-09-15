@@ -124,6 +124,40 @@ describe.each(BACKENDS)('Store 契约 · %s', (_name, make) => {
     expect(await s.index('k').file('z/z.tsv')).toContain('rst_9');
   });
 
+  it('提案：未决提案整读整写，缺省为空', async () => {
+    const s = make();
+    expect(await s.proposals.read()).toEqual([]);
+    const p = { schema: 'resourcify/proposal/1' as const, id: 'prop_1', status: 'open' as const, origin: { by: 'agent' as const, at: '2026-09-15T00:00:00.000Z' }, schemaImpact: 'fits' as const, items: [] };
+    await s.proposals.write([p]);
+    expect(await s.proposals.read()).toEqual([p]);
+  });
+
+  it('锁：同一时刻只允许一个写入者，释放之后可以再次取得', async () => {
+    const s = make();
+    const release = await s.lock('第一个');
+    await expect(s.lock('第二个')).rejects.toThrow(/只允许一个写入者/);
+    await release();
+    await expect(s.lock('第二个')).resolves.toBeTypeOf('function');
+  });
+
+  /**
+   * 进程崩溃会留下一把无人释放的锁。没有失效判定时，一次崩溃会让整份注册表永久无法写入，
+   * 这比它要防的交错写入更糟。
+   */
+  it('锁：超过失效时长的锁可以接管，不会永久卡住', async () => {
+    const s = make();
+    await s.lock('崩溃的进程');
+    await expect(s.lock('接管者', 0)).resolves.toBeTypeOf('function');
+  });
+
+  it('锁：重复释放无副作用', async () => {
+    const s = make();
+    const release = await s.lock('唯一一个');
+    await release();
+    await release();
+    await expect(s.lock('下一个')).resolves.toBeTypeOf('function');
+  });
+
   it('index：第一列 id、第二列 key；路径受到限制，范围外一律返回 null', async () => {
     const s = make();
     await s.index('k').build([e('rst_1', 'a/b/1'), e('rst_2', 'a/b/2')]);

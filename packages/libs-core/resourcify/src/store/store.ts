@@ -13,6 +13,7 @@
  */
 import type { KindSpec } from '../domain/kind.js';
 import type { Manifest } from '../domain/manifest.js';
+import type { Proposal } from '../domain/proposal.js';
 import type { Entry, Staged } from '../domain/entry.js';
 import type { Closure, Marks, Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
@@ -24,6 +25,9 @@ export interface Doc<T> {
   read(): Promise<T>;
   write(value: T): Promise<void>;
 }
+
+/** 释放锁。重复调用无副作用。 */
+export type Unlock = () => Promise<void>;
 
 export interface Log<T> {
   append(items: readonly T[]): Promise<void>;
@@ -115,6 +119,20 @@ export interface Store {
   readonly layer: Doc<EntryLayer>;
   readonly coverage: Doc<Coverage>;
   readonly misses: Log<Miss>;
+
+  /**
+   * 未决提案。关闭的提案归档为决定记录并移出这里，因此这份文档始终很小，整读整写的成本可以忽略。
+   */
+  readonly proposals: Doc<Proposal[]>;
+
+  /**
+   * 单写者保护。取得后到释放之间，同一份注册表不接受第二个写入者。
+   *
+   * 持有者与取得时刻一并记录：进程崩溃会留下一把无人释放的锁，因此超过 `staleAfterMs`
+   * 的锁视为失效并可以接管。没有这一条时，一次崩溃会让整份注册表永久无法写入，
+   * 这比它要防的交错写入更糟。
+   */
+  lock(owner: string, staleAfterMs?: number): Promise<Unlock>;
 
   readonly kg: Doc<Kg>;
   /** 事实类候选队列。与内容队列分开，因为裁定者不同。 */

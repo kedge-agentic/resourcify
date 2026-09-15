@@ -54,8 +54,8 @@ export interface KindSpec {
 export const KEY_SEPARATOR = '/';
 const PREFIX_RE = /^[a-z][a-z0-9]*$/;
 
-/** 框架保留的前缀。事实与实体的 id 同样一次生成、永不复用，但它们不是资源，不进入 kinds.json。 */
-export const RESERVED_PREFIXES: Readonly<Record<string, string>> = { fact: 'kg-fact', ent: 'kg-entity' };
+/** 框架保留的前缀。事实、实体与提案的 id 同样一次生成、永不复用，但它们不是资源，不进入 kinds.json。 */
+export const RESERVED_PREFIXES: Readonly<Record<string, string>> = { fact: 'kg-fact', ent: 'kg-entity', prop: 'proposal' };
 
 export interface MintOptions {
   /** 注入时钟与随机源，使测试可复现。 */

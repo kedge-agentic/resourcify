@@ -1,0 +1,243 @@
+/**
+ * 把一个变更模式落到实处，以及接受之前的前提校验。
+ *
+ * ## 为什么每一项都要重新校验前提
+ *
+ * 提案生成时算出的 `auto` 是预测，不是承诺。两份依据同一版内容生成的提案先后接受时，
+ * 「key 仍在、id 未变」这类检查全部通过，而前一次修改被静默覆盖。基线比对是拦住这件事的
+ * 唯一一道检查：不一致即为受阻，不应用，也不使整份提案失败。
+ *
+ * ## 关于重试
+ *
+ * 免费版不提供整批事务。数据写入与提案状态更新之间崩溃时，重试会再执行一次，因此每种效果
+ * 都要么本身幂等（按位置写入、设置状态、去重后追加），要么在重复时明确报错而不是产生第二条。
+ */
+import type { Entry } from '../domain/entry.js';
+import { PROVENANCE, isProvenance, type Provenance } from '../domain/entry.js';
+import { buildClosure, type Advisory, type RelationType, type Status } from '../domain/companion.js';
+import { currentValue } from '../domain/facts.js';
+import { relationDigest, type ProposalItem } from '../domain/proposal.js';
+import { buildLayer, type Nomination } from '../domain/findability.js';
+import { capture, retire } from './capture.js';
+import { assertFactFor } from './facts.js';
+import { allEntries, allIds, type Context } from './context.js';
+
+export interface Applied {
+  /** 本次产出或改动的标识，供复核与重试跳过。 */
+  ids: string[];
+  note?: string;
+}
+
+const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+const pick = (p: Record<string, unknown>, k: string): string | undefined => (text(p[k]) ? (p[k] as string) : undefined);
+
+/** 找一条条目。提案中的目标一律用 id 指代，不用 key：key 会随迁移变化，id 不会。 */
+async function entryById(ctx: Context, id: string): Promise<Entry | undefined> {
+  return (await allEntries(ctx)).find((e) => e.id === id);
+}
+
+/**
+ * 接受之前重新比对基线。返回受阻原因，`undefined` 表示可以应用。
+ *
+ * 各模式取用 `base` 的不同字段，未记录基线的项按「无从比对」处理并放行：基线是提案产出方
+ * 的责任，缺失时不应当由这一层编造一个。
+ */
+export async function precondition(ctx: Context, item: ProposalItem): Promise<string | undefined> {
+  const { mode, base, payload } = item;
+  const relations = await ctx.store.relations.read();
+  const status = (await ctx.store.marks.read()).status ?? {};
+
+  if (mode === 'add' || mode === 'revise') {
+    const kind = pick(payload, 'kind');
+    const segments = Array.isArray(payload.segments) ? (payload.segments as string[]) : undefined;
+    if (!kind || !segments) return '载荷缺少 kind 或 segments';
+    if (!ctx.kinds.has(kind)) return `'${kind}' 未声明`;
+    const key = ctx.kinds.composeKey(kind, segments);
+    const hit = (await ctx.store.entries(kind).read()).find((e) => e.key === key);
+    if (base?.fingerprint === null && hit) return `位置 ${key} 上已经有条目 ${hit.id}，生成提案时它还不存在`;
+    if (text(base?.fingerprint)) {
+      if (!hit) return `位置 ${key} 上的条目已不存在`;
+      if (hit.fingerprint !== base.fingerprint) return `位置 ${key} 上的内容已经改变（当前 ${hit.fingerprint.slice(0, 12)}…，生成提案时为 ${base.fingerprint.slice(0, 12)}…）`;
+    }
+    return undefined;
+  }
+
+  if (mode === 'retire' || mode === 'supersede' || mode === 'correct' || mode === 'conflict' || mode === 'advise') {
+    const target = pick(payload, 'id') ?? pick(payload, 'from');
+    if (!target) return '载荷缺少目标条目';
+    const hit = await entryById(ctx, target);
+    if (!hit) return `目标条目 ${target} 不存在`;
+    if (base?.status && (status[target] ?? 'active') !== base.status) return `目标条目的状态已经改变（当前 ${status[target] ?? 'active'}）`;
+    if (base?.relations !== undefined && relationDigest(relations, target) !== base.relations) return '目标条目的关系已经改变';
+    const to = pick(payload, 'supersededBy') ?? pick(payload, 'to');
+    if (to && !(await allIds(ctx)).has(to)) return `目标 ${to} 不是一条已登记的条目`;
+    return undefined;
+  }
+
+  if (mode === 'assert-fact') {
+    const subject = pick(payload, 'subject');
+    const attribute = pick(payload, 'attribute');
+    const evidence = pick(payload, 'evidence');
+    if (!subject || !attribute || !evidence) return '载荷缺少 subject、attribute 或 evidence';
+    if (!(await allIds(ctx)).has(evidence)) return `证据 ${evidence} 不是一条已登记的条目`;
+    if (base?.currentValue !== undefined) {
+      const now = currentValue(await ctx.store.kg.read(), subject, attribute)?.value ?? null;
+      if (now !== base.currentValue) return `${subject}·${attribute} 的现行值已经改变（当前 ${now ?? '无'}，生成提案时为 ${base.currentValue ?? '无'}）`;
+    }
+    return undefined;
+  }
+
+  return undefined;
+}
+
+/** 模式到效果。这里只执行，不判断可否自动接受，也不比对基线。 */
+export async function applyItem(ctx: Context, item: ProposalItem): Promise<Applied> {
+  const p = item.payload;
+  switch (item.mode) {
+    case 'add':
+    case 'revise':
+      return applyCapture(ctx, p);
+    case 'retire':
+      return applyRetire(ctx, p);
+    case 'supersede':
+    case 'correct':
+    case 'conflict':
+      return applyRelation(ctx, item.mode, p);
+    case 'advise':
+      return applyAdvise(ctx, p);
+    case 'assert-fact':
+      return applyFact(ctx, p);
+    case 'link-entity':
+      return applyEntityLink(ctx, p);
+    case 'alias':
+    case 'axis':
+    case 'entrypoint':
+      return applyLayer(ctx, item.mode, p);
+    case 'out-of-coverage':
+      return applyCoverage(ctx, p);
+    case 'declare-kind':
+    case 'migrate-kind':
+      // 类型声明是兼容性契约，变更需要迁移计划与证据要求，属于 P1。不在这里半途实现。
+      throw new Error(`${item.mode} 尚未实现：类型声明的新增与变更需要迁移计划，请使用 add-kind 与 model-scenarios。`);
+  }
+}
+
+async function applyCapture(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
+  const kind = pick(p, 'kind');
+  const locator = pick(p, 'locator');
+  const bytes = p.bytes as { hash: string; extent: number } | undefined;
+  const segments = p.segments as string[] | undefined;
+  const body = pick(p, 'text');
+  if (!kind || !segments?.length || !body || !locator || !text(bytes?.hash)) throw new Error('载荷缺少 kind、segments、text、locator 或 bytes');
+  const provenance = isProvenance(p.provenance) ? (p.provenance as Provenance) : 'model:per-item';
+  const r = await capture(ctx, {
+    kind,
+    sourceKind: pick(p, 'sourceKind') ?? 'source',
+    segments,
+    sourceSegments: (p.sourceSegments as string[] | undefined) ?? [...segments, ctx.now().toISOString()],
+    title: pick(p, 'title') ?? body.trim().split('\n')[0].slice(0, 40),
+    text: body,
+    locator,
+    bytes: bytes as { hash: string; extent: number },
+    provenance,
+  });
+  return { ids: [r.entry.id, r.source.id], note: r.created ? '新增' : '已修订' };
+}
+
+async function applyRetire(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
+  const id = pick(p, 'id');
+  if (!id) throw new Error('载荷缺少 id');
+  const r = await retire(ctx, { id, ...(pick(p, 'supersededBy') ? { supersededBy: pick(p, 'supersededBy') as string } : {}), ...(pick(p, 'basis') ? { basis: pick(p, 'basis') as string } : {}) });
+  return { ids: [r.entry.id] };
+}
+
+/** 关系去重后追加：重试时不产生第二条同样的关系。 */
+async function applyRelation(ctx: Context, mode: 'supersede' | 'correct' | 'conflict', p: Record<string, unknown>): Promise<Applied> {
+  const from = pick(p, 'from');
+  const to = pick(p, 'to');
+  if (!from || !to) throw new Error('载荷缺少 from 或 to');
+  const type: RelationType = mode === 'supersede' ? 'supersededBy' : mode === 'correct' ? 'correctedBy' : 'conflictsWith';
+  const provenance: Provenance = isProvenance(p.provenance) ? (p.provenance as Provenance) : 'human';
+  const current = await ctx.store.relations.read();
+  const exists = current.some((r) => r.from === from && r.type === type && r.to === to);
+  const relations = exists ? current : [...current, { from, type, to, provenance, ...(pick(p, 'basis') ? { basis: pick(p, 'basis') as string } : {}) }];
+  if (!exists) {
+    await ctx.store.relations.write(relations);
+    await ctx.store.closure.write(buildClosure(relations));
+  }
+  if (type === 'supersededBy') {
+    const marks = await ctx.store.marks.read();
+    const status: Record<string, Status> = { ...(marks.status ?? {}), [from]: 'retired' };
+    await ctx.store.marks.write({ ...marks, status });
+  }
+  return { ids: [from, to], ...(exists ? { note: '关系已存在，未重复建立' } : {}) };
+}
+
+/** 警示按目标与正文去重：条目正文不动，指纹不变，对账不受影响。 */
+async function applyAdvise(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
+  const id = pick(p, 'id');
+  const body = pick(p, 'text');
+  if (!id || !body) throw new Error('载荷缺少 id 或 text');
+  const marks = await ctx.store.marks.read();
+  const list = marks.advisory ?? [];
+  if (list.some((a) => a.id === id && a.text === body)) return { ids: [id], note: '同样的警示已存在，未重复添加' };
+  const adv: Advisory = {
+    id,
+    text: body,
+    provenance: isProvenance(p.provenance) ? (p.provenance as Provenance) : 'model:per-item',
+    ...(pick(p, 'evidence') ? { evidence: pick(p, 'evidence') as string } : {}),
+    at: ctx.now().toISOString(),
+  };
+  await ctx.store.marks.write({ ...marks, advisory: [...list, adv] });
+  return { ids: [id] };
+}
+
+async function applyFact(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
+  const required = ['kind', 'subject', 'attribute', 'value', 'from', 'evidence'] as const;
+  for (const k of required) if (!pick(p, k)) throw new Error(`载荷缺少 ${k}`);
+  const r = await assertFactFor(ctx, {
+    kind: pick(p, 'kind') as string,
+    subject: pick(p, 'subject') as string,
+    attribute: pick(p, 'attribute') as string,
+    value: pick(p, 'value') as string,
+    from: pick(p, 'from') as string,
+    to: p.to === null || text(p.to) ? (p.to as string | null) : null,
+    evidence: pick(p, 'evidence') as string,
+    ...(isProvenance(p.provenance) ? { provenance: p.provenance as Provenance } : {}),
+  });
+  return { ids: [r.fact.id, ...r.retired.map((f) => f.id)], ...(r.retired.length ? { note: `旧事实注销 ${r.retired.length} 条并建立取代关系` } : {}) };
+}
+
+/** 实体解析只能由人工确认，因此这一项永远不自动接受，这里只负责落实已经作出的确认。 */
+async function applyEntityLink(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
+  const name = pick(p, 'name');
+  const entityId = pick(p, 'entityId');
+  if (!name || !entityId) throw new Error('载荷缺少 name 或 entityId');
+  const kg = await ctx.store.kg.read();
+  const hit = kg.entities.find((e) => e.id === entityId);
+  if (!hit) throw new Error(`实体 ${entityId} 不存在`);
+  if (hit.aliases.includes(name)) return { ids: [entityId], note: '别名已存在' };
+  await ctx.store.kg.write({ ...kg, entities: kg.entities.map((e) => (e.id === entityId ? { ...e, aliases: [...e.aliases, name] } : e)) });
+  return { ids: [entityId] };
+}
+
+/** 入口层整层可以删除并重建，因此采纳之后立即重建，不留下待重建的中间状态。 */
+async function applyLayer(ctx: Context, mode: 'alias' | 'axis' | 'entrypoint', p: Record<string, unknown>): Promise<Applied> {
+  const n = { ...p, type: mode, at: ctx.now().toISOString() } as unknown as Nomination;
+  const adopted = [...(await ctx.store.adopted.read()), n];
+  await ctx.store.adopted.write(adopted);
+  await ctx.store.layer.write(buildLayer(adopted));
+  return { ids: [], note: `入口层已重建（已采纳 ${adopted.length} 条）` };
+}
+
+/** 决定不做某件事同样是决定，因此它要留在覆盖声明里，而不是不了了之。 */
+async function applyCoverage(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
+  const scenario = pick(p, 'scenario');
+  if (!scenario) throw new Error('载荷缺少 scenario');
+  const coverage = await ctx.store.coverage.read();
+  if (coverage.scenarios.some((s) => s.scenario === scenario)) return { ids: [], note: '该场景已在覆盖声明中' };
+  await ctx.store.coverage.write({ scenarios: [...coverage.scenarios, { scenario, covered: false }] });
+  return { ids: [], note: '已声明为本轮不覆盖' };
+}
+
+export const PROVENANCE_VALUES = PROVENANCE;

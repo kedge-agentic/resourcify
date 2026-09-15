@@ -11,14 +11,16 @@ import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
 import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
+import type { Proposal } from '../domain/proposal.js';
 import type { Change, Nominated } from '../domain/support.js';
-import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store } from './store.js';
+import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store, Unlock } from './store.js';
 import { byShard, entriesFile, renderIndex, shardOf } from './layout.js';
 
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 
 export class MemoryStore implements Store {
   readonly manifest: Doc<Manifest | undefined>;
+  readonly proposals: Doc<Proposal[]>;
   readonly relations: Doc<Relation[]>;
   readonly marks: Doc<Marks>;
   readonly closure: Doc<Closure>;
@@ -38,6 +40,7 @@ export class MemoryStore implements Store {
   constructor(specs?: Record<string, KindSpec>, readonly root = 'memory://') {
     if (specs) this.docs.set('kinds.json', clone(specs));
     this.manifest = this.doc<Manifest | undefined>('resourcify.json', () => undefined);
+    this.proposals = this.doc<Proposal[]>('_pending/proposals.json', () => []);
     this.relations = this.doc<Relation[]>('relations.json', () => []);
     this.marks = this.doc<Marks>('marks.json', () => ({}));
     this.closure = this.doc<Closure>('_derived/closure.json', () => EMPTY_CLOSURE);
@@ -62,6 +65,19 @@ export class MemoryStore implements Store {
     return {
       append: async (items) => void this.logs.set(path, [...(this.logs.get(path) ?? []), ...clone([...items])]),
       read: async (since) => ((this.logs.get(path) ?? []) as T[]).filter((c) => !since || c.at >= since).map(clone),
+    };
+  }
+
+  private held?: { owner: string; at: number };
+
+  async lock(owner: string, staleAfterMs = 10 * 60 * 1000): Promise<Unlock> {
+    if (this.held && Date.now() - this.held.at < staleAfterMs) {
+      throw new Error(`注册表正被 ${this.held.owner} 写入。同一时刻只允许一个写入者。`);
+    }
+    const mine = { owner, at: Date.now() };
+    this.held = mine;
+    return async () => {
+      if (this.held === mine) this.held = undefined;
     };
   }
 
