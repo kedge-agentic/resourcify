@@ -19,9 +19,12 @@ node scripts/review-check.mjs                        # 评审回归
 | `http.test.ts` | 挂载范围、状态码、支持性系统的三个接口、路径限制、端口占用时的退出 |
 | `skills.test.ts` | 九个 skill 中调用的每条命令都存在于 CLI；不出现宿主专有特性 |
 | `examples.test.ts` | 自带语料的五个示例脚本实际执行，执行后不残留后台进程 |
+| `entrypoint.test.ts` | 直接运行与经由符号链接运行都要输出用法说明。安装之后命令是 `node_modules/.bin` 下的符号链接，按文件名判断入口会使装出来的命令静默退出 0 |
 | `layering.test.ts` | 500 行上限与依赖方向 |
 | `conformance.test.ts` | 与两套既有实现（一套 TypeScript、一套 Python）逐条比对身份算法。设置 `CCAAS_RESOURCE_CORE`、`BOOK_MCP_RESOURCE_CORE` 时运行，否则跳过 |
 | `corpus.test.ts` | 在一个私有教材语料上逐条重算指纹。设置 `BOOK_MCP` 时运行，否则跳过 |
+
+发布之前还要实际装一次：`npm pack` 打出 tarball，在一个干净目录里 `npm install`，用 `node_modules/.bin/resourcify` 而不是 `node dist/cli/main.js` 运行一遍 `demo`、`describe`、`entry find`。在仓库里始终以脚本路径运行，符号链接这条路走不到。
 
 示例脚本作为测试实际执行，而不是静态检查，因为只在干净环境中实际运行才能发现的问题（变量后紧接全角字符、写死端口、辅助函数定义在使用之后）静态检查无法发现。
 

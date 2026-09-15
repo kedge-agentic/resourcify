@@ -126,7 +126,7 @@ node scripts/review-check.mjs                     # 评审回归
 
 ## 文档
 
-[docs/README.md](docs/README.md) 是索引：教程在 `docs/guide/`，参考在 `docs/reference/`，贡献者文档在 `docs/contributing/`，设计理由在 [`docs/rationale.md`](docs/rationale.md)。
+[docs/README.md](docs/README.md) 是索引：教程在 `docs/guide/`，参考在 `docs/reference/`，贡献者文档在 `docs/contributing/`，设计理由在 [`docs/rationale.md`](docs/rationale.md)，逐版本的变更与兼容性策略在 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可
 

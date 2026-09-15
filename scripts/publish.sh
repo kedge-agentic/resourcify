@@ -12,9 +12,14 @@ cd "$ROOT"
 otp=(); [ -n "${OTP:-}" ] && otp=(--otp "$OTP")
 V="$(node -p "require('./packages/libs-core/resourcify/package.json').version")"
 
-echo "== 构建与测试（npm workspace）"
+echo "== 构建与全套检查"
 npm run build
 npm test
+npm run test:dsh
+# 这两项各自抓到过真实回归，而单元测试当时全绿，因此它们属于发布门槛而不是可选项。
+# 注意不要接管道：管道的退出码取自最后一个命令，会掩盖脚本本身的失败。
+node scripts/review-check.mjs
+node scripts/check-links.mjs
 echo "== 发布 @kedge-agentic/resourcify@$V"
 npm publish -w @kedge-agentic/resourcify --access public "${otp[@]}"
 echo "== 发布 @kedge-agentic/resourcify-skills"
@@ -42,3 +47,7 @@ cd "$ROOT"
 echo
 echo "四个包已发布。dsh 包的 package.json 与 pnpm-lock.yaml 已改为版本范围，需要提交："
 echo "  git add packages/dsh/dsh-resourcify && git commit -m 'dsh bundle 改为依赖已发布的核心包与 skills 包'"
+echo
+echo "发布之后还要做的两件："
+echo "  1. 在 CHANGELOG.md 中确认本次发布的条目与实际内容一致"
+echo "  2. 给仓库打 v$V 标签：git tag v$V && git push --tags"

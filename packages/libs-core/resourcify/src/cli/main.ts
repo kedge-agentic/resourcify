@@ -7,6 +7,8 @@
  *
  * 这一层只做三件事：解析 argv、调用用例、输出结果。规则不在这一层。
  */
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { Blocked } from '../app/context.js';
 import { parse, type Args, type Command } from './args.js';
 import { cmdCommit, cmdGet, cmdIndexBuild, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
@@ -206,9 +208,25 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
 }
 
-// 被 import 时不执行（测试需要读取 COMMANDS）。
+/**
+ * 是否以入口身份运行。被 import 时不执行，因为测试需要读取 `COMMANDS`。
+ *
+ * 比对真实路径，不比对文件名：安装之后 `resourcify` 是 `node_modules/.bin` 下的一个符号链接，
+ * `process.argv[1]` 就是那个链接本身，它不以 `main.js` 结尾。按文件名判断时，装出来的命令
+ * 会静默退出 0 而什么都不做 —— 失败得像成功，是这个仓库反复要避免的那一类错误。
+ */
+function isEntry(): boolean {
+  const invoked = process.argv[1];
+  if (!invoked) return false;
+  try {
+    return realpathSync(invoked) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
 // 只设置退出码，不主动调用 exit：serve 依靠事件循环保持运行，其余命令自然结束。
-if (process.argv[1]?.endsWith('main.js')) {
+if (isEntry()) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   });

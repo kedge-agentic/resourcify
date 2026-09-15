@@ -1,6 +1,6 @@
 # 文档
 
-教程在 `guide/`，按任务组织；参考在 `reference/`，按主题组织，只陈述当前行为；贡献者文档在 `contributing/`；设计理由在 `rationale.md`。
+教程在 `guide/`，按任务组织；参考在 `reference/`，按主题组织，只陈述当前行为；贡献者文档在 `contributing/`；设计理由在 `rationale.md`；逐版本的变更与兼容性策略在 [CHANGELOG.md](../CHANGELOG.md)。
 
 ## 教程
 

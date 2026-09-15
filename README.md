@@ -126,7 +126,7 @@ Full list: [Known limitations](docs/contributing/limitations.md).
 
 ## Documentation
 
-[docs/README.md](docs/README.md) is the index. Tutorials live in `docs/guide/`, references in `docs/reference/`, contributor documents in `docs/contributing/`, design rationale in [`docs/rationale.md`](docs/rationale.md). The documentation is written in Chinese.
+[docs/README.md](docs/README.md) is the index. Tutorials live in `docs/guide/`, references in `docs/reference/`, contributor documents in `docs/contributing/`, design rationale in [`docs/rationale.md`](docs/rationale.md). The documentation is written in Chinese. Per-version changes and the compatibility policy are in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
