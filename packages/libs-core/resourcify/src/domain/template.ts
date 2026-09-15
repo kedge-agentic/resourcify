@@ -13,10 +13,16 @@ import type { KindSpec } from './kind.js';
 export const TEMPLATES = ['note', 'empty'] as const;
 export type TemplateName = (typeof TEMPLATES)[number];
 
-/** `source add` 直接写入字节 sha256，不经过声明的字段，因此指纹口径声明为 external。 */
+/**
+ * 原件。指纹口径声明为 external，因为登记时直接写入字节 sha256，不经过声明的字段。
+ *
+ * 末段 `captured` 是可选的捕获时刻：手工登记一份既有文档时留空，按文档自身的位置定位；
+ * 捕获一句话时填入时刻，因为同一位置上的两次表述是两次事件，需要各自留档。改写一次
+ * 就产生一条新的原件，而此前的那一条不动，事实的证据因此始终指得回当时的原文。
+ */
 const SOURCE: KindSpec = {
   prefix: 'src',
-  position: { segments: ['group', 'slug'] },
+  position: { segments: ['group', 'slug', 'captured'], lastOptional: true },
   fingerprint: { external: '原件的字节 sha256' },
 };
 

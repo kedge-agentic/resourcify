@@ -94,7 +94,9 @@ export async function describe(ctx: Context, scope: Scope = {}): Promise<Descrip
     ...facts.map((f) => f.evidence),
     ...(marks.advisory ?? []).map((adv) => adv.evidence).filter((v): v is string => !!v),
   ]);
-  const unfiled = reg.entries.filter((e) => isOriginal(e) && !referenced.has(e.id));
+  // 已注销的原件不算未归档：它或者被新一次捕获取代，或者由人明确废止，两种都已有结论。
+  const status = marks.status ?? {};
+  const unfiled = reg.entries.filter((e) => isOriginal(e) && !referenced.has(e.id) && status[e.id] !== 'retired');
 
   return {
     root: store.root,

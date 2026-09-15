@@ -40,6 +40,7 @@ describe('init', () => {
   it('source 的指纹声明为 external：source add 直接写入字节 sha256，不经过声明的字段', () => {
     const spec = templateKinds('note').source;
     expect(spec.fingerprint).toEqual({ external: '原件的字节 sha256' });
+    expect(spec.position).toEqual({ segments: ['group', 'slug', 'captured'], lastOptional: true });
     expect(templateKinds('empty')).toEqual({ source: spec });
   });
 

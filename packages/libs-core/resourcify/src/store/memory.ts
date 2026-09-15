@@ -13,7 +13,7 @@ import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
 import type { Change, Nominated } from '../domain/support.js';
 import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store } from './store.js';
-import { byShard, entriesFile, renderIndex } from './layout.js';
+import { byShard, entriesFile, renderIndex, shardOf } from './layout.js';
 
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 
@@ -85,6 +85,14 @@ export class MemoryStore implements Store {
         for (const [shard, list] of shards) this.docs.set(`${prefix}${shard}.json`, clone(entriesFile(kind, list, extractorVersion)));
         return shards.size;
       },
+      upsert: async (entry, extractorVersion) => {
+        const shard = shardOf(entry.key);
+        const key = `${prefix}${shard}.json`;
+        const current = (this.docs.get(key) as { entries: Entry[] } | undefined)?.entries ?? [];
+        const rest = current.filter((e) => e.id !== entry.id && e.key !== entry.key);
+        this.docs.set(key, clone(entriesFile(kind, [...rest, entry].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), extractorVersion)));
+        return { shard, created: rest.length === current.length };
+      },
     };
   }
 
@@ -96,6 +104,12 @@ export class MemoryStore implements Store {
         const shards = byShard(entries);
         for (const [shard, list] of shards) this.docs.set(`${prefix}${shard}.tsv`, renderIndex(list));
         return shards.size;
+      },
+      upsert: async (entry, all) => {
+        const shard = shardOf(entry.key);
+        const siblings = all.filter((e) => shardOf(e.key) === shard);
+        this.docs.set(`${prefix}${shard}.tsv`, renderIndex([...siblings].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))));
+        return shard;
       },
       files: async () => this.shards(prefix).map((k) => k.slice(prefix.length)),
       file: async (path) => (this.docs.get(`${prefix}${path}`) as string | undefined) ?? null,

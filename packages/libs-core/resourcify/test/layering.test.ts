@@ -47,6 +47,17 @@ describe('硬性规则 · 依赖方向', () => {
     expect(bad).toEqual([]);
   });
 
+  /**
+   * 「先清空，再写入」保护的是抽取器的批量产出：只跳过、不清理的脚本曾经交付过上一次的产物，
+   * 一整篇附录的正文来自另一次构建，被当作另一个学科交付。人工单条写入不存在这种残留，
+   * 因此允许走增量路径。两者的边界只能由检查维持，约定维持不住。
+   */
+  it('增量写入只服务人工单条写入：批量路径不得调用 upsert', () => {
+    const allowed = new Set(['src/app/capture.ts']);
+    const bad = src.filter((f) => !allowed.has(f) && layer(f) !== 'store').filter((f) => /\.(entries|index)\([^)]*\)\.upsert\(|\.upsert\(/.test(readFileSync(join(PKG, f), 'utf8')));
+    expect(bad).toEqual([]);
+  });
+
   it('core 不依赖任何框架：除 node: 内置模块外没有任何运行时引用', () => {
     const bad = src.flatMap((f) => imports(f).filter((i) => !i.startsWith('.') && !i.startsWith('node:')).map((i) => `${f} → ${i}`));
     expect(bad).toEqual([]);

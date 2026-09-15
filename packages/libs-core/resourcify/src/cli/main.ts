@@ -15,6 +15,7 @@ import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
 import { cmdServe } from './serve.js';
 import { cmdDescribe } from './describe.js';
 import { cmdDemo, cmdInit, cmdRegistry } from './workspace.js';
+import { cmdAdd, cmdRetire } from './capture.js';
 import { NO_REGISTRY, resolveRegistry } from '../workspace/resolve.js';
 
 const USAGE = `resourcify <命令>
@@ -25,6 +26,10 @@ const USAGE = `resourcify <命令>
   demo [--lang zh|en] [--name <名称>] [--reset]
                                             创建一份带内容的示范注册表，独立于其他注册表
   describe [--kinds a,b] [--json]           自述：结构、关系、事实库、入口层、覆盖声明与队列
+  add --segment <值> … (--text <正文> | --file <路径>) [--kind note] [--title <标题>]
+                                            人工写入一条：先登记不可变的原件，再派生出条目
+  retire <id> [--superseded-by <id>] [--basis <理由>]
+                                            注销一条条目。仍然按 id 取得到，不再进入索引
   kinds                                     列出本实例声明的资源种类
   source add --kind <kind> --locator <路径> --segment <值> … [--doc-number <文号>]
              [--supersedes <旧文号>]        登记一份原件：字节指纹与获取方式。
@@ -76,6 +81,8 @@ export const COMMANDS = [
   'registry use',
   'demo',
   'describe',
+  'add',
+  'retire',
   'kinds',
   'source add',
   'ingest',
@@ -107,6 +114,8 @@ const TABLE: Record<string, Command> = {
   registry: cmdRegistry,
   demo: cmdDemo,
   describe: cmdDescribe,
+  add: cmdAdd,
+  retire: cmdRetire,
   kinds: cmdKinds,
   'source add': cmdSourceAdd,
   ingest: cmdIngest,
@@ -139,7 +148,7 @@ const WITHOUT_REGISTRY = new Set(['init', 'registry', 'demo']);
  * 解析链里「当前目录」与「当前激活的一份」并存，两者并存正是「提交到了错误的注册表」
  * 得以发生的条件。写完之后再说为时已晚，因此这一行在执行之前打印。
  */
-const WRITES = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate']);
+const WRITES = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire']);
 
 export async function main(argv: readonly string[]): Promise<number> {
   const a = parse(argv);

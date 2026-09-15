@@ -37,6 +37,7 @@ export * from './demo/seed.js';
 export * from './app/context.js';
 export type { Registry, Scope, Unreachable } from './app/query.js';
 export * from './app/ingest.js';
+export * from './app/capture.js';
 export * from './app/adjudicate.js';
 export * from './app/findability.js';
 export * from './app/facts.js';

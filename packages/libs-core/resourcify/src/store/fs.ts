@@ -25,7 +25,7 @@ import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
 import type { Change, Nominated } from '../domain/support.js';
 import type { Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Store } from './store.js';
-import { byShard, entriesFile, renderIndex } from './layout.js';
+import { byShard, entriesFile, renderIndex, shardOf } from './layout.js';
 
 export { shardOf } from './layout.js';
 
@@ -141,6 +141,14 @@ export class FsStore implements Store {
         for (const [shard, list] of shards) writeJson(join(dir, `${shard}.json`), entriesFile(kind, list, extractorVersion));
         return shards.size;
       },
+      upsert: async (entry, extractorVersion) => {
+        const shard = shardOf(entry.key);
+        const file = join(dir, `${shard}.json`);
+        const current = readJson<{ entries: Entry[] }>(file)?.entries ?? [];
+        const rest = current.filter((e) => e.id !== entry.id && e.key !== entry.key);
+        writeJson(file, entriesFile(kind, [...rest, entry].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), extractorVersion));
+        return { shard, created: rest.length === current.length };
+      },
     };
   }
 
@@ -152,6 +160,12 @@ export class FsStore implements Store {
         const shards = byShard(entries);
         for (const [shard, list] of shards) writeText(join(dir, `${shard}.tsv`), renderIndex(list));
         return shards.size;
+      },
+      upsert: async (entry, all) => {
+        const shard = shardOf(entry.key);
+        const siblings = all.filter((e) => shardOf(e.key) === shard);
+        writeText(join(dir, `${shard}.tsv`), renderIndex([...siblings].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))));
+        return shard;
       },
       files: async () => walk(dir, '.tsv').map((p) => relative(dir, p).split(sep).join('/')),
       // 路径必须受到限制：注册表目录中还有 `_staging` 与裁定记录。

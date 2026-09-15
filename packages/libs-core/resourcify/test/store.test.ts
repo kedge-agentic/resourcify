@@ -90,6 +90,40 @@ describe.each(BACKENDS)('Store 契约 · %s', (_name, make) => {
     expect(await s.entries('nothing').read()).toEqual([]);
   });
 
+  it('upsert：只重写受影响的分片，其余分片不动', async () => {
+    const s = make();
+    await s.entries('k').write([e('rst_1', 'a/b/1'), e('rst_2', 'c/d/2')]);
+    const r = await s.entries('k').upsert(e('rst_3', 'a/b/3'));
+    expect(r.created).toBe(true);
+    expect((await s.entries('k').read()).map((x) => x.id).sort()).toEqual(['rst_1', 'rst_2', 'rst_3']);
+  });
+
+  it('upsert：同一个 key 再次写入是修订，不产生第二条', async () => {
+    const s = make();
+    await s.entries('k').upsert(e('rst_1', 'a/b/1'));
+    const again = await s.entries('k').upsert({ ...e('rst_1', 'a/b/1'), title: '改过的标题' });
+    expect(again.created).toBe(false);
+    const all = await s.entries('k').read();
+    expect(all).toHaveLength(1);
+    expect(all[0].title).toBe('改过的标题');
+  });
+
+  it('upsert 与 write 并存：write 仍然先清空，upsert 的结果一并被清掉', async () => {
+    const s = make();
+    await s.entries('k').upsert(e('rst_1', 'a/b/1'));
+    await s.entries('k').write([e('rst_2', 'c/d/2')]);
+    expect((await s.entries('k').read()).map((x) => x.id)).toEqual(['rst_2']);
+  });
+
+  it('索引的 upsert 只重写该分片的 TSV', async () => {
+    const s = make();
+    await s.index('k').build([e('rst_1', 'a/b/1'), e('rst_9', 'z/z/9')]);
+    const shard = await s.index('k').upsert(e('rst_2', 'a/b/2'), [e('rst_1', 'a/b/1'), e('rst_2', 'a/b/2')]);
+    expect(shard).toBe('a/b');
+    expect(await s.index('k').file('a/b.tsv')).toContain('rst_2');
+    expect(await s.index('k').file('z/z.tsv')).toContain('rst_9');
+  });
+
   it('index：第一列 id、第二列 key；路径受到限制，范围外一律返回 null', async () => {
     const s = make();
     await s.index('k').build([e('rst_1', 'a/b/1'), e('rst_2', 'a/b/2')]);

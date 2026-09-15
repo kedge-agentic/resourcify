@@ -53,10 +53,22 @@ export interface EntriesDoc {
   read(): Promise<Entry[]>;
   /** 先清空再写入。只写不删会交付上一次的产物。返回分片数。 */
   write(entries: readonly Entry[], extractorVersion?: string): Promise<number>;
+  /**
+   * 单条写入：只重写受影响的那一个分片，其余分片不动。
+   *
+   * **仅供人工单条写入使用。** 抽取器的批量产出必须走 `write`：只跳过、不清理的脚本会交付
+   * 上一次的产物，这一条有过真实事故。两者的风险结构不同，边界由 `test/layering.test.ts` 钉死。
+   */
+  upsert(entry: Entry, extractorVersion?: string): Promise<{ shard: string; created: boolean }>;
 }
 
 export interface IndexDoc {
   build(entries: readonly Entry[]): Promise<number>;
+  /**
+   * 单条写入对应的索引更新：只重写该条目所在分片的 TSV。约束同 `EntriesDoc.upsert`。
+   * `all` 是该 kind 当前全部可索引的条目；按分片筛选由实现负责，调用方不需要了解分片规则。
+   */
+  upsert(entry: Entry, all: readonly Entry[]): Promise<string>;
   /** 相对路径，例如 `a/b.tsv`。 */
   files(): Promise<string[]>;
   /** 路径受到限制：范围外一律返回 `null`。 */

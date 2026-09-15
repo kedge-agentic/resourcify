@@ -1,0 +1,196 @@
+/**
+ * 人工单条写入：捕获一条证据，以及注销一条条目。
+ *
+ * ## 为什么是两条记录
+ *
+ * 一句话要成为事实的依据，必须先有身份。条目与其他条目一样可以被修订，同一个 key 再次写入
+ * 即为修订；若事实的证据指向条目，那句话被改写之后，事实所依据的原文就消失了，而不会有
+ * 任何检查报告这件事。原件不同：它由字节指纹标识，同一 key 上出现不同字节时登记直接停下，
+ * 因此它是不可变的。**事实的证据指向原件，不指向派生条目。**
+ *
+ * 这样做还有一个附带好处：这条路与导入那条路结构完全一致，都是原件在前、派生条目在后，
+ * 不形成第二套模型。
+ *
+ * ## 为什么不走完整流水线
+ *
+ * 对账的职责是把新一批与旧一批配对。一条记录对同一个 key 只可能是「未变」或「已修订」，
+ * 不可能出现无法配对，因此对账无事可做。而 `commit` 会清空整个 kind 再重写并重算整层闭包，
+ * 对单条写入而言代价是整库重建。这里改走增量路径：身份规则、验收与变更记录一条不少，
+ * 只是写入范围缩小到受影响的那一个分片。
+ */
+import type { Segment } from '../domain/kind.js';
+import type { Entry, Provenance } from '../domain/entry.js';
+import { buildClosure, indexable, type Status } from '../domain/companion.js';
+import { diffEntries } from '../domain/support.js';
+import { hasErrors, summarize, validateKind } from '../domain/validate.js';
+import { Blocked, allIds, type Context } from './context.js';
+
+const stamp = (ctx: Context): string => ctx.now().toISOString();
+const byKey = (a: Entry, b: Entry): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+export interface CaptureInput {
+  /** 派生条目的资源种类。 */
+  kind: string;
+  /** 原件的资源种类。它的段位末段用于区分同一位置上的不同次捕获。 */
+  sourceKind: string;
+  /** 派生条目的段值。 */
+  segments: readonly Segment[];
+  /** 原件的段值。与条目同位置，末段是捕获时刻，因此改写一次会产生新的一条原件。 */
+  sourceSegments: readonly Segment[];
+  title: string;
+  text: string;
+  /** 原件的获取方式与字节指纹，由适配器算出：用例层不访问文件系统。 */
+  locator: string;
+  bytes: { hash: string; extent: number };
+  /** 正文的来源等级。人工录入为 `human`，Agent 抽取必须标记为 `model:per-item`。 */
+  provenance?: Provenance;
+  description?: string;
+}
+
+export interface CaptureResult {
+  source: Entry;
+  sourceExisted: boolean;
+  entry: Entry;
+  /** 条目是新增还是对同一个 key 的修订。 */
+  created: boolean;
+  shard: string;
+  /** 改写时，此前那一次捕获的原件 id。它被本次取代并注销，但仍然按 id 取得到。 */
+  supersededSource?: string;
+}
+
+/**
+ * 捕获一条证据：先登记原件，再派生出条目。
+ *
+ * 原件已经登记过同一份字节时不重复登记，因此重复提交同一句话是幂等的。
+ */
+export async function capture(ctx: Context, input: CaptureInput): Promise<CaptureResult> {
+  const { store, kinds } = ctx;
+  if (!kinds.has(input.kind)) throw new Error(`'${input.kind}' 未声明。已声明的资源种类：${kinds.names().join(' / ')}`);
+  if (!kinds.has(input.sourceKind)) throw new Error(`'${input.sourceKind}' 未声明，无法登记原件。已声明的资源种类：${kinds.names().join(' / ')}`);
+
+  const source = await registerSource(ctx, input);
+  const key = kinds.composeKey(input.kind, input.segments);
+  const existing = (await store.entries(input.kind).read()).find((e) => e.key === key);
+  const draft: Omit<Entry, 'id' | 'fingerprint'> = {
+    key,
+    kind: input.kind,
+    title: input.title,
+    ...(input.description ? { description: input.description } : {}),
+    data: { text: input.text },
+    sources: [{ sourceId: source.entry.id }],
+    provenance: { 'data.text': input.provenance ?? 'human' },
+  };
+  // id 按位置复用：同一个 key 上的改写是修订，不是另一条资源。这是 I1 与 I2 的分工。
+  const entry: Entry = { ...draft, id: existing?.id ?? kinds.mintId(input.kind), fingerprint: kinds.fingerprintOf(input.kind, draft) };
+
+  const known = await allIds(ctx);
+  const errors = validateKind(kinds, input.kind, [entry], known).filter((f) => f.severity === 'error');
+  if (hasErrors(errors)) {
+    throw new Blocked(`验收失败：${errors.length} 项错误。\n${summarize(errors).map((row) => `${row.check}: ${row.sample}`).join('\n')}`);
+  }
+
+  const before = existing ? [existing] : [];
+  const { shard, created } = await store.entries(input.kind).upsert(entry);
+  await store.changes.append(diffEntries(before, [entry], stamp(ctx)));
+  await refreshIndex(ctx, input.kind, entry);
+  const replaced = await supersedePriorCapture(ctx, existing, source.entry.id);
+  return { source: source.entry, sourceExisted: source.existed, entry, created, shard, ...(replaced ? { supersededSource: replaced } : {}) };
+}
+
+/**
+ * 改写一条时，此前那一次捕获被这一次取代。
+ *
+ * 不建立这条关系的话，每改写一次就留下一条无人引用的旧原件，未归档清单会被它们填满。
+ * 建立之后，依据旧原件登记的事实仍然指得回它，而读到它的一方会同时看到它已被取代 —— 这正是
+ * 伴随信息要解决的问题，证据链因此完整。
+ */
+async function supersedePriorCapture(ctx: Context, previous: Entry | undefined, newSourceId: string): Promise<string | undefined> {
+  const prior = previous?.sources?.[0]?.sourceId;
+  if (!prior || prior === newSourceId) return undefined;
+  const { store } = ctx;
+  const relations = [...(await store.relations.read()), { from: prior, type: 'supersededBy' as const, to: newSourceId, provenance: 'human' as const, basis: '同一位置上的再次捕获' }];
+  await store.relations.write(relations);
+  await store.closure.write(buildClosure(relations));
+  const marks = await store.marks.read();
+  await store.marks.write({ ...marks, status: { ...(marks.status ?? {}), [prior]: 'retired' } });
+  return prior;
+}
+
+async function registerSource(ctx: Context, input: CaptureInput): Promise<{ entry: Entry; existed: boolean }> {
+  const { store, kinds } = ctx;
+  const key = kinds.composeKey(input.sourceKind, input.sourceSegments);
+  const all = await store.entries(input.sourceKind).read();
+  const hit = all.find((e) => e.key === key);
+  if (hit) {
+    // 同一位置、同一份字节：同一条原件，不重复登记。字节不同则是另一次捕获，末段应当不同。
+    if (hit.fingerprint === input.bytes.hash) return { entry: hit, existed: true };
+    throw new Blocked(`'${key}' 已登记为 ${hit.id}，但字节不同。同一位置上的不同内容是两次捕获，请使用不同的末段。`);
+  }
+  const entry: Entry = {
+    id: kinds.mintId(input.sourceKind),
+    key,
+    kind: input.sourceKind,
+    title: input.title,
+    fingerprint: input.bytes.hash,
+    provenance: { fingerprint: 'derived', 'data.locator': 'human' },
+    data: { locator: input.locator, extent: input.bytes.extent, acquiredAt: ctx.now().toISOString().slice(0, 10), mediaType: null, docNumber: null, validity: { from: null, to: null, basis: null } },
+  };
+  await store.entries(input.sourceKind).upsert(entry);
+  await store.changes.append([{ kind: input.sourceKind, id: entry.id, key: entry.key, what: 'source-added', at: stamp(ctx) }]);
+  await refreshIndex(ctx, input.sourceKind, entry);
+  return { entry, existed: false };
+}
+
+export interface RetireInput {
+  id: string;
+  /** 指向替代者。缺省表示废止且无替代，这是最容易遗漏的一种情况，因为没有任何指针指向它。 */
+  supersededBy?: string;
+  basis?: string;
+}
+
+export interface RetireResult {
+  entry: Entry;
+  supersededBy?: string;
+  relations: number;
+}
+
+/**
+ * 注销一条条目。
+ *
+ * 走显式的注销而不是对账的无法配对路径：人工删除一条不需要任何判断，而无法配对那条路是
+ * 为「结构变了、逐条对不上」准备的，它要求人逐条裁定。
+ */
+export async function retire(ctx: Context, input: RetireInput): Promise<RetireResult> {
+  const { store } = ctx;
+  const entry = (await allEntriesOf(ctx)).find((e) => e.id === input.id);
+  if (!entry) throw new Error(`条目 ${input.id} 不存在。`);
+  if (input.supersededBy && !(await allIds(ctx)).has(input.supersededBy)) {
+    throw new Error(`替代者 ${input.supersededBy} 不是一条已登记的条目。`);
+  }
+
+  const marks = await store.marks.read();
+  const status: Record<string, Status> = { ...(marks.status ?? {}), [input.id]: 'retired' };
+  await store.marks.write({ ...marks, status });
+
+  let relations = await store.relations.read();
+  if (input.supersededBy) {
+    relations = [...relations, { from: input.id, type: 'supersededBy', to: input.supersededBy, provenance: 'human', ...(input.basis ? { basis: input.basis } : {}) }];
+    await store.relations.write(relations);
+    await store.closure.write(buildClosure(relations));
+  }
+  await store.changes.append([{ kind: entry.kind, id: entry.id, key: entry.key, what: 'status', at: stamp(ctx) }]);
+  await refreshIndex(ctx, entry.kind, entry);
+  return { entry, ...(input.supersededBy ? { supersededBy: input.supersededBy } : {}), relations: relations.length };
+}
+
+/** 已注销的条目不进索引，但仍然按 id 取得到。分片由存储实现挑选，这一层不了解分片规则。 */
+async function refreshIndex(ctx: Context, kind: string, entry: Entry): Promise<void> {
+  const { store } = ctx;
+  const status = (await store.marks.read()).status ?? {};
+  await store.index(kind).upsert(entry, indexable(await store.entries(kind).read(), status).sort(byKey));
+}
+
+async function allEntriesOf(ctx: Context): Promise<Entry[]> {
+  const lists = await Promise.all(ctx.kinds.names().map((k) => ctx.store.entries(k).read()));
+  return lists.flat();
+}
