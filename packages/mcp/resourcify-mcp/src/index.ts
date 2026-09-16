@@ -190,8 +190,8 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     },
     async ({ id }) => {
       const c = await openCtx();
-      if (!id) return text(await listProposals(c));
-      const one = await getProposal(c, id);
+      if (!id) return text(await listProposals(c, scope));
+      const one = await getProposal(c, id, scope);
       if (!one) throw new McpError(ErrorCode.InvalidParams, `提案 ${id} 不在未决列表中，已处理完毕的提案归档在 _decisions/ 下。`);
       return text(one);
     },
@@ -211,7 +211,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     async ({ items, prompt }) => {
       if (!items.every((i) => typeof i.mode === 'string')) throw new McpError(ErrorCode.InvalidParams, '每一项都需要闭表中的一个 mode 与一个 payload。');
       // `by` 固定为 agent：自动与否取决于产出方，因此它永远不是参数。
-      const r = await propose(await openCtx(), { by: 'agent', ...(prompt ? { prompt } : {}), items: items as unknown as DraftItem[] });
+      const r = await propose(await openCtx(), { by: 'agent', scope, ...(prompt ? { prompt } : {}), items: items as unknown as DraftItem[] });
       return text({ id: r.proposal.id, applied: r.applied, open: r.open, outcomes: r.outcomes });
     },
   );

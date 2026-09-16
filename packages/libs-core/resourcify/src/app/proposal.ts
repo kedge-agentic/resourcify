@@ -8,6 +8,7 @@
  * 与注册表处理旧事实、旧条目的方式一致。
  */
 import { ulid } from '../domain/kind.js';
+import { isChangeMode, CHANGE_MODES } from '../domain/proposal.js';
 import {
   PROPOSAL_SCHEMA,
   isAutoAcceptable,
@@ -21,8 +22,9 @@ import {
   type ProposalItem,
   type SchemaImpact,
 } from '../domain/proposal.js';
-import { applyItem, precondition } from './apply.js';
+import { applyItem, kindsTouched, precondition } from './apply.js';
 import { Blocked, type Context } from './context.js';
+import type { Scope } from './query.js';
 
 export interface DraftItem {
   mode: ChangeMode;
@@ -38,6 +40,13 @@ export interface ProposeInput {
   prompt?: string;
   schemaImpact?: SchemaImpact;
   items: readonly DraftItem[];
+  /**
+   * 挂载范围。门面必须传入自己的范围。
+   *
+   * 提案是一条写入路径，因此范围在这里同样生效，而且比读取路径更要紧：范围之外的读取只是
+   * 泄露结构，范围之外的写入会让一个受限的调用方改掉它根本看不见的资源。
+   */
+  scope?: Scope;
 }
 
 export interface DecideOutcome {
@@ -56,6 +65,39 @@ export interface ProposeResult {
 }
 
 const itemId = (n: number): string => `i${n + 1}`;
+
+/**
+ * 变更模式是闭表，因此进入队列之前就要校验。
+ *
+ * 不校验时，一个拼错的模式会成功写进文件，随后被读取时的形状校验过滤掉：接口返回成功，
+ * 按 id 却查不到，而那条记录仍留在盘上。成功与失败在返回里分不开，正是要避免的那一类。
+ */
+function assertModes(items: readonly DraftItem[]): void {
+  const bad = items.map((d) => d.mode).filter((m) => !isChangeMode(m));
+  if (bad.length) {
+    throw new Error(`变更模式是闭表，不认识：${[...new Set(bad)].join('、')}。可用的模式：${CHANGE_MODES.join('、')}。无法归入任何一种时请停止并报告，不要选最接近的一个。`);
+  }
+}
+
+/**
+ * 范围之外的目标一律不予接收。
+ *
+ * 逐项标记为受阻是不够的：未决提案对任何读到它的人可见，一条指向范围外资源的项本身就已经
+ * 泄露了那一侧的结构。因此在进入队列之前整份拒绝。
+ */
+async function assertInScope(ctx: Context, items: readonly DraftItem[], scope?: Scope): Promise<void> {
+  const mounted = scope?.kinds;
+  if (!mounted?.length) return;
+  const outside = new Set<string>();
+  for (const item of items) {
+    for (const kind of kindsTouched(ctx, item.mode, item.payload)) {
+      if (!mounted.includes(kind)) outside.add(kind);
+    }
+  }
+  if (outside.size) {
+    throw new Error(`提案的目标不在挂载范围内：${[...outside].join('、')}。本组合只能读写 ${mounted.join('、')}。`);
+  }
+}
 const stamp = (ctx: Context): string => ctx.now().toISOString();
 
 /**
@@ -66,6 +108,8 @@ const stamp = (ctx: Context): string => ctx.now().toISOString();
  */
 export async function propose(ctx: Context, input: ProposeInput): Promise<ProposeResult> {
   if (!input.items.length) throw new Error('提案至少要有一项。没有内容的提案不予接收。');
+  assertModes(input.items);
+  await assertInScope(ctx, input.items, input.scope);
   const release = await ctx.store.lock('propose');
   try {
     const proposal: Proposal = {
@@ -98,16 +142,22 @@ export async function propose(ctx: Context, input: ProposeInput): Promise<Propos
   }
 }
 
-export async function listProposals(ctx: Context): Promise<Proposal[]> {
-  return (await ctx.store.proposals.read()).filter(isProposal);
+/** 只列出全部项都落在挂载范围内的提案：一条指向范围外资源的项本身就泄露了那一侧的结构。 */
+export async function listProposals(ctx: Context, scope?: Scope): Promise<Proposal[]> {
+  const all = (await ctx.store.proposals.read()).filter(isProposal);
+  const mounted = scope?.kinds;
+  if (!mounted?.length) return all;
+  return all.filter((p) => p.items.every((i) => kindsTouched(ctx, i.mode, i.payload).every((k) => mounted.includes(k))));
 }
 
-export async function getProposal(ctx: Context, id: string): Promise<Proposal | undefined> {
-  return (await listProposals(ctx)).find((p) => p.id === id);
+export async function getProposal(ctx: Context, id: string, scope?: Scope): Promise<Proposal | undefined> {
+  return (await listProposals(ctx, scope)).find((p) => p.id === id);
 }
 
 export interface DecideInput {
   id: string;
+  /** 挂载范围。范围外的提案在这里同样不可见，因此也无法被裁定。 */
+  scope?: Scope;
   /** 要接受的项：序号（从 1 起）或项 id。 */
   accept?: readonly (string | number)[];
   reject?: readonly (string | number)[];
@@ -124,7 +174,7 @@ export interface DecideResult {
 export async function decideProposal(ctx: Context, input: DecideInput): Promise<DecideResult> {
   const release = await ctx.store.lock('decide');
   try {
-    const proposal = await getProposal(ctx, input.id);
+    const proposal = await getProposal(ctx, input.id, input.scope);
     if (!proposal) throw new Error(`提案 ${input.id} 不在未决列表中。已处理完毕的提案归档在 _decisions/ 下。`);
     if (proposal.status !== 'open') throw new Error(`提案 ${input.id} 的状态是 ${proposal.status}，不接受新的裁定。`);
 

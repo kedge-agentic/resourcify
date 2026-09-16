@@ -269,3 +269,88 @@ describe('作废与关系摘要', () => {
     expect(relationDigest(rels, 'nothing')).toBe('');
   });
 });
+
+/**
+ * 以下三组守的是一次独立审阅查出的三处缺陷。三处的共同点是：数据看起来完全正常，
+ * 没有报错，既有检查也不告警 —— 正是这个框架声称要消灭的那一类。
+ */
+describe('缺少基线时不得放行', () => {
+  it('add 落在已被占用的位置上必须受阻，即使完全不带 base', async () => {
+    const ctx = await ctxOf();
+    await capture(ctx, captureInput('原有正文。', 'T0'));
+    const r = await propose(ctx, { by: 'agent', items: [noteItem('覆盖进来的正文。', 'T1')] });
+    expect(r.proposal.items[0].status).toBe('blocked');
+    expect(r.proposal.items[0].reason).toMatch(/add 不覆盖既有条目/);
+    expect((await ctx.store.entries('note').read())[0].data).toEqual({ text: '原有正文。' });
+  });
+
+  it('revise 不带 base 必须受阻：判断不了必须表现为受阻，不能表现为通过', async () => {
+    const ctx = await ctxOf();
+    await capture(ctx, captureInput('原有正文。', 'T0'));
+    const r = await propose(ctx, { by: 'agent', items: [{ ...noteItem('改写。', 'T1'), mode: 'revise' as const }] });
+    expect(r.proposal.items[0].status).toBe('blocked');
+    expect(r.proposal.items[0].reason).toMatch(/必须带 base.fingerprint/);
+  });
+
+  it('add 携带既有指纹是自相矛盾的，应当受阻并指向 revise', async () => {
+    const ctx = await ctxOf();
+    const first = await capture(ctx, captureInput('原有正文。', 'T0'));
+    const r = await propose(ctx, { by: 'agent', items: [{ ...noteItem('改写。', 'T1'), base: { fingerprint: first.entry.fingerprint } }] });
+    expect(r.proposal.items[0].reason).toMatch(/请使用 revise/);
+  });
+
+  /** 效果已写而标记未落盘时崩溃，重试会看到自己刚写的那一条，不能把它判成冲突。 */
+  it('位置上的内容恰好就是本项要写的，视为此前已经应用，放行', async () => {
+    const ctx = await ctxOf();
+    const same = '一模一样的正文。';
+    await capture(ctx, captureInput(same, 'T0'));
+    const r = await propose(ctx, { by: 'agent', items: [noteItem(same, 'T1')] });
+    expect(r.proposal.items[0].status).toBe('accepted');
+    expect(await ctx.store.entries('note').read()).toHaveLength(1);
+  });
+});
+
+describe('挂载范围约束提案', () => {
+  it('范围外的目标整份拒绝，不进入队列', async () => {
+    const ctx = await ctxOf();
+    await expect(
+      propose(ctx, {
+        by: 'agent',
+        scope: { kinds: ['note'] },
+        items: [{ mode: 'add', payload: { kind: 'notice', segments: ['体系', '1号'], text: 'x', locator: '/tmp/x.md', bytes: { hash: 'h', extent: 1 } } }],
+      }),
+    ).rejects.toThrow(/不在挂载范围内/);
+    expect(await ctx.store.proposals.read()).toEqual([]);
+  });
+
+  it('范围内的目标照常接收', async () => {
+    const ctx = await ctxOf();
+    const r = await propose(ctx, { by: 'agent', scope: { kinds: ['note', 'source'] }, items: [noteItem('范围内。', 'T1')] });
+    expect(r.applied).toBe(1);
+  });
+
+  it('按 id 指向范围外条目的项同样被拒绝', async () => {
+    const ctx = await ctxOf();
+    await ctx.store.entries('notice').write([{ id: 'ntc_1', key: '体系/1号', kind: 'notice', title: '通知', fingerprint: 'f' }]);
+    await expect(
+      propose(ctx, { by: 'agent', scope: { kinds: ['note'] }, items: [{ mode: 'advise', payload: { id: 'ntc_1', text: '越界的警示' } }] }),
+    ).rejects.toThrow(/不在挂载范围内/);
+  });
+
+  it('范围外的既有提案对受限的调用方不可见，也无法裁定', async () => {
+    const ctx = await ctxOf();
+    await ctx.store.entries('notice').write([{ id: 'ntc_1', key: '体系/1号', kind: 'notice', title: '通知', fingerprint: 'f' }]);
+    const wide = await propose(ctx, { by: 'agent', items: [{ mode: 'advise', payload: { id: 'ntc_1', text: '范围外' } }] });
+    expect(await listProposals(ctx, { kinds: ['note'] })).toEqual([]);
+    expect(await getProposal(ctx, wide.proposal.id, { kinds: ['note'] })).toBeUndefined();
+    await expect(decideProposal(ctx, { id: wide.proposal.id, scope: { kinds: ['note'] }, accept: [1] })).rejects.toThrow(/不在未决列表中/);
+  });
+});
+
+describe('闭表在写入之前校验', () => {
+  it('不认识的模式整份拒绝，不写进文件', async () => {
+    const ctx = await ctxOf();
+    await expect(propose(ctx, { by: 'agent', items: [{ mode: 'typo' as never, payload: {} }] })).rejects.toThrow(/闭表/);
+    expect(await ctx.store.proposals.read()).toEqual([]);
+  });
+});

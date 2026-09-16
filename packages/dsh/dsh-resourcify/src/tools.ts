@@ -184,11 +184,11 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     async execute(args) {
       const c = await openCtx();
       if (args.id) {
-        const one = await getProposal(c, args.id);
+        const one = await getProposal(c, args.id, scope);
         if (!one) throw new Error(`Proposal ${args.id} is not open. Closed proposals are archived under _decisions/.`);
         return json(one);
       }
-      return json(await listProposals(c));
+      return json(await listProposals(c, scope));
     },
   }));
 
@@ -213,7 +213,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
       if (!args.items.length || !args.items.every(ok)) throw new Error('Every item needs a `mode` from the closed set and a `payload` object.');
       const items = args.items as unknown as DraftItem[];
       // `by` is fixed to 'agent': auto-acceptance depends on the producer, so it is never an argument.
-      const r = await propose(await openCtx(), { by: 'agent', ...(args.prompt ? { prompt: args.prompt } : {}), items });
+      const r = await propose(await openCtx(), { by: 'agent', scope, ...(args.prompt ? { prompt: args.prompt } : {}), items });
       return json({
         id: r.proposal.id,
         applied: r.applied,

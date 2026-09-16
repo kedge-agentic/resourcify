@@ -141,10 +141,10 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   if (seg[0] === 'proposals') {
     if (req.method === 'GET') {
       if (seg.length === 2) {
-        const one = await getProposal(ctx, seg[1]);
+        const one = await getProposal(ctx, seg[1], scope);
         return one ? json(res, 200, one) : json(res, 404, { code: 'NOT_FOUND', message: '该提案不在未决列表中，已处理完毕的提案归档在 _decisions/ 下。' });
       }
-      return json(res, 200, { proposals: await listProposals(ctx) });
+      return json(res, 200, { proposals: await listProposals(ctx, scope) });
     }
     if (req.method === 'POST' && seg.length === 1) {
       return body(req, res, async (parsed) => {
@@ -153,7 +153,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
         if (!items.length || !items.every((i) => !!i && typeof i === 'object' && typeof (i as { mode?: unknown }).mode === 'string')) {
           return json(res, 400, { code: 'BAD_REQUEST', message: '每一项都需要闭表中的一个 mode 与一个 payload。' });
         }
-        const r = await propose(ctx, { by: 'agent', ...(typeof raw.prompt === 'string' ? { prompt: raw.prompt } : {}), items: items as DraftItem[] });
+        const r = await propose(ctx, { by: 'agent', scope, ...(typeof raw.prompt === 'string' ? { prompt: raw.prompt } : {}), items: items as DraftItem[] });
         json(res, 202, { id: r.proposal.id, applied: r.applied, open: r.open, outcomes: r.outcomes });
       });
     }

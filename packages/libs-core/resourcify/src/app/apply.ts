@@ -16,7 +16,7 @@ import type { Entry } from '../domain/entry.js';
 import { PROVENANCE, isProvenance, type Provenance } from '../domain/entry.js';
 import { buildClosure, type Advisory, type RelationType, type Status } from '../domain/companion.js';
 import { currentValue } from '../domain/facts.js';
-import { relationDigest, type ProposalItem } from '../domain/proposal.js';
+import { relationDigest, type ChangeMode, type ProposalItem } from '../domain/proposal.js';
 import { buildLayer, type Nomination } from '../domain/findability.js';
 import type { KindSpec } from '../domain/kind.js';
 import { capture, retire } from './capture.js';
@@ -33,6 +33,57 @@ export interface Applied {
 const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 const pick = (p: Record<string, unknown>, k: string): string | undefined => (text(p[k]) ? (p[k] as string) : undefined);
 
+/**
+ * 位置上的既有条目是否正是本项要写的内容。
+ *
+ * 效果已经写入而 `applied` 标记尚未落盘时崩溃，重试会看到自己刚写的那一条。把它判成冲突
+ * 会让这一项永远卡住，因此这里按内容识别：同一位置、同一指纹，就是同一次写入。
+ */
+function sameAsIntended(ctx: Context, kind: string, payload: Record<string, unknown>, hit: Entry): boolean {
+  const body = pick(payload, 'text');
+  if (!body) return false;
+  try {
+    return hit.fingerprint === ctx.kinds.fingerprintOf(kind, { ...hit, data: { text: body } });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 一项涉及哪几种资源。
+ *
+ * 载荷的形状按模式而异，因此两处都取：显式的 `kind` 字段，以及各类 id 的前缀所指向的种类。
+ * 挂载范围的判断依据它，所以宁可多认出一个也不要漏掉一个 —— 漏掉的那个正是会被越权写入的。
+ */
+export function kindsTouched(ctx: Context, mode: ChangeMode, payload: Record<string, unknown>): string[] {
+  const out = new Set<string>();
+  if (text(payload.kind)) out.add(payload.kind);
+  if (text(payload.sourceKind)) out.add(payload.sourceKind);
+  for (const field of ['id', 'from', 'to', 'supersededBy', 'evidence', 'entityId'] as const) {
+    const v = payload[field];
+    if (!text(v)) continue;
+    const kind = ctx.kinds.kindOf(v);
+    if (kind) out.add(kind);
+  }
+  // 入口层指向的 id 也要算进去：一条别名可以把范围外的条目摆到使用者面前。
+  if (Array.isArray(payload.ids)) {
+    for (const v of payload.ids) {
+      const kind = text(v) ? ctx.kinds.kindOf(v) : undefined;
+      if (kind) out.add(kind);
+    }
+  }
+  if (mode === 'axis' && payload.values && typeof payload.values === 'object') {
+    for (const list of Object.values(payload.values as Record<string, unknown>)) {
+      if (!Array.isArray(list)) continue;
+      for (const v of list) {
+        const kind = text(v) ? ctx.kinds.kindOf(v) : undefined;
+        if (kind) out.add(kind);
+      }
+    }
+  }
+  return [...out];
+}
+
 /** 找一条条目。提案中的目标一律用 id 指代，不用 key：key 会随迁移变化，id 不会。 */
 async function entryById(ctx: Context, id: string): Promise<Entry | undefined> {
   return (await allEntries(ctx)).find((e) => e.id === id);
@@ -41,8 +92,10 @@ async function entryById(ctx: Context, id: string): Promise<Entry | undefined> {
 /**
  * 接受之前重新比对基线。返回受阻原因，`undefined` 表示可以应用。
  *
- * 各模式取用 `base` 的不同字段，未记录基线的项按「无从比对」处理并放行：基线是提案产出方
- * 的责任，缺失时不应当由这一层编造一个。
+ * 各模式取用 `base` 的不同字段。**缺少基线不等于放行。** 模式本身已经声明了意图：`add` 说
+ * 这个位置是新的，`revise` 说这个位置已经存在而我要改它。因此 `add` 无条件要求位置未被占用，
+ * `revise` 无条件要求带上生成时的指纹 —— 没有它就无法判断中间是否有人改过，而「判断不了」
+ * 必须表现为受阻，不能表现为通过。
  */
 export async function precondition(ctx: Context, item: ProposalItem): Promise<string | undefined> {
   const { mode, base, payload } = item;
@@ -56,10 +109,19 @@ export async function precondition(ctx: Context, item: ProposalItem): Promise<st
     if (!ctx.kinds.has(kind)) return `'${kind}' 未声明`;
     const key = ctx.kinds.composeKey(kind, segments);
     const hit = (await ctx.store.entries(kind).read()).find((e) => e.key === key);
-    if (base?.fingerprint === null && hit) return `位置 ${key} 上已经有条目 ${hit.id}，生成提案时它还不存在`;
-    if (text(base?.fingerprint)) {
-      if (!hit) return `位置 ${key} 上的条目已不存在`;
-      if (hit.fingerprint !== base.fingerprint) return `位置 ${key} 上的内容已经改变（当前 ${hit.fingerprint.slice(0, 12)}…，生成提案时为 ${base.fingerprint.slice(0, 12)}…）`;
+
+    if (mode === 'add') {
+      if (text(base?.fingerprint)) return 'add 表示这个位置是新的，不应当携带既有条目的指纹。修改既有条目请使用 revise。';
+      if (!hit) return undefined;
+      // 位置已被占用。若占用者正是本项要写的内容，说明这一项此前已经应用过而标记未落盘，
+      // 重试时应当跳过而不是报冲突；否则就是一次真正的覆盖，必须拦下。
+      return sameAsIntended(ctx, kind, payload, hit) ? undefined : `位置 ${key} 上已经有条目 ${hit.id}。add 不覆盖既有条目，修改请使用 revise 并带上它当前的指纹。`;
+    }
+
+    if (!hit) return `位置 ${key} 上的条目不存在，无法修订`;
+    if (!text(base?.fingerprint)) return 'revise 必须带 base.fingerprint：没有它就判断不出中间是否有人改过，而判断不了必须受阻。';
+    if (hit.fingerprint !== base.fingerprint) {
+      return `位置 ${key} 上的内容已经改变（当前 ${hit.fingerprint.slice(0, 12)}…，生成提案时为 ${base.fingerprint.slice(0, 12)}…）`;
     }
     return undefined;
   }
