@@ -74,13 +74,17 @@ export class MemoryStore implements Store {
 
   private held?: { owner: string; at: number };
 
+  /** 释放时核对持有者：被接管之后，旧持有者不得删掉新持有者的锁。 */
   async lock(owner: string, staleAfterMs = 10 * 60 * 1000): Promise<Unlock> {
     if (this.held && Date.now() - this.held.at < staleAfterMs) {
       throw new Error(`注册表正被 ${this.held.owner} 写入。同一时刻只允许一个写入者。`);
     }
     const mine = { owner, at: Date.now() };
     this.held = mine;
+    let released = false;
     return async () => {
+      if (released) return;
+      released = true;
       if (this.held === mine) this.held = undefined;
     };
   }

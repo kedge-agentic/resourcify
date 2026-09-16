@@ -131,24 +131,49 @@ export class FsStore implements Store {
     };
   }
 
+  /**
+   * 取得写入锁。
+   *
+   * 用 `wx` 独占创建，不用「先读再写」：后者在两个进程同时看到锁不存在时会双双写入，
+   * 于是两个写入者都以为自己独占。独占创建把判断与写入合成一步，由文件系统保证。
+   *
+   * 释放时先核对持有者令牌。此前的实现无条件删除，因此一把被接管的旧锁在旧持有者退出时
+   * 会把新持有者的锁一并删掉，第三个写入者随即进入。
+   */
   async lock(owner: string, staleAfterMs = 10 * 60 * 1000): Promise<Unlock> {
     const p = join(this.root, '_lock');
     mkdirSync(this.root, { recursive: true });
-    const held = readJson<{ owner: string; at: string }>(p);
-    if (held) {
-      const age = Date.now() - Date.parse(held.at);
-      if (!(age >= staleAfterMs)) {
+    const token = `${owner}#${process.pid}#${Math.random().toString(36).slice(2, 10)}`;
+    const mine = JSON.stringify({ owner, token, at: new Date().toISOString() }, null, 2);
+
+    const take = (): boolean => {
+      try {
+        writeFileSync(p, mine, { flag: 'wx' });
+        return true;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        return false;
+      }
+    };
+
+    if (!take()) {
+      const held = readJson<{ owner: string; token: string; at: string }>(p);
+      const age = held ? Date.now() - Date.parse(held.at) : Number.POSITIVE_INFINITY;
+      if (held && age < staleAfterMs) {
         throw new Error(`注册表正被 ${held.owner} 写入（自 ${held.at}）。同一时刻只允许一个写入者。`);
       }
-      // 超时的锁视为进程已经消失。接管它，并把这件事说出来，而不是静默继续。
-      process.stderr.write(`接管一把已失效的锁：此前的持有者 ${held.owner} 自 ${held.at} 起未释放。\n`);
+      // 超时的锁视为持有它的进程已经消失。接管时把这件事说出来，而不是静默继续。
+      process.stderr.write(`接管一把已失效的锁：此前的持有者 ${held?.owner ?? '未知'} 自 ${held?.at ?? '未知时间'} 起未释放。\n`);
+      rmSync(p, { force: true });
+      if (!take()) throw new Error('接管失效的锁时被另一个写入者抢先。请重试。');
     }
-    writeJson(p, { owner, at: new Date().toISOString() });
+
     let released = false;
     return async () => {
       if (released) return;
       released = true;
-      rmSync(p, { force: true });
+      // 只删自己那一把：这把锁可能已经被接管，此时文件属于另一个写入者。
+      if (readJson<{ token?: string }>(p)?.token === token) rmSync(p, { force: true });
     };
   }
 

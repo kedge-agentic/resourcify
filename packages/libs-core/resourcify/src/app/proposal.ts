@@ -261,8 +261,11 @@ async function persist(ctx: Context, proposal: Proposal): Promise<string | undef
     await ctx.store.proposals.write([...rest, proposal]);
     return undefined;
   }
+  // 先留档，再移出未决列表。顺序相反时，两次写入之间崩溃会让这份提案在两处都不存在，
+  // 而它的效果可能已经生效 —— 一次没有任何留痕的写入。
+  const at = await ctx.store.decision(`proposal-${proposal.id}`, proposal, stamp(ctx));
   await ctx.store.proposals.write(rest);
-  return ctx.store.decision(`proposal-${proposal.id}`, proposal, stamp(ctx));
+  return at;
 }
 
 /**
@@ -277,7 +280,8 @@ export async function supersedeProposals(ctx: Context, input: { reason: string; 
   const hit = input.ids ? open.filter((p) => input.ids?.includes(p.id)) : open;
   if (!hit.length) return 0;
   const done = hit.map((p) => ({ ...p, status: 'superseded' as const, reason: input.reason, ...(input.supersededBy ? { supersededBy: input.supersededBy } : {}) }));
-  await ctx.store.proposals.write(open.filter((p) => !hit.some((h) => h.id === p.id)));
+  // 同样先留档再移出：顺序相反时崩溃会让这些提案彻底消失，而它们本该有作废的记录。
   for (const p of done) await ctx.store.decision(`proposal-${p.id}`, p, stamp(ctx));
+  await ctx.store.proposals.write(open.filter((p) => !hit.some((h) => h.id === p.id)));
   return done.length;
 }

@@ -108,7 +108,9 @@ async function supersedePriorCapture(ctx: Context, previous: Entry | undefined, 
   const prior = previous?.sources?.[0]?.sourceId;
   if (!prior || prior === newSourceId) return undefined;
   const { store } = ctx;
-  const relations = [...(await store.relations.read()), { from: prior, type: 'supersededBy' as const, to: newSourceId, provenance: 'human' as const, basis: '同一位置上的再次捕获' }];
+  const current = await store.relations.read();
+  if (current.some((r) => r.from === prior && r.type === 'supersededBy' && r.to === newSourceId)) return prior;
+  const relations = [...current, { from: prior, type: 'supersededBy' as const, to: newSourceId, provenance: 'human' as const, basis: '同一位置上的再次捕获' }];
   await store.relations.write(relations);
   await store.closure.write(buildClosure(relations));
   const marks = await store.marks.read();
@@ -174,7 +176,9 @@ export async function retire(ctx: Context, input: RetireInput): Promise<RetireRe
   await store.marks.write({ ...marks, status });
 
   let relations = await store.relations.read();
-  if (input.supersededBy) {
+  // 去重后追加：注销本身是幂等的（重复设置同一个状态没有影响），关系却不是。
+  // 崩溃后重试时重复追加会让同一条取代关系出现两次，而闭包看不出区别。
+  if (input.supersededBy && !relations.some((r) => r.from === input.id && r.type === 'supersededBy' && r.to === input.supersededBy)) {
     relations = [...relations, { from: input.id, type: 'supersededBy', to: input.supersededBy, provenance: 'human', ...(input.basis ? { basis: input.basis } : {}) }];
     await store.relations.write(relations);
     await store.closure.write(buildClosure(relations));

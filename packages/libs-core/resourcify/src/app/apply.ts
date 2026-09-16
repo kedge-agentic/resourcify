@@ -317,7 +317,11 @@ async function applyEntityLink(ctx: Context, p: Record<string, unknown>): Promis
 /** 入口层整层可以删除并重建，因此采纳之后立即重建，不留下待重建的中间状态。 */
 async function applyLayer(ctx: Context, mode: 'alias' | 'axis' | 'entrypoint', p: Record<string, unknown>): Promise<Applied> {
   const n = { ...p, type: mode, at: ctx.now().toISOString() } as unknown as Nomination;
-  const adopted = [...(await ctx.store.adopted.read()), n];
+  const current = await ctx.store.adopted.read();
+  // 去重时不比对 `at`：同一条采纳在重试时时间戳会不同，比对它等于永远认不出重复。
+  const same = (a: Nomination, b: Nomination): boolean => JSON.stringify({ ...a, at: '' }) === JSON.stringify({ ...b, at: '' });
+  if (current.some((x) => same(x, n))) return { ids: [], note: '该条已经采纳过，未重复加入' };
+  const adopted = [...current, n];
   await ctx.store.adopted.write(adopted);
   await ctx.store.layer.write(buildLayer(adopted));
   return { ids: [], note: `入口层已重建（已采纳 ${adopted.length} 条）` };

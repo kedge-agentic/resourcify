@@ -205,3 +205,20 @@ describe.each(BACKENDS)('Store 契约 · %s', (_name, make) => {
     expect(await s.decision('facts', { by: 'x' }, '2026-09-15T00:00:00.000Z')).toContain('facts-2026-09-15');
   });
 });
+
+/**
+ * 锁的两条守则各自对应一次真实缺陷：取得不是原子的时，两个进程会同时以为自己独占；
+ * 释放不核对持有者时，被接管的旧持有者退出会删掉新持有者的锁。
+ */
+describe.each(BACKENDS)('写入锁 · %s', (_name, make) => {
+  it('接管之后，旧持有者的释放不得删掉新持有者的锁', async () => {
+    const s = make();
+    const stale = await s.lock('崩溃的进程');
+    const taken = await s.lock('接管者', 0);
+    await stale();
+    // 旧持有者已经退出。此刻锁仍归接管者所有，第三个写入者不得进入。
+    await expect(s.lock('第三个')).rejects.toThrow(/只允许一个写入者/);
+    await taken();
+    await expect(s.lock('第三个')).resolves.toBeTypeOf('function');
+  });
+});
