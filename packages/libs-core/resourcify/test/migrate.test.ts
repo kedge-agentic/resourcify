@@ -196,3 +196,63 @@ describe('新增一种声明', () => {
     expect(Object.keys(await ctx.store.kinds())).not.toContain('bad');
   });
 });
+
+/**
+ * 以下各条守的是一次独立审阅查出的迁移缺陷。共同点仍然是：迁移看起来成功了，
+ * 数据也完全合法，而结果是错的，且没有任何检查会报告。
+ */
+describe('审阅查出的缺陷', () => {
+  /** 指纹口径可以包含 key。按换 key 之前的那一份算，会留下一批对不上的指纹。 */
+  it('rekey 与 refingerprint 同时发生时，指纹按新 key 计算', async () => {
+    const WITH_KEY: KindSpec = { prefix: 'stp', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['key'] } };
+    const store = new MemoryStore({ step: WITH_KEY, other: { prefix: 'oth' } });
+    const ctx = await createContext(store, { now: () => new Date((clock += 1000)) });
+    const KK = new Kinds({ step: WITH_KEY });
+    const e: Entry = { id: KK.mintId('step'), key: '退款/01', kind: 'step', title: 't', data: { text: 'x' }, fingerprint: '' };
+    e.fingerprint = KK.fingerprintOf('step', e);
+    await store.entries('step').write([e]);
+
+    const next: KindSpec = { ...WITH_KEY, position: { segments: ['流程', '阶段', '步'] } };
+    const plan = await planMigration(ctx, { kind: 'step', next, keys: { [e.id]: ['退款', '初审', '01'] } });
+    await applyMigration(ctx, plan);
+
+    const after = (await store.entries('step').read())[0];
+    const expected = new Kinds({ step: next }).fingerprintOf('step', { ...after });
+    expect(after.key).toBe('退款/初审/01');
+    expect(after.fingerprint).toBe(expected);
+  });
+
+  it('改 lastOptional 不是安全变更：它改变 key 的合法形态，而已有的 key 不会随之调整', () => {
+    const tighten = planChanges({ ...STEP, position: { segments: ['流程', '步'], lastOptional: true } }, STEP);
+    expect(tierOf(tighten)).toBe('rekey');
+    expect(tighten[0].consequence).toMatch(/段数不足/);
+
+    const loosen = planChanges(STEP, { ...STEP, position: { segments: ['流程', '步'], lastOptional: true } });
+    expect(loosen[0].consequence).toMatch(/第二个 id/);
+  });
+
+  /** 声称「全部重算」而实际保留旧值，是最典型的静默错误。 */
+  it('新的指纹口径不由框架计算时，迁移被禁止而不是假装重算', async () => {
+    const ctx = await ctxWith([step('退款', '01', '第一步')]);
+    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, fingerprint: { external: '切片字节数' } } });
+    expect(plan.tier).toBe('forbidden');
+    expect(plan.blocked).toMatch(/不由框架计算/);
+    await expect(applyMigration(ctx, plan)).rejects.toThrow(/不能应用/);
+  });
+
+  it('计划生成之后注册表发生变化时，拒绝应用旧计划', async () => {
+    const ctx = await ctxWith([step('退款', '01', '第一步')]);
+    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, conflictPolicy: 'latest-effective' } });
+    // 计划与应用之间新增一条。它不在 rekey 映射里，也不在计划的任何一处统计中。
+    await ctx.store.entries('step').upsert(step('退款', '02', '后加的一步'));
+    await expect(applyMigration(ctx, plan)).rejects.toThrow(/计划生成之后发生了变化/);
+  });
+
+  it('按 id 指向该资源的提案同样被作废，载荷里没有 kind 也算', async () => {
+    const e = step('退款', '01', '第一步');
+    const ctx = await ctxWith([e]);
+    const p = await propose(ctx, { by: 'agent', items: [{ mode: 'advise', payload: { id: e.id, text: '只给了 id' } }] });
+    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, conflictPolicy: 'latest-effective' } });
+    expect(plan.supersedes).toEqual([p.proposal.id]);
+  });
+});

@@ -66,22 +66,31 @@ export function planChanges(before: KindSpec, after: KindSpec): MigrationChange[
   }
 
   if (!!before.position?.lastOptional !== !!after.position?.lastOptional) {
+    const toOptional = !!after.position?.lastOptional;
     out.push({
       field: 'position.lastOptional',
       from: !!before.position?.lastOptional,
-      to: !!after.position?.lastOptional,
-      tier: 'safe',
-      consequence: '只影响此后的校验，已有的 key 不变。由可选改为必填时，缺末段的旧条目将无法通过验收。',
+      to: toOptional,
+      // 不是安全变更：它改变的是 key 的合法形态，而已有的 key 不会随之调整。
+      tier: 'rekey',
+      consequence: toOptional
+        ? '由必填改为可选。此后同一逻辑位置省略末段会拼出另一个 key，从而生成第二个 id，两条在数据上都合法却指同一处。已有的 key 需要逐条核对。'
+        : '由可选改为必填。缺末段的旧条目在新声明下段数不足，既无法通过验收，也无法再被解析。这些条目需要补上末段。',
     });
   }
 
   if (!same(before.fingerprint, after.fingerprint)) {
+    // 框架只能重算 `fields` 形态的指纹。新声明是 external 或干脆没有时，指纹归判定规则提交，
+    // 迁移无从代劳；此时声称「全部重算」而实际保留旧值，是最典型的静默错误。
+    const computable = !!after.fingerprint?.fields?.length;
     out.push({
       field: 'fingerprint',
       from: before.fingerprint,
       to: after.fingerprint,
-      tier: 'refingerprint',
-      consequence: '全部指纹重算。记录了指纹的消费方会把整库判定为已修订，而这正是指纹应起的作用。',
+      tier: computable ? 'refingerprint' : 'forbidden',
+      consequence: computable
+        ? '全部指纹重算。记录了指纹的消费方会把整库判定为已修订，而这正是指纹应起的作用。'
+        : '新的指纹口径不由框架计算（external 或未声明），迁移无法代为重算。直接改会留下一批按旧口径算出的指纹，而没有任何检查会报告。请重新抽取这一种资源，由判定规则提交新的指纹。',
     });
   }
 

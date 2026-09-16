@@ -10,6 +10,8 @@ import { Kinds, type KindSpec, type Segment } from '../domain/kind.js';
 import { conflictsWith, planChanges, tierOf, type MigrationChange, type MigrationTier } from '../domain/migrate.js';
 import { indexable } from '../domain/companion.js';
 import type { Entry } from '../domain/entry.js';
+import type { ChangeMode } from '../domain/proposal.js';
+import { kindsTouched } from './apply.js';
 import { listProposals, supersedeProposals } from './proposal.js';
 import { Blocked, type Context } from './context.js';
 
@@ -56,6 +58,13 @@ export interface MigrationPlan {
   /** 非空时不能应用，内容是原因。 */
   blocked?: string;
   next: KindSpec;
+  /**
+   * 生成计划时的状态摘要：当时的类型声明，以及该资源全部条目的 id 与 key。
+   *
+   * 应用时重新算一遍并比对。不比对的话，计划与应用之间新增的条目不在 rekey 映射里，
+   * 会以旧形状的 key 留在新声明之下；而一份旧计划还会覆盖此间保存的声明。
+   */
+  base: string;
 }
 
 export interface MigrateInput {
@@ -101,9 +110,13 @@ export async function planMigration(ctx: Context, input: MigrateInput): Promise<
     }
   }
 
-  const refingerprint = changes.some((c) => c.tier === 'refingerprint') ? entries.length : 0;
+  // 指纹会变的不只是「指纹口径变了」这一种。口径里含 `key` 时，换了位置的那些条目指纹也会变。
+  // 漏掉这一种会留下一批按旧 key 算出的指纹，而下一次重新抽取会把它们全部判定为已修订。
+  const ruleChanged = changes.some((c) => c.tier === 'refingerprint');
+  const keyDependent = (input.next.fingerprint?.fields ?? []).some((f) => f === 'key' || f.startsWith('key:'));
+  const refingerprint = ruleChanged ? entries.length : keyDependent ? rekey.length : 0;
   const open = await listProposals(ctx);
-  const supersedes = open.filter((p) => touches(p.items, input.kind)).map((p) => p.id);
+  const supersedes = open.filter((p) => touches(ctx, p.items, input.kind)).map((p) => p.id);
 
   return {
     kind: input.kind,
@@ -115,12 +128,24 @@ export async function planMigration(ctx: Context, input: MigrateInput): Promise<
     supersedes,
     ...(blocked ? { blocked } : {}),
     next: input.next,
+    base: baselineOf(before, entries),
   };
 }
 
-/** 一份提案是否涉及某一种资源。载荷的形状按模式而异，因此只看它提到的 kind。 */
-function touches(items: ReadonlyArray<{ payload: Record<string, unknown> }>, kind: string): boolean {
-  return items.some((i) => i.payload.kind === kind);
+/** 声明与全部条目的位置。任一处发生变化，此前算出的计划就不再适用。 */
+function baselineOf(spec: KindSpec, entries: readonly Entry[]): string {
+  const rows = entries.map((e) => `${e.id}\t${e.key}`).sort();
+  return JSON.stringify({ spec, rows });
+}
+
+/**
+ * 一份提案是否涉及某一种资源。
+ *
+ * 只看 `payload.kind` 是不够的：`advise`、`retire`、`supersede` 这些模式的载荷里没有 kind，
+ * 只有 id，而它们同样会因声明变更而不再成立。
+ */
+function touches(ctx: Context, items: ReadonlyArray<{ mode: ChangeMode; payload: Record<string, unknown> }>, kind: string): boolean {
+  return items.some((i) => kindsTouched(ctx, i.mode, i.payload).includes(kind));
 }
 
 export interface MigrateResult {
@@ -141,6 +166,11 @@ export async function applyMigration(ctx: Context, plan: MigrationPlan): Promise
   const release = await ctx.store.lock('migrate');
   try {
     const declared = await ctx.store.kinds();
+    // 取得锁之后重新比对基线：计划与应用之间可能新增了条目，也可能有人改过声明。
+    const now = baselineOf(declared[plan.kind] ?? ({} as KindSpec), await ctx.store.entries(plan.kind).read());
+    if (now !== plan.base) {
+      throw new Blocked(`注册表在计划生成之后发生了变化（条目或类型声明）。请重新生成计划：resourcify migrate --kind ${plan.kind} --to <新声明.json>`);
+    }
     const next = { ...declared, [plan.kind]: plan.next };
     const kinds = new Kinds(next);
     await ctx.store.declareKinds(next);
@@ -148,10 +178,13 @@ export async function applyMigration(ctx: Context, plan: MigrationPlan): Promise
     const entries = await ctx.store.entries(plan.kind).read();
     const byId = new Map(plan.rekey.map((r) => [r.id, r.to]));
     const rewritten: Entry[] = entries.map((e) => {
-      const key = byId.get(e.id) ?? e.key;
       // id 不变。这是整次迁移的不变量：改的是位置与指纹口径，不是身份。
-      const fingerprint = plan.refingerprint && kinds.spec(plan.kind)?.fingerprint?.fields ? kinds.fingerprintOf(plan.kind, e) : e.fingerprint;
-      return { ...e, key, fingerprint };
+      const moved: Entry = { ...e, key: byId.get(e.id) ?? e.key };
+      // 先换 key 再算指纹：指纹口径可以包含 key，按换之前的那一份算会留下一批对不上的指纹。
+      // 只要口径是框架能算的，就无条件重算：内容没变时结果相同，而「忘了重算」这一类错误
+      // 不会留下任何痕迹，判断什么时候该算不如每次都算。
+      const computable = !!kinds.spec(plan.kind)?.fingerprint?.fields?.length;
+      return computable ? { ...moved, fingerprint: kinds.fingerprintOf(plan.kind, moved) } : moved;
     });
     if (plan.rekey.length || plan.refingerprint) {
       await ctx.store.entries(plan.kind).write(rewritten);

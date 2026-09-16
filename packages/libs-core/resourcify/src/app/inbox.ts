@@ -36,7 +36,9 @@ export async function unfiled(ctx: Context, scope: Scope = {}): Promise<Unfiled[
   const referenced = new Set([
     ...reg.entries.flatMap((e) => (e.sources ?? []).map((s) => s.sourceId)),
     ...facts.map((f) => f.evidence),
-    ...(marks.advisory ?? []).map((a) => a.evidence).filter((v): v is string => !!v),
+    // 只算范围内条目收到的警示。范围外条目的警示若引用了范围内的原件，会让这份原件从清单中
+    // 消失，而调用方由此可以察觉不可见那一侧的使用情况。
+    ...(marks.advisory ?? []).filter((a) => reg.entries.some((e) => e.id === a.id)).map((a) => a.evidence).filter((v): v is string => !!v),
   ]);
   return reg.entries
     .filter((e) => isOriginal(e) && !referenced.has(e.id) && status[e.id] !== 'retired' && !away.has(e.id))
