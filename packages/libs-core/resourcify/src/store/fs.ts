@@ -14,7 +14,7 @@
  * ponytail: 同步的 fs 调用包装为 Promise。注册表是文件，读取耗时为毫秒级；性能不足时换用 `fs/promises`，接口不变。
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fingerprint, type KindSpec } from '../domain/kind.js';
 import { compareKey, type Entry } from '../domain/entry.js';
@@ -162,19 +162,44 @@ export class FsStore implements Store {
     };
   }
 
+  /**
+   * 追加式日志，每行一条 JSON。
+   *
+   * 追加途中崩溃会在末尾留下不完整的一行。读取时只容忍这一种情况：末尾没有换行且无法解析的
+   * 一行被忽略，下一次追加前截掉它；末尾没有换行但能完整解析的一行保留，追加时先补换行。
+   * 中间的行损坏说明文件被改动过，照常报错。
+   */
   private log<T extends { at: string }>(rel: string): Log<T> {
     const p = join(this.root, rel);
+    const parseTail = (text: string): { lines: string[]; partial?: string } => {
+      const lines = text.split('\n');
+      const last = lines.pop() ?? '';
+      if (!last) return { lines };
+      try {
+        JSON.parse(last);
+        return { lines: [...lines, last] };
+      } catch {
+        return { lines, partial: last };
+      }
+    };
     return {
       append: async (items) => {
         if (!items.length) return;
         mkdirSync(dirname(p), { recursive: true });
-        appendFileSync(p, `${items.map((c) => JSON.stringify(c)).join('\n')}\n`);
+        let lead = '';
+        if (existsSync(p)) {
+          const raw = readFileSync(p);
+          if (raw.length && raw[raw.length - 1] !== 0x0a) {
+            if (parseTail(raw.toString('utf8')).partial === undefined) lead = '\n';
+            else truncateSync(p, raw.lastIndexOf(0x0a) + 1);
+          }
+        }
+        appendFileSync(p, `${lead}${items.map((c) => JSON.stringify(c)).join('\n')}\n`);
       },
       read: async (since) => {
         if (!existsSync(p)) return [];
-        return readFileSync(p, 'utf8')
-          .split('\n')
-          .filter(Boolean)
+        return parseTail(readFileSync(p, 'utf8'))
+          .lines.filter(Boolean)
           .map((l) => JSON.parse(l) as T)
           .filter((c) => !since || c.at >= since);
       },
@@ -184,14 +209,18 @@ export class FsStore implements Store {
   /**
    * 取得写入锁。
    *
-   * 用 `wx` 独占创建，不用「先读再写」：后者在两个进程同时看到锁不存在时会双双写入，
-   * 于是两个写入者都以为自己独占。独占创建把判断与写入合成一步，由文件系统保证。
+   * 锁文件连同内容一步建立：先把内容写进临时文件，再 `link` 到锁的路径。`link` 在目标已存在
+   * 时失败，判断与写入由文件系统合成一步；读者不会看到一个空的锁文件。锁文件为空或无法解析
+   * （旧版本或外部程序留下的）时同样视为被持有，失效时间按文件的修改时间计算。
    *
-   * 接管失效锁时先独占创建 `_lock.takeover`，持有它之后重新读取锁文件，只有其中仍是先前判定
-   * 失效的那一把（令牌相同）才删除。两个进程同时判定同一把锁失效时，后到者拿不到接管权；
-   * 拿到接管权时锁已经换成先到者新取得的那一把，令牌不同，于是不删除。
+   * 删除锁（释放、接管失效锁、清理遗留的接管标记）一律先 `rename` 到唯一的名字，再核对内容：
+   * 核对与删除之间锁可能已经换了持有者，直接按路径删除会删掉别人的锁。内容不符时放回原位。
+   * 放回之前的瞬间锁路径为空，第三个写入者可能恰好取得锁；这种情况下放回失败，报错说明。
    *
-   * 释放时先核对持有者令牌：这把锁可能已经被接管，此时文件属于另一个写入者。
+   * 接管失效锁时先取得 `_lock.takeover`，再按上面的方式核对锁文件仍是先前判定失效的那一份。
+   * 两个进程同时判定同一把锁失效时，后到者拿不到接管权。
+   *
+   * 锁没有心跳：一次写入持续超过 staleAfterMs 时会被判为失效（见 limitations.md）。
    */
   async lock(owner: string, staleAfterMs = 10 * 60 * 1000): Promise<Unlock> {
     const p = join(this.root, '_lock');
@@ -199,44 +228,94 @@ export class FsStore implements Store {
     mkdirSync(this.root, { recursive: true });
     const token = `${owner}#${process.pid}#${Math.random().toString(36).slice(2, 10)}`;
     const mine = JSON.stringify({ owner, token, at: new Date().toISOString() }, null, 2);
-    type Held = { owner: string; token: string; at: string };
+    type Held = { raw: string; owner?: string; at?: string; mtime: number };
 
     const create = (path: string): boolean => {
+      const tmp = tmpName(path);
+      writeFileSync(tmp, mine);
       try {
-        writeFileSync(path, mine, { flag: 'wx' });
+        linkSync(tmp, path);
         return true;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
         return false;
+      } finally {
+        rmSync(tmp, { force: true });
       }
     };
-    const isStale = (held: Held | undefined): boolean => !held || !(Date.now() - Date.parse(held.at) < staleAfterMs);
+    const read = (path: string): Held | undefined => {
+      try {
+        const raw = readFileSync(path, 'utf8');
+        const mtime = statSync(path).mtimeMs;
+        try {
+          const v = JSON.parse(raw) as { owner?: string; at?: string };
+          return { raw, owner: v.owner, at: v.at, mtime };
+        } catch {
+          return { raw, mtime };
+        }
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw e;
+      }
+    };
+    const startedAt = (h: Held): number => (h.at && !Number.isNaN(Date.parse(h.at)) ? Date.parse(h.at) : h.mtime);
+    const isStale = (h: Held): boolean => !(Date.now() - startedAt(h) < staleAfterMs);
+    const busy = (h: Held): Error =>
+      new Error(`注册表正被 ${h.owner ?? '未知写入者（锁文件内容不完整）'} 写入（自 ${new Date(startedAt(h)).toISOString()}）。同一时刻只允许一个写入者。`);
+    /** 内容仍为 raw 时删除 path。先改名再核对，不会删掉期间换了持有者的锁。 */
+    const removeIf = (path: string, raw: string): boolean => {
+      const aside = `${tmpName(path)}.aside`;
+      try {
+        renameSync(path, aside);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+        throw e;
+      }
+      if (readFileSync(aside, 'utf8') === raw) {
+        rmSync(aside, { force: true });
+        return true;
+      }
+      try {
+        linkSync(aside, path);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        process.stderr.write(`放回 ${path} 时它已被另一个写入者重新建立。可能有两个写入者同时持锁，请检查。\n`);
+      } finally {
+        rmSync(aside, { force: true });
+      }
+      return false;
+    };
 
-    if (!create(p)) {
-      const held = readJson<Held>(p);
-      if (!isStale(held)) throw new Error(`注册表正被 ${held!.owner} 写入（自 ${held!.at}）。同一时刻只允许一个写入者。`);
+    while (!create(p)) {
+      const held = read(p);
+      if (!held) continue; // 锁刚被释放，重新尝试
+      if (!isStale(held)) throw busy(held);
       if (!create(guard)) {
         // 另一个进程正在接管。接管标记本身也可能遗留（接管者崩溃），失效后才清除。
-        if (isStale(readJson<Held>(guard))) rmSync(guard, { force: true });
+        const g = read(guard);
+        if (g && isStale(g)) removeIf(guard, g.raw);
         throw new Error('另一个写入者正在接管失效的锁。请重试。');
       }
       try {
-        const again = readJson<Held>(p);
-        if (again && again.token !== held?.token) throw new Error(`注册表正被 ${again.owner} 写入（自 ${again.at}）。同一时刻只允许一个写入者。`);
         // 超时的锁视为持有它的进程已经消失。接管时把这件事说出来，而不是静默继续。
-        process.stderr.write(`接管一把已失效的锁：此前的持有者 ${held?.owner ?? '未知'} 自 ${held?.at ?? '未知时间'} 起未释放。\n`);
-        rmSync(p, { force: true });
+        if (!removeIf(p, held.raw)) {
+          const again = read(p);
+          if (again) throw busy(again);
+        } else {
+          process.stderr.write(`接管一把已失效的锁：此前的持有者 ${held.owner ?? '未知'} 自 ${new Date(startedAt(held)).toISOString()} 起未释放。\n`);
+        }
         if (!create(p)) throw new Error('接管失效的锁时被另一个写入者抢先。请重试。');
       } finally {
-        if (readJson<Held>(guard)?.token === token) rmSync(guard, { force: true });
+        removeIf(guard, mine);
       }
+      break;
     }
 
     let released = false;
     return async () => {
       if (released) return;
       released = true;
-      if (readJson<{ token?: string }>(p)?.token === token) rmSync(p, { force: true });
+      removeIf(p, mine);
     };
   }
 
