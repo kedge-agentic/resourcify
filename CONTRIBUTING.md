@@ -18,10 +18,10 @@ node scripts/review-check.mjs
 ## 仓库布局
 
 ```
-packages/libs-core/resourcify   核心包：domain / store / app / cli / http 四层
+packages/libs-core/resourcify   核心包：domain / store / app / cli / http 分层
 packages/mcp/resourcify-mcp     标准 MCP 服务
 packages/dsh/dsh-resourcify     DeepSeek Harness bundle，使用 pnpm 单独安装
-skills/                         七个 SKILL.md，同时是一个包
+skills/                         九个 SKILL.md，同时是一个包
 examples/                       自带语料的示例脚本，作为测试实际执行
 docs/                           guide 教程 · reference 参考 · contributing 贡献者文档 · rationale 设计理由
 scripts/                        发布与回归脚本

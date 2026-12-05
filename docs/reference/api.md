@@ -4,17 +4,17 @@
 
 ## REST
 
-`resourcify serve` 启动。指定 `--token` 时所有请求需要 `Authorization: Bearer <token>`，否则返回 401。`asOf` 参数必须是合法的 `YYYY-MM-DD`，否则返回 400。
+`resourcify serve` 启动。给出 `--kinds` 但其中没有任何 kind 时启动失败，空列表不表示「全部」。指定 `--token` 时所有请求需要 `Authorization: Bearer <token>`，否则返回 401。`asOf` 参数必须是合法的 `YYYY-MM-DD`，否则返回 400。
 
 | 接口 | 返回 |
 |---|---|
 | `GET /kinds` | `{ root, mounted: { [kind]: KindSpec }, count }` |
 | `GET /entries/<id>` | `{ entry, companion }`；未命中时 404，正文为 `{ result: "not-found" }` 或 `{ result: "out-of-scope", kind }` |
-| `GET /keys/<key>` | 同上，按位置查询 |
-| `GET /entries?kind=&keyPrefix=&limit=&cursor=` | `{ entries: [{ id, key, kind, title, fingerprint }], nextCursor }`，`limit` 上限 1000 |
+| `GET /keys/<key>?kind=<kind>` | `{ entry, companion }`，按位置查询。`kind` 必填，缺少时 400：key 只在 kind 内唯一。未命中时 404，正文为 `{ result: "not-found", kind, key }`；`kind` 已声明但不在挂载范围内时为 `{ result: "out-of-scope", kind, key }` |
+| `GET /entries?kind=&keyPrefix=&limit=&cursor=` | `{ entries: [{ id, key, kind, title, fingerprint }], nextCursor }`，按 kind 再按 key 排序；`nextCursor` 形如 `<kind>/<key>`；`limit` 为正整数，上限 1000，不合法时 400 |
 | `GET /containers/<id>/view?asOf=` | 现行视图 `{ container, asOf, items, removed }` |
 | `GET /find?q=` | 命中时 200，返回 `{ via, candidates }`；`not-covered` 时 400，正文 `{ code: "NOT_COVERED", result, because }`；`not-found` 时 404，正文含 `empty` |
-| `POST /fingerprints` `{ "ids": [] }` | `{ results: [{ id, fingerprint, status, supersededBy } \| { result, id }] }` |
+| `POST /fingerprints` `{ "ids": [] }` | `{ results: [{ id, fingerprint, status, supersededBy } \| { result, id }] }`；`ids` 不是字符串数组时 400 |
 | `GET /index/<kind>` | `{ kind, files }`；范围外的 kind 返回 404 |
 | `GET /index/<kind>/<路径>.tsv` | 索引文件正文，`text/tab-separated-values` |
 | `GET /changes?since=` | `{ changes: Change[] }`，只含挂载范围内的 kind |
@@ -51,7 +51,7 @@
 
 ## DeepSeek Harness
 
-`@kedge-agentic/dsh-resourcify` 注册五个工具：
+`@kedge-agentic/dsh-resourcify` 注册十个工具：
 
 | 工具 | 参数 | 返回 |
 |---|---|---|
@@ -78,6 +78,7 @@ reg.entries                                   // 挂载范围内的全部条目
 reg.mounted                                   // { [kind]: KindSpec }
 reg.evidenceIds                               // 范围内的 id 集合
 reg.get(id)                                   // { entry, companion } | Unreachable
+reg.getByKey(kind, key)                       // { entry, companion } | UnreachableKey；key 只在 kind 内唯一
 reg.view(id, asOf?)                           // CurrentView | Unreachable
 await reg.find(purpose, { log })              // FindResult；log 为 true 时记录未命中
 await reg.indexFiles(kind)                    // string[] | null（范围外）

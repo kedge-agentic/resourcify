@@ -18,6 +18,31 @@
 
 指纹算法的版本记录在注册表清单的 `fingerprintVersion` 中，不写进指纹的值。值上的版本前缀要与迁移命令、旧格式读取策略、`external` 指纹的处理一并落地，不单独引入。
 
+## 未发布
+
+### 破坏性变更
+
+- REST `GET /keys/<key>` 必须带 `?kind=<kind>`，缺少时返回 400。key 只在 kind 内唯一。未命中的正文改为 `{ result, kind, key }`，范围外的 kind 返回 `out-of-scope`。新增库 API `Registry.getByKey(kind, key)`。
+- REST `GET /entries` 按 kind 再按 key 排序，`nextCursor` 改为 `<kind>/<key>`；`limit` 不合法时返回 400。`POST /fingerprints` 的 `ids` 不是字符串数组时返回 400。
+- 给出挂载范围但为空列表（如 `--kinds ,`）时报错，不再当作「全部」。影响 `openRegistry`、`propose`、`listProposals`、CLI 的 `--kinds`、REST 与 MCP 服务。
+- `CompanionContext` 的 `byKey` 改为 `entries`（`indexEntries` 的结果）与 `containerKinds`；`directChildren` 增加第三个参数 `containerKinds`。祖先继承与直接下级只在容器 kind（段位是本 kind 段位真前缀的 kind，以及本 kind）中按「kind + key」查找。
+- `Closure` 增加 `ambiguous`；`Supersession` 增加 `cycle`、`ambiguous`。环不再静默截断，同一条目的多个继任者不再取最后一条。伴随信息增加 `ambiguousSuccessors`、`policyWinner`，视图条目增加 `alsoReplaces`。
+- `latest-effective` 按查询日期已生效各方的生效日期选出一条；缺少日期或并列时不选择。此前两侧都标注为策略选中。
+- 现行视图中，继任者在查询日期尚未生效时显示原条目，此前原条目被移除。
+- `decide` 的第六个参数改为 `{ at?, mintedIds? }`；`Decision` 增加 `id`。`supersededBy` 拒绝不存在的目标、成环与第二个继任者；新批内的位置冲突只接受 `skip`，不再按 key 回查注册表。
+- `Reconciliation` 增加 `kept`；`reconcile` 增加第四个参数 `keep`。`Marks` 增加 `kept`。
+- `find` 与 `evaluate` 增加可选参数 `status`：按材料用词扫描时跳过已注销条目。
+- 删除未使用的导出 `PROVENANCE_VALUES`。
+
+### 修正
+
+- `keep` 保留为现行条目：此后对账把它原样带入，不再判为无法配对，提交时不丢失。
+- 受阻轮次记下的 key → id 只保存新增条目，恢复时跳过已登记与已注销的 id。已注销的 id 不再带着新内容复活。
+- 文件写入改为临时文件加 rename；条目与索引目录先完整写入再切换，读者不会读到空目录。`commit` 按「变更记录（带批次标识）→ 条目 → 闭包 → 清空 minted」的顺序执行，中途失败时重新执行即可恢复，变更记录不重复。
+- 所有写入用例在写锁内执行（`withLock`）。接管失效锁时先取得 `_lock.takeover`，并核对锁文件仍是判定失效的那一把，不会删除别人刚取得的锁。
+- `reconcile --apply` 的注销与取代、`source add --supersedes` 都写入 `status` 变更记录。
+- `source add --supersedes` 先写状态再建索引，被取代的旧版不进入索引。
+
 ## 0.1.0
 
 首次发布。

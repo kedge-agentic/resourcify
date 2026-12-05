@@ -28,7 +28,7 @@
 
 | 页 | 内容 |
 |---|---|
-| [architecture.md](contributing/architecture.md) | 代码地图：四层结构、强制规则、存储端口、读取路径、包与依赖 |
+| [architecture.md](contributing/architecture.md) | 代码地图：分层结构、强制规则、存储端口、读取路径、包与依赖 |
 | [testing.md](contributing/testing.md) | 如何运行测试、各测试套件的覆盖范围、环境变量 |
 | [limitations.md](contributing/limitations.md) | 已知限制与未经验证的方面 |
 

@@ -108,9 +108,13 @@
   _derived/closure.json          传递闭包，可重建
   _derived/entry.json            入口层，可重建
   _changes/log.jsonl             变更记录
+  _lock                          写锁：持有者、令牌、取得时刻
+  _lock.takeover                 接管失效写锁时的短暂标记
 ```
 
 分片名中的文件系统保留字符替换为 `_`；分片只是存储单位，完整的 key 在条目和索引列中。
+
+文件写入先写同目录的临时文件再 rename。`<kind>/entries` 与 `<kind>/index` 整体替换时，新内容先写入 `<目录>.next`，再切换；切换中断时会留下 `<目录>.prev`，读取方读它，下一次写入先把它放回原位。
 
 ## 各类文件的格式
 
@@ -119,7 +123,7 @@
 | `<kind>/entries/*.json` | `{ schema: "resourcify/entries/1", kind, extractorVersion, entries: Entry[] }` |
 | `<kind>/index/*.tsv` | 首行列名 `id\tkey\ttitle\tfingerprint`；制表符与换行替换为空格 |
 | `relations.json` | `{ schema: "resourcify/relations/1", relations: [{ from, type, to, provenance, basis? }] }` |
-| `marks.json` | `{ status?: { [id]: "active" \| "retired" }, advisory?: [{ id, text, provenance, evidence?, at? }] }` |
+| `marks.json` | `{ status?: { [id]: "active" \| "retired" }, advisory?: [{ id, text, provenance, evidence?, at? }], kept?: { [id]: { reason, by?, at? } } }`。`kept` 记录裁定为 `keep` 的条目 |
 | `kg/store.json` | `{ schema: "resourcify/kg/1", facts: Fact[], entities: [{ id, name, aliases, provenance }] }` |
 | `_staging/<kind>.json` | `{ schema: "resourcify/staging/1", kind, extractorVersion, records: Staged[] }` |
 | `_staging/<kind>.resolved.json` | `{ schema: "resourcify/resolved/1", kind, extractorVersion, stagedFingerprint, entries: Entry[] }` |
@@ -127,10 +131,10 @@
 | `_pending/<kind>.json` | `{ schema: "resourcify/pending/1", kind, at, items: [{ key, reason, side, entries, nearby }] }` |
 | `_pending/facts.json` | `{ schema: "resourcify/fact-queue/1", nominations: [{ n, basis, provenance, evidence, at }] }` |
 | `_decisions/*.json` | 内容类：`{ schema: "resourcify/decision/1", kind, by, at, decisions }`；事实类：`{ schema: "resourcify/fact-decision/1", by, at, accepted }` |
-| `_derived/closure.json` | `{ schema: "resourcify/closure/1", superseded: { [id]: { target, chain } }, corrected: { [id]: id[] }, conflicts: { [id]: id[] } }` |
+| `_derived/closure.json` | `{ schema: "resourcify/closure/1", superseded: { [id]: { target, chain, cycle?, ambiguous? } }, ambiguous: { [id]: id[] }, corrected: { [id]: id[] }, conflicts: { [id]: id[] } }`。`ambiguous` 是有多个直接继任者的条目 |
 | `_derived/entry.json` | `{ aliases, axes, entrypoints }` |
 | `entry/misses.jsonl` | 每行 `{ purpose, path, result, at }` |
-| `_changes/log.jsonl` | 每行 `{ kind, id, key, what: "added" \| "fingerprint" \| "status" \| "source-added", at }` |
+| `_changes/log.jsonl` | 每行 `{ kind, id, key, what: "added" \| "fingerprint" \| "status" \| "source-added", at, batch? }`。`batch` 标识产生它的那一次 commit，重新执行同一次 commit 时不重复追加 |
 
 ## 存储端口
 

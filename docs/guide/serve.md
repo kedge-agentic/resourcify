@@ -8,7 +8,7 @@
 resourcify serve --registry /srv/registry --kinds sop-stage,sop-step --token <token> --port 8787
 ```
 
-- 不指定 `--kinds` 时挂载全部已声明的 kind。范围外的 id 返回 `out-of-scope`，与 `not-found` 区分。
+- 不指定 `--kinds` 时挂载全部已声明的 kind；给出 `--kinds` 但其中没有任何 kind 时启动失败。范围外的 id 返回 `out-of-scope`，与 `not-found` 区分。
 - `--token` 启用 Bearer 鉴权；不指定时不鉴权，只适用于本机与内网。隔离依靠挂载范围，不依靠 token。
 - 端口被占用时进程以非零退出码结束。每个请求重新读取注册表，`commit` 之后不需要重启。
 
@@ -30,7 +30,7 @@ curl -H 'Authorization: Bearer <token>' localhost:8787/entries/<id>
     "args": ["-y", "@kedge-agentic/resourcify-mcp", "--registry", "/srv/registry", "--kinds", "sop-stage,sop-step"] } } }
 ```
 
-使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有三个：`find`、`view`、`current-value`。远程传输与认证需要另行适配。
+使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有八个：`find`、`view`、`current-value`、`describe`、`inbox`、`audit`、`proposals`、`propose`。远程传输与认证需要另行适配。
 
 ## DeepSeek Harness
 
@@ -48,7 +48,7 @@ dsh plugin --profile web add @kedge-agentic/dsh-resourcify
     kinds: [sop-stage, sop-step]
 ```
 
-使用 `dsh web --dump-config | grep resourcify` 核对配置，然后向 Agent 提出一个注册表覆盖的问题。Agent 获得九个工具（`resourcify_find`、`resourcify_get`、`resourcify_view`、`resourcify_current_value`、`resourcify_nominate`、`resourcify_describe`、`resourcify_inbox`、`resourcify_proposals`、`resourcify_propose`）、一段系统提示词和九个 skill。一个组合对应一个注册表；另一类受众使用另一个 profile 或 agent preset。
+使用 `dsh web --dump-config | grep resourcify` 核对配置，然后向 Agent 提出一个注册表覆盖的问题。Agent 获得十个工具（`resourcify_find`、`resourcify_get`、`resourcify_view`、`resourcify_current_value`、`resourcify_nominate`、`resourcify_describe`、`resourcify_inbox`、`resourcify_audit`、`resourcify_proposals`、`resourcify_propose`）、一段系统提示词和九个 skill。一个组合对应一个注册表；另一类受众使用另一个 profile 或 agent preset。
 
 dsh 的 MCP 客户端只桥接工具，不呈现 `resource://` 与 `index://` 资源，因此在 dsh 中使用 bundle 而不是标准 MCP。详见 [packages/dsh/dsh-resourcify](../../packages/dsh/dsh-resourcify/README.zh.md)。
 
