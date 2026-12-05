@@ -67,7 +67,7 @@ function writeText(path: string, text: string): void {
 /**
  * 整个目录的替换。新内容先完整写入 `<dir>.next`，再依次 `dir → dir.prev`、`dir.next → dir`、
  * 删除 `dir.prev`。写入新内容时失败，现行目录不动；两次 rename 之间崩溃时，`liveDir` 读取
- * `dir.prev`，读者看到的始终是一份完整的目录，不会是空目录或半份内容。
+ * `dir.prev`。与之并发的读者经 `readDir` 读取，保证读到的是某一份完整的目录。
  */
 function replaceDir(dir: string, fill: (into: string) => void): void {
   recoverDir(dir);
@@ -98,7 +98,6 @@ function liveDir(dir: string): string {
 }
 
 function walk(dir: string, ext: string): string[] {
-  if (!existsSync(dir)) return [];
   const out: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.name.startsWith('.')) continue; // .DS_Store 等隐藏文件不是产物
@@ -107,6 +106,33 @@ function walk(dir: string, ext: string): string[] {
     else if (e.name.endsWith(ext)) out.push(p);
   }
   return out.sort();
+}
+
+const isMissing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === 'ENOENT';
+
+/**
+ * 读取一个会被整体替换的目录，得到某一份完整的内容。
+ *
+ * 读者不取写锁。列出文件名之后，写入者可能把目录改名为 `dir.prev`、换上新目录，于是读取
+ * 文件得到 ENOENT，或者前一半文件来自旧目录、后一半来自新目录。这里在读取前后各取一次
+ * 目录的 inode：改名保留 inode，换上的新目录 inode 不同。前后不一致或中途出现 ENOENT 时重读。
+ * `dir` 与 `dir.prev` 都不存在时，该目录尚未发布过内容（`dir.next` 可能正在首次写入），返回 empty。
+ */
+function readDir<T>(dir: string, read: (live: string) => T, empty: T): T {
+  let last: unknown;
+  for (let i = 0; i < 200; i++) {
+    const live = liveDir(dir);
+    try {
+      const before = statSync(live).ino;
+      const out = read(live);
+      if (statSync(live).ino === before) return out;
+    } catch (e) {
+      if (!isMissing(e)) throw e;
+      last = e;
+      if (!existsSync(dir) && !existsSync(`${dir}.prev`)) return empty;
+    }
+  }
+  throw last ?? new Error(`${dir} 在读取期间持续被替换，未能读到一份完整的内容。`);
 }
 
 const stamp = (at: string): string => at.replace(/[:.]/g, '-');
@@ -333,7 +359,8 @@ export class FsStore implements Store {
   entries(kind: string): EntriesDoc {
     const dir = join(this.root, kind, 'entries');
     return {
-      read: async () => walk(liveDir(dir), '.json').flatMap((f) => (JSON.parse(readFileSync(f, 'utf8')) as { entries: Entry[] }).entries),
+      read: async () =>
+        readDir(dir, (live) => walk(live, '.json').flatMap((f) => (JSON.parse(readFileSync(f, 'utf8')) as { entries: Entry[] }).entries), [] as Entry[]),
       write: async (entries, extractorVersion) => {
         // 产出目录由这里独占：整体替换，不留上一次的分片。
         const shards = byShard(entries);
@@ -371,17 +398,22 @@ export class FsStore implements Store {
         writeText(join(dir, `${shard}.tsv`), renderIndex([...siblings].sort(compareKey)));
         return shard;
       },
-      files: async () => {
-        const live = liveDir(dir);
-        return walk(live, '.tsv').map((p) => relative(live, p).split(sep).join('/'));
-      },
+      files: async () => readDir(dir, (live) => walk(live, '.tsv').map((p) => relative(live, p).split(sep).join('/')), [] as string[]),
       // 路径必须受到限制：注册表目录中还有 `_staging` 与裁定记录。
-      file: async (path) => {
-        const live = liveDir(dir);
-        const full = normalize(join(live, path));
-        if (!full.startsWith(live + sep) || !existsSync(full) || !statSync(full).isFile()) return null;
-        return readFileSync(full, 'utf8');
-      },
+      file: async (path) =>
+        readDir<string | null>(
+          dir,
+          (live) => {
+            const full = normalize(join(live, path));
+            if (!full.startsWith(live + sep)) return null;
+            if (!existsSync(full)) {
+              statSync(live); // 目录本身在读取期间被改名时抛 ENOENT 并重读，而不是答「不存在」
+              return null;
+            }
+            return statSync(full).isFile() ? readFileSync(full, 'utf8') : null;
+          },
+          null,
+        ),
     };
   }
 

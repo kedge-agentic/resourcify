@@ -6,6 +6,8 @@
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FsStore } from '../src/store/fs.js';
 
@@ -71,4 +73,60 @@ describe('写锁', () => {
     expect(readFileSync(join(dir, '_lock'), 'utf8')).toBe(other);
     expect(readdirSync(dir).filter((n) => n.startsWith('_lock'))).toEqual(['_lock']);
   });
+});
+
+describe('目录切换时的并发读取', () => {
+  // 写入方用构建产物在另一个线程中反复整体替换目录；读取方用源码中的读取路径。
+  // 读取不得抛出 ENOENT，也不得读到两个版本混在一起的内容。
+  it('整体替换与读取并发时，读者始终读到一份完整的条目与索引', async () => {
+    const s = fsStore();
+    const N = 40;
+    const make = (v: string) =>
+      Array.from({ length: N }, (_, i) => ({ id: `stp_${i}`, key: `A/${String(i).padStart(2, '0')}`, kind: 'step', title: v, fingerprint: v, data: { text: v } }));
+    await s.entries('step').write(make('v0'));
+    await s.index('step').build(make('v0'));
+    const dist = pathToFileURL(join(__dirname, '..', 'dist', 'store', 'fs.js')).href;
+    const worker = new Worker(
+      `const { workerData, parentPort } = require('node:worker_threads');
+       import(workerData.dist).then(async ({ FsStore }) => {
+         const s = new FsStore(workerData.dir);
+         const end = Date.now() + workerData.ms;
+         let n = 0;
+         while (Date.now() < end) {
+           const v = 'v' + (++n);
+           const list = Array.from({ length: workerData.N }, (_, i) => ({ id: 'stp_' + i, key: 'A/' + String(i).padStart(2, '0'), kind: 'step', title: v, fingerprint: v, data: { text: v } }));
+           await s.entries('step').write(list);
+           await s.index('step').build(list);
+         }
+         parentPort.postMessage(n);
+       });`,
+      { eval: true, workerData: { dist, dir, N, ms: 1500 } },
+    );
+    const done = new Promise<number>((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.once('error', reject);
+    });
+    let finished = false;
+    void done.then(() => (finished = true), () => (finished = true));
+    const errors: string[] = [];
+    let reads = 0;
+    while (!finished) {
+      try {
+        const entries = await s.entries('step').read();
+        if (entries.length !== N) errors.push(`条目数 ${entries.length}`);
+        if (new Set(entries.map((e) => e.fingerprint)).size !== 1) errors.push('条目混有两个版本');
+        const files = await s.index('step').files();
+        if (files.length !== N) errors.push(`索引文件数 ${files.length}`);
+        if ((await s.index('step').file('A/07.tsv')) === null) errors.push('索引文件读不到');
+      } catch (e) {
+        errors.push((e as Error).message);
+      }
+      reads++;
+      await new Promise((r) => setImmediate(r));
+    }
+    const writes = await done;
+    expect(writes).toBeGreaterThan(5);
+    expect(reads).toBeGreaterThan(5);
+    expect([...new Set(errors)]).toEqual([]);
+  }, 10_000);
 });
