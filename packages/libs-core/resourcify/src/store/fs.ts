@@ -14,10 +14,10 @@
  * ponytail: 同步的 fs 调用包装为 Promise。注册表是文件，读取耗时为毫秒级；性能不足时换用 `fs/promises`，接口不变。
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fingerprint, type KindSpec } from '../domain/kind.js';
-import type { Entry } from '../domain/entry.js';
+import { compareKey, type Entry } from '../domain/entry.js';
 import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
@@ -37,14 +37,64 @@ export function byteFingerprint(path: string): { hash: string; extent: number } 
 
 const readJson = <T>(p: string): T | undefined => (existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as T) : undefined);
 
-export function writeJson(path: string, value: unknown): void {
+/** 唯一的临时名后缀。同一目录下的临时文件与正式文件同盘，rename 才是原子的。 */
+const tmpName = (path: string): string => `${path}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * 原子写入：先写临时文件，再 rename 覆盖。读者要么读到旧的一份，要么读到新的一份，
+ * 不会读到写了一半的文件；写入中途失败时旧文件保持不变。
+ */
+function writeAtomic(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+  const tmp = tmpName(path);
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+export function writeJson(path: string, value: unknown): void {
+  writeAtomic(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 function writeText(path: string, text: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text.endsWith('\n') ? text : `${text}\n`);
+  writeAtomic(path, text.endsWith('\n') ? text : `${text}\n`);
+}
+
+/**
+ * 整个目录的替换。新内容先完整写入 `<dir>.next`，再依次 `dir → dir.prev`、`dir.next → dir`、
+ * 删除 `dir.prev`。写入新内容时失败，现行目录不动；两次 rename 之间崩溃时，`liveDir` 读取
+ * `dir.prev`，读者看到的始终是一份完整的目录，不会是空目录或半份内容。
+ */
+function replaceDir(dir: string, fill: (into: string) => void): void {
+  recoverDir(dir);
+  const next = `${dir}.next`;
+  const prev = `${dir}.prev`;
+  rmSync(next, { recursive: true, force: true });
+  mkdirSync(next, { recursive: true });
+  try {
+    fill(next);
+  } catch (e) {
+    rmSync(next, { recursive: true, force: true });
+    throw e;
+  }
+  rmSync(prev, { recursive: true, force: true });
+  if (existsSync(dir)) renameSync(dir, prev);
+  renameSync(next, dir);
+  rmSync(prev, { recursive: true, force: true });
+}
+
+/** 上一次替换在两次 rename 之间中断：把 `dir.prev` 放回原位，再继续写入。 */
+function recoverDir(dir: string): void {
+  if (!existsSync(dir) && existsSync(`${dir}.prev`)) renameSync(`${dir}.prev`, dir);
+}
+
+/** 读者使用的目录。现行目录不存在而 `dir.prev` 存在时，读取后者：那是替换中断前的完整内容。 */
+function liveDir(dir: string): string {
+  return !existsSync(dir) && existsSync(`${dir}.prev`) ? `${dir}.prev` : dir;
 }
 
 function walk(dir: string, ext: string): string[] {
@@ -89,7 +139,7 @@ export class FsStore implements Store {
       join('_derived', 'closure.json'),
       () => EMPTY_CLOSURE,
       (v) => ({ schema: 'resourcify/closure/1', ...v }),
-      (r: Partial<Closure>) => ({ superseded: r.superseded ?? {}, corrected: r.corrected ?? {}, conflicts: r.conflicts ?? {} }),
+      (r: Partial<Closure>) => ({ superseded: r.superseded ?? {}, ambiguous: r.ambiguous ?? {}, corrected: r.corrected ?? {}, conflicts: r.conflicts ?? {} }),
     );
     this.nominations = this.doc<Nomination[]>(join('entry', 'nominations.json'), () => []);
     this.adopted = this.doc<Nomination[]>(join('entry', 'adopted.json'), () => []);
@@ -137,42 +187,55 @@ export class FsStore implements Store {
    * 用 `wx` 独占创建，不用「先读再写」：后者在两个进程同时看到锁不存在时会双双写入，
    * 于是两个写入者都以为自己独占。独占创建把判断与写入合成一步，由文件系统保证。
    *
-   * 释放时先核对持有者令牌。此前的实现无条件删除，因此一把被接管的旧锁在旧持有者退出时
-   * 会把新持有者的锁一并删掉，第三个写入者随即进入。
+   * 接管失效锁时先独占创建 `_lock.takeover`，持有它之后重新读取锁文件，只有其中仍是先前判定
+   * 失效的那一把（令牌相同）才删除。两个进程同时判定同一把锁失效时，后到者拿不到接管权；
+   * 拿到接管权时锁已经换成先到者新取得的那一把，令牌不同，于是不删除。
+   *
+   * 释放时先核对持有者令牌：这把锁可能已经被接管，此时文件属于另一个写入者。
    */
   async lock(owner: string, staleAfterMs = 10 * 60 * 1000): Promise<Unlock> {
     const p = join(this.root, '_lock');
+    const guard = join(this.root, '_lock.takeover');
     mkdirSync(this.root, { recursive: true });
     const token = `${owner}#${process.pid}#${Math.random().toString(36).slice(2, 10)}`;
     const mine = JSON.stringify({ owner, token, at: new Date().toISOString() }, null, 2);
+    type Held = { owner: string; token: string; at: string };
 
-    const take = (): boolean => {
+    const create = (path: string): boolean => {
       try {
-        writeFileSync(p, mine, { flag: 'wx' });
+        writeFileSync(path, mine, { flag: 'wx' });
         return true;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
         return false;
       }
     };
+    const isStale = (held: Held | undefined): boolean => !held || !(Date.now() - Date.parse(held.at) < staleAfterMs);
 
-    if (!take()) {
-      const held = readJson<{ owner: string; token: string; at: string }>(p);
-      const age = held ? Date.now() - Date.parse(held.at) : Number.POSITIVE_INFINITY;
-      if (held && age < staleAfterMs) {
-        throw new Error(`注册表正被 ${held.owner} 写入（自 ${held.at}）。同一时刻只允许一个写入者。`);
+    if (!create(p)) {
+      const held = readJson<Held>(p);
+      if (!isStale(held)) throw new Error(`注册表正被 ${held!.owner} 写入（自 ${held!.at}）。同一时刻只允许一个写入者。`);
+      if (!create(guard)) {
+        // 另一个进程正在接管。接管标记本身也可能遗留（接管者崩溃），失效后才清除。
+        if (isStale(readJson<Held>(guard))) rmSync(guard, { force: true });
+        throw new Error('另一个写入者正在接管失效的锁。请重试。');
       }
-      // 超时的锁视为持有它的进程已经消失。接管时把这件事说出来，而不是静默继续。
-      process.stderr.write(`接管一把已失效的锁：此前的持有者 ${held?.owner ?? '未知'} 自 ${held?.at ?? '未知时间'} 起未释放。\n`);
-      rmSync(p, { force: true });
-      if (!take()) throw new Error('接管失效的锁时被另一个写入者抢先。请重试。');
+      try {
+        const again = readJson<Held>(p);
+        if (again && again.token !== held?.token) throw new Error(`注册表正被 ${again.owner} 写入（自 ${again.at}）。同一时刻只允许一个写入者。`);
+        // 超时的锁视为持有它的进程已经消失。接管时把这件事说出来，而不是静默继续。
+        process.stderr.write(`接管一把已失效的锁：此前的持有者 ${held?.owner ?? '未知'} 自 ${held?.at ?? '未知时间'} 起未释放。\n`);
+        rmSync(p, { force: true });
+        if (!create(p)) throw new Error('接管失效的锁时被另一个写入者抢先。请重试。');
+      } finally {
+        if (readJson<Held>(guard)?.token === token) rmSync(guard, { force: true });
+      }
     }
 
     let released = false;
     return async () => {
       if (released) return;
       released = true;
-      // 只删自己那一把：这把锁可能已经被接管，此时文件属于另一个写入者。
       if (readJson<{ token?: string }>(p)?.token === token) rmSync(p, { force: true });
     };
   }
@@ -191,19 +254,22 @@ export class FsStore implements Store {
   entries(kind: string): EntriesDoc {
     const dir = join(this.root, kind, 'entries');
     return {
-      read: async () => walk(dir, '.json').flatMap((f) => (JSON.parse(readFileSync(f, 'utf8')) as { entries: Entry[] }).entries),
+      read: async () => walk(liveDir(dir), '.json').flatMap((f) => (JSON.parse(readFileSync(f, 'utf8')) as { entries: Entry[] }).entries),
       write: async (entries, extractorVersion) => {
-        rmSync(dir, { recursive: true, force: true }); // 产出目录由这里独占：先清空，再写入
+        // 产出目录由这里独占：整体替换，不留上一次的分片。
         const shards = byShard(entries);
-        for (const [shard, list] of shards) writeJson(join(dir, `${shard}.json`), entriesFile(kind, list, extractorVersion));
+        replaceDir(dir, (into) => {
+          for (const [shard, list] of shards) writeJson(join(into, `${shard}.json`), entriesFile(kind, list, extractorVersion));
+        });
         return shards.size;
       },
       upsert: async (entry, extractorVersion) => {
+        recoverDir(dir);
         const shard = shardOf(entry.key);
         const file = join(dir, `${shard}.json`);
         const current = readJson<{ entries: Entry[] }>(file)?.entries ?? [];
         const rest = current.filter((e) => e.id !== entry.id && e.key !== entry.key);
-        writeJson(file, entriesFile(kind, [...rest, entry].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), extractorVersion));
+        writeJson(file, entriesFile(kind, [...rest, entry].sort(compareKey), extractorVersion));
         return { shard, created: rest.length === current.length };
       },
     };
@@ -213,22 +279,28 @@ export class FsStore implements Store {
     const dir = join(this.root, kind, 'index');
     return {
       build: async (entries) => {
-        rmSync(dir, { recursive: true, force: true });
         const shards = byShard(entries);
-        for (const [shard, list] of shards) writeText(join(dir, `${shard}.tsv`), renderIndex(list));
+        replaceDir(dir, (into) => {
+          for (const [shard, list] of shards) writeText(join(into, `${shard}.tsv`), renderIndex(list));
+        });
         return shards.size;
       },
       upsert: async (entry, all) => {
+        recoverDir(dir);
         const shard = shardOf(entry.key);
         const siblings = all.filter((e) => shardOf(e.key) === shard);
-        writeText(join(dir, `${shard}.tsv`), renderIndex([...siblings].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))));
+        writeText(join(dir, `${shard}.tsv`), renderIndex([...siblings].sort(compareKey)));
         return shard;
       },
-      files: async () => walk(dir, '.tsv').map((p) => relative(dir, p).split(sep).join('/')),
+      files: async () => {
+        const live = liveDir(dir);
+        return walk(live, '.tsv').map((p) => relative(live, p).split(sep).join('/'));
+      },
       // 路径必须受到限制：注册表目录中还有 `_staging` 与裁定记录。
       file: async (path) => {
-        const full = normalize(join(dir, path));
-        if (!full.startsWith(dir + sep) || !existsSync(full) || !statSync(full).isFile()) return null;
+        const live = liveDir(dir);
+        const full = normalize(join(live, path));
+        if (!full.startsWith(live + sep) || !existsSync(full) || !statSync(full).isFile()) return null;
         return readFileSync(full, 'utf8');
       },
     };

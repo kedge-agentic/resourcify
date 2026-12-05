@@ -37,6 +37,8 @@ export interface Reconciliation<T extends Reconcilable> {
   unchanged: Array<T & { id: string }>;
   modified: Array<{ before: T & { id: string }; after: T & { id: string } }>;
   added: Array<T & { id: string }>;
+  /** 旧批存在、新批不存在，但已裁定为 `keep` 的记录：保留为现行条目，原样带入。 */
+  kept: Array<T & { id: string }>;
   /** 需要人工判断的记录。非空时应阻止流程继续。 */
   unmatched: Array<Discrepancy<T>>;
 }
@@ -57,8 +59,8 @@ function groupByKey<T extends Reconcilable>(items: readonly T[]): Map<string, T[
  * `previous` 传入空数组即表示第一次抽取：全部记录为 `added`，但同批内的位置冲突仍然进入
  * `unmatched`。位置冲突说明段位不足，需补充缺少的段，不应以哈希作为补救手段。
  */
-export function reconcile<T extends Reconcilable>(previous: readonly T[], next: readonly T[], mint: () => string): Reconciliation<T> {
-  const out: Reconciliation<T> = { unchanged: [], modified: [], added: [], unmatched: [] };
+export function reconcile<T extends Reconcilable>(previous: readonly T[], next: readonly T[], mint: () => string, keep: (before: T & { id: string }) => boolean = () => false): Reconciliation<T> {
+  const out: Reconciliation<T> = { unchanged: [], modified: [], added: [], kept: [], unmatched: [] };
   const nextByKey = groupByKey(next);
   const prevByKey = groupByKey(previous);
 
@@ -91,7 +93,11 @@ export function reconcile<T extends Reconcilable>(previous: readonly T[], next: 
 
   for (const [key, entries] of prevByKey) {
     if (entries.length > 1) continue; // 已作为 duplicate 报告
-    if (!nextByKey.has(key)) out.unmatched.push({ key, reason: 'missing', side: 'previous', entries });
+    if (nextByKey.has(key)) continue;
+    const before = entries[0];
+    // 已裁定为 keep：人工判断这一条仍然有效，原样带入，不再每轮重新报告。
+    if (before.id && keep(before as T & { id: string })) out.kept.push(before as T & { id: string });
+    else out.unmatched.push({ key, reason: 'missing', side: 'previous', entries });
   }
   return out;
 }
@@ -103,11 +109,11 @@ export function hasDiscrepancies<T extends Reconcilable>(r: Reconciliation<T>): 
 
 /** 配对成功的三组合并为一个列表，即需要写入的那一批。 */
 export function resolvedOf<T extends Reconcilable>(r: Reconciliation<T>): Array<T & { id: string }> {
-  return [...r.unchanged, ...r.modified.map((m) => m.after), ...r.added];
+  return [...r.unchanged, ...r.modified.map((m) => m.after), ...r.added, ...r.kept];
 }
 
 export function summaryLine<T extends Reconcilable>(r: Reconciliation<T>): string {
-  return `未变 ${r.unchanged.length} · 已修订 ${r.modified.length} · 新增 ${r.added.length} · 无法配对 ${r.unmatched.length}`;
+  return `未变 ${r.unchanged.length} · 已修订 ${r.modified.length} · 新增 ${r.added.length}${r.kept.length ? ` · 保留 ${r.kept.length}` : ''} · 无法配对 ${r.unmatched.length}`;
 }
 
 /**

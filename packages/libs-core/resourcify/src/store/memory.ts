@@ -5,7 +5,7 @@
  * 逻辑路径与文件系统实现一一对应，因此 `index://` 的 URI 在两个后端上相同。
  */
 import { fingerprint, type KindSpec } from '../domain/kind.js';
-import type { Entry } from '../domain/entry.js';
+import { compareKey, type Entry } from '../domain/entry.js';
 import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
@@ -118,7 +118,7 @@ export class MemoryStore implements Store {
         const key = `${prefix}${shard}.json`;
         const current = (this.docs.get(key) as { entries: Entry[] } | undefined)?.entries ?? [];
         const rest = current.filter((e) => e.id !== entry.id && e.key !== entry.key);
-        this.docs.set(key, clone(entriesFile(kind, [...rest, entry].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), extractorVersion)));
+        this.docs.set(key, clone(entriesFile(kind, [...rest, entry].sort(compareKey), extractorVersion)));
         return { shard, created: rest.length === current.length };
       },
     };
@@ -136,7 +136,7 @@ export class MemoryStore implements Store {
       upsert: async (entry, all) => {
         const shard = shardOf(entry.key);
         const siblings = all.filter((e) => shardOf(e.key) === shard);
-        this.docs.set(`${prefix}${shard}.tsv`, renderIndex([...siblings].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))));
+        this.docs.set(`${prefix}${shard}.tsv`, renderIndex([...siblings].sort(compareKey)));
         return shard;
       },
       files: async () => this.shards(prefix).map((k) => k.slice(prefix.length)),

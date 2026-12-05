@@ -62,3 +62,21 @@ export interface Staged extends Omit<Entry, 'id'> {
   id?: string;
   origin?: string;
 }
+
+/** 按 key 的字典序比较。排序条目时统一使用它。 */
+export const compareKey = (a: { key: string }, b: { key: string }): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+/**
+ * 按 id 与按「kind + key」查找条目。key 只在 kind 内唯一，因此按 key 查找必须同时给出 kind。
+ * 所有按 key 查找的地方都经由它，不各自建立 `Map<key, Entry>`。
+ */
+export interface EntryIndex {
+  byId: ReadonlyMap<string, Entry>;
+  at(kind: string, key: string): Entry | undefined;
+}
+
+export function indexEntries(all: readonly Entry[]): EntryIndex {
+  const byId = new Map(all.map((e) => [e.id, e]));
+  const byKindKey = new Map(all.map((e) => [`${e.kind}\u0000${e.key}`, e]));
+  return { byId, at: (kind, key) => byKindKey.get(`${kind}\u0000${key}`) };
+}

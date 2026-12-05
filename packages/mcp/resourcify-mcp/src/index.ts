@@ -57,7 +57,8 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
   // 每次调用重新打开注册表。`commit` 之后不需要重启，下一次调用读取到的即是新内容。
   const open = () => openRegistry(opts.root, { kinds: opts.kinds });
   const openCtx = () => openContext(opts.root);
-  const scope: Scope = opts.kinds?.length ? { kinds: opts.kinds } : {};
+  // 空列表不是「全部」：openRegistry 与提案共用 assertScope，范围为空时启动即报错。
+  const scope: Scope = opts.kinds ? { kinds: opts.kinds } : {};
   const mounted = Object.keys((await open()).mounted);
 
   server.registerResource(

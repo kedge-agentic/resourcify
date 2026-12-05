@@ -6,12 +6,12 @@
  * 挂载范围也在这里判断：事实、变更、候选、索引全部按范围过滤，门面上没有第二处判断。
  */
 import type { KindSpec } from '../domain/kind.js';
-import type { Entry } from '../domain/entry.js';
+import { indexEntries, type Entry } from '../domain/entry.js';
 import { companionOf, currentView, type Companion, type CompanionContext, type CurrentView } from '../domain/companion.js';
 import { find, type FindResult } from '../domain/findability.js';
 import { currentValue, visibleFacts, type Fact } from '../domain/facts.js';
 import { nominationInScope, sortNominations, type Change, type Nominated } from '../domain/support.js';
-import { stamp, type Context } from './context.js';
+import { stamp, withLock, type Context } from './context.js';
 
 /**
  * I7 · 隔离依据类型实现，不依据过滤实现。一个挂载范围对应一组 kind。
@@ -25,6 +25,17 @@ export interface Scope {
 
 export type Unreachable = { result: 'not-found'; id: string } | { result: 'out-of-scope'; id: string; kind: string };
 
+/** 按位置查询未命中。`kind` 已声明但不在挂载范围内时返回 `out-of-scope`。 */
+export type UnreachableKey = { result: 'not-found'; kind: string; key: string } | { result: 'out-of-scope'; kind: string; key: string };
+
+/**
+ * 挂载范围给出但为空列表时报错。空列表不是「全部」：把它当作全部，等于让一个本应什么都
+ * 看不到的实例看到全部内容，并且写入路径会跳过范围检查。
+ */
+export function assertScope(scope: Scope = {}): void {
+  if (scope.kinds && scope.kinds.length === 0) throw new Error('挂载范围为空：--kinds 给出了参数，但没有任何 kind。不指定 --kinds 表示挂载全部。');
+}
+
 export interface Registry {
   root: string;
   entries: Entry[];
@@ -34,6 +45,8 @@ export interface Registry {
   evidenceIds: ReadonlySet<string>;
   /** I4 · 条目与伴随信息在同一个返回中。取不到时返回带类型的空结果，不返回 null。 */
   get(id: string): { entry: Entry; companion: Companion } | Unreachable;
+  /** 按位置取得。key 只在 kind 内唯一，因此必须给出 kind。 */
+  getByKey(kind: string, key: string): { entry: Entry; companion: Companion } | UnreachableKey;
   /** S4 · 现行视图。 */
   view(id: string, asOf?: string): CurrentView | Unreachable;
   /** 入口层 · 从任务的用词出发。空结果区分 not-covered 与 not-found（S5）。 */
@@ -58,6 +71,7 @@ export interface Registry {
  */
 export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Registry> {
   const { store, kinds } = ctx;
+  assertScope(scope);
   const declared = kinds.toJSON();
   const mountedNames = scope.kinds ?? Object.keys(declared);
   for (const k of mountedNames) {
@@ -71,13 +85,14 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
 
   const [lists, closure, marks] = await Promise.all([Promise.all(mountedNames.map((k) => store.entries(k).read())), store.closure.read(), store.marks.read()]);
   const entries = lists.flat();
-  const byId = new Map(entries.map((e) => [e.id, e]));
-  const byKey = new Map(entries.map((e) => [e.key, e]));
+  const index = indexEntries(entries);
+  const byId = index.byId;
   const evidenceIds = new Set(entries.map((e) => e.id));
   const cctx = (kind?: string, asOf?: string): CompanionContext => ({
     closure,
     marks,
-    byKey,
+    entries: index,
+    containerKinds: (k) => kinds.containerKinds(k),
     conflictPolicy: kind ? (kinds.spec(kind)?.conflictPolicy ?? 'none') : 'none',
     asOf,
   });
@@ -93,13 +108,18 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
       // 无类型的空结果会使 Agent 转而依据模型自身的知识作答，且不声明这一点。
       return hit ? { entry: hit, companion: companionOf(hit, cctx(hit.kind)) } : outOfScope(id);
     },
+    getByKey(kind, key) {
+      if (declared[kind] && !(kind in mounted)) return { result: 'out-of-scope', kind, key };
+      const hit = index.at(kind, key);
+      return hit ? { entry: hit, companion: companionOf(hit, cctx(hit.kind)) } : { result: 'not-found', kind, key };
+    },
     view(id, asOf) {
       const hit = byId.get(id);
       return hit ? currentView(hit, entries, cctx(hit.kind, asOf)) : outOfScope(id);
     },
     async find(purpose, opts = {}) {
       const [layer, coverage] = await Promise.all([store.layer.read(), store.coverage.read()]);
-      const r = find(purpose, layer, entries, coverage);
+      const r = find(purpose, layer, entries, coverage, marks.status);
       // 未命中记录同时是 curate-entry 的输入。是否记录由调用方决定。
       if (opts.log && r.empty?.result === 'not-found') await store.misses.append([{ purpose, path: ['find'], result: 'not-found', at: stamp(ctx) }]);
       return r;
@@ -110,11 +130,12 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     currentValue: async (subject, attribute, asOf) => currentValue(await store.kg.read(), subject, attribute, asOf, evidenceIds),
     changes: async (since) => (await store.changes.read(since)).filter((c) => c.kind in mounted),
     nominations: async () => sortNominations((await store.factQueue.read()).filter(inScope)),
-    async nominate(items) {
-      const at = stamp(ctx);
-      const queue = [...(await store.factQueue.read()), ...items.map((x) => ({ n: x.n, basis: x.basis, provenance: x.provenance, evidence: x.evidence, at }))];
-      await store.factQueue.write(queue);
-      return { accepted: items.length, queued: queue.filter(inScope).length };
-    },
+    nominate: (items) =>
+      withLock(ctx, 'nominate', async () => {
+        const at = stamp(ctx);
+        const queue = [...(await store.factQueue.read()), ...items.map((x) => ({ n: x.n, basis: x.basis, provenance: x.provenance, evidence: x.evidence, at }))];
+        await store.factQueue.write(queue);
+        return { accepted: items.length, queued: queue.filter(inScope).length };
+      }),
   };
 }

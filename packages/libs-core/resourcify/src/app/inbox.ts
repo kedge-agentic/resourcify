@@ -15,7 +15,7 @@
  */
 import type { Entry } from '../domain/entry.js';
 import { openRegistry, type Scope } from './query.js';
-import type { Context } from './context.js';
+import { withLock, type Context } from './context.js';
 
 /** 原件没有 `sources`，派生条目一定有（验收的 V05 要求）。据此区分，不依赖 kind 的命名。 */
 export const isOriginal = (e: Entry): boolean => !e.sources?.length;
@@ -51,7 +51,11 @@ export async function unfiled(ctx: Context, scope: Scope = {}): Promise<Unfiled[
  * 原件条目本身不变，仍然按 id 取得到；改变的只是它不再出现在未归档清单中。
  * 理由是必填的：只进不出的清单等于没有清单，而没有理由的排除等于悄悄遗忘。
  */
-export async function dismiss(ctx: Context, input: { id: string; basis: string }): Promise<{ id: string; total: number }> {
+export function dismiss(ctx: Context, input: { id: string; basis: string }): Promise<{ id: string; total: number }> {
+  return withLock(ctx, 'inbox dismiss', (locked) => dismissLocked(locked, input));
+}
+
+async function dismissLocked(ctx: Context, input: { id: string; basis: string }): Promise<{ id: string; total: number }> {
   if (!input.basis.trim()) throw new Error('缺少 --basis。决定不建模同样是决定，理由必须写得下来。');
   const reg = await openRegistry(ctx);
   const hit = reg.entries.find((e) => e.id === input.id);

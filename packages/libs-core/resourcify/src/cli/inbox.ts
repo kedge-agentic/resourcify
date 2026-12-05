@@ -1,12 +1,12 @@
 /** 未归档清单的呈现。 */
 import { dismiss, unfiled } from '../app/inbox.js';
 import { openContext } from '../open.js';
-import { all, need, type Command } from './args.js';
+import { all, kindsFlag, need, type Command } from './args.js';
 
 export const cmdInbox: Command = async (root, a) => {
   const ctx = await openContext(root);
   const sub = a._[1];
-  const kinds = all(a, 'kinds').flatMap((v) => v.split(',')).filter(Boolean);
+  const kinds = kindsFlag(a);
 
   if (sub === 'dismiss') {
     const id = a._[2];
@@ -18,7 +18,7 @@ export const cmdInbox: Command = async (root, a) => {
   }
   if (sub) throw new Error('用法：resourcify inbox [dismiss <id> --basis <理由>]');
 
-  const list = await unfiled(ctx, kinds.length ? { kinds } : {});
+  const list = await unfiled(ctx, kinds ? { kinds } : {});
   if (a.flags.has('json')) return void console.log(JSON.stringify(list, null, 2));
   if (!list.length) return void console.log('没有未归档的材料。');
   console.log(`未归档材料 ${list.length} 份：`);

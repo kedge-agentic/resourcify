@@ -23,8 +23,8 @@ import {
   type SchemaImpact,
 } from '../domain/proposal.js';
 import { applyItem, kindsTouched, precondition } from './apply.js';
-import { Blocked, type Context } from './context.js';
-import type { Scope } from './query.js';
+import { Blocked, withLock, type Context } from './context.js';
+import { assertScope, type Scope } from './query.js';
 
 export interface DraftItem {
   mode: ChangeMode;
@@ -86,8 +86,9 @@ function assertModes(items: readonly DraftItem[]): void {
  * 泄露了那一侧的结构。因此在进入队列之前整份拒绝。
  */
 async function assertInScope(ctx: Context, items: readonly DraftItem[], scope?: Scope): Promise<void> {
+  assertScope(scope);
   const mounted = scope?.kinds;
-  if (!mounted?.length) return;
+  if (!mounted) return;
   const outside = new Set<string>();
   for (const item of items) {
     for (const kind of kindsTouched(ctx, item.mode, item.payload)) {
@@ -110,8 +111,7 @@ export async function propose(ctx: Context, input: ProposeInput): Promise<Propos
   if (!input.items.length) throw new Error('提案至少要有一项。没有内容的提案不予接收。');
   assertModes(input.items);
   await assertInScope(ctx, input.items, input.scope);
-  const release = await ctx.store.lock('propose');
-  try {
+  return withLock(ctx, 'propose', async (ctx) => {
     const proposal: Proposal = {
       schema: PROPOSAL_SCHEMA,
       id: ulid({ now: () => ctx.now().getTime() }).replace(/^/, 'prop_'),
@@ -137,16 +137,15 @@ export async function propose(ctx: Context, input: ProposeInput): Promise<Propos
       applied: proposal.items.filter((i) => i.status === 'accepted').length,
       open: proposal.items.filter((i) => i.status === 'pending' || i.status === 'blocked').length,
     };
-  } finally {
-    await release();
-  }
+  });
 }
 
 /** 只列出全部项都落在挂载范围内的提案：一条指向范围外资源的项本身就泄露了那一侧的结构。 */
 export async function listProposals(ctx: Context, scope?: Scope): Promise<Proposal[]> {
+  assertScope(scope);
   const all = (await ctx.store.proposals.read()).filter(isProposal);
   const mounted = scope?.kinds;
-  if (!mounted?.length) return all;
+  if (!mounted) return all;
   return all.filter((p) => p.items.every((i) => kindsTouched(ctx, i.mode, i.payload).every((k) => mounted.includes(k))));
 }
 
@@ -172,8 +171,7 @@ export interface DecideResult {
 }
 
 export async function decideProposal(ctx: Context, input: DecideInput): Promise<DecideResult> {
-  const release = await ctx.store.lock('decide');
-  try {
+  return withLock(ctx, 'decide', async (ctx) => {
     const proposal = await getProposal(ctx, input.id, input.scope);
     if (!proposal) throw new Error(`提案 ${input.id} 不在未决列表中。已处理完毕的提案归档在 _decisions/ 下。`);
     if (proposal.status !== 'open') throw new Error(`提案 ${input.id} 的状态是 ${proposal.status}，不接受新的裁定。`);
@@ -190,9 +188,7 @@ export async function decideProposal(ctx: Context, input: DecideInput): Promise<
     ];
     const archived = await persist(ctx, proposal);
     return { proposal, outcomes, ...(archived ? { archived } : {}) };
-  } finally {
-    await release();
-  }
+  });
 }
 
 /** 序号与项 id 都接受：人用序号，程序用 id。 */
@@ -275,7 +271,11 @@ async function persist(ctx: Context, proposal: Proposal): Promise<string | undef
  * 未决提案整批作废。后者整批作废比逐项重新判定更简单，出错的可能也更小，而类型声明的变更
  * 很少发生且必然经过人工批准。
  */
-export async function supersedeProposals(ctx: Context, input: { reason: string; supersededBy?: string; ids?: readonly string[] }): Promise<number> {
+export function supersedeProposals(ctx: Context, input: { reason: string; supersededBy?: string; ids?: readonly string[] }): Promise<number> {
+  return withLock(ctx, 'supersede proposals', (locked) => supersedeProposalsLocked(locked, input));
+}
+
+async function supersedeProposalsLocked(ctx: Context, input: { reason: string; supersededBy?: string; ids?: readonly string[] }): Promise<number> {
   const open = await listProposals(ctx);
   const hit = input.ids ? open.filter((p) => input.ids?.includes(p.id)) : open;
   if (!hit.length) return 0;

@@ -169,3 +169,10 @@ describe('工具', () => {
     expect(d.container.entry.key).toBe('退款/初审/01');
   });
 });
+
+describe('挂载范围为空', () => {
+  it('--kinds 解析为空列表时启动失败，不当作「全部」', async () => {
+    const { createServer } = await import('../src/index.js');
+    await expect(createServer({ root, kinds: [] })).rejects.toThrow(/挂载范围为空/);
+  });
+});

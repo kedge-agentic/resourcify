@@ -13,8 +13,8 @@
  * 都要么本身幂等（按位置写入、设置状态、去重后追加），要么在重复时明确报错而不是产生第二条。
  */
 import type { Entry } from '../domain/entry.js';
-import { PROVENANCE, isProvenance, type Provenance } from '../domain/entry.js';
-import { buildClosure, type Advisory, type RelationType, type Status } from '../domain/companion.js';
+import { isProvenance, type Provenance } from '../domain/entry.js';
+import { assertSupersession, buildClosure, type Advisory, type RelationType, type Status } from '../domain/companion.js';
 import { currentValue } from '../domain/facts.js';
 import { relationDigest, type ChangeMode, type ProposalItem } from '../domain/proposal.js';
 import { buildLayer, type Nomination } from '../domain/findability.js';
@@ -253,6 +253,10 @@ async function applyRelation(ctx: Context, mode: 'supersede' | 'correct' | 'conf
   const provenance: Provenance = isProvenance(p.provenance) ? (p.provenance as Provenance) : 'human';
   const current = await ctx.store.relations.read();
   const exists = current.some((r) => r.from === from && r.type === type && r.to === to);
+  if (!exists && type === 'supersededBy') {
+    const ids = await allIds(ctx);
+    assertSupersession(current, from, to, (x) => ids.has(x));
+  }
   const relations = exists ? current : [...current, { from, type, to, provenance, ...(pick(p, 'basis') ? { basis: pick(p, 'basis') as string } : {}) }];
   if (!exists) {
     await ctx.store.relations.write(relations);
@@ -337,4 +341,3 @@ async function applyCoverage(ctx: Context, p: Record<string, unknown>): Promise<
   return { ids: [], note: '已声明为本轮不覆盖' };
 }
 
-export const PROVENANCE_VALUES = PROVENANCE;

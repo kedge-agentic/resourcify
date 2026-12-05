@@ -15,6 +15,8 @@ export interface Change {
   key: string;
   what: 'added' | 'fingerprint' | 'status' | 'source-added';
   at: string;
+  /** 产生这条记录的那一次 commit。重新执行同一次 commit 时据此不重复追加。 */
+  batch?: string;
 }
 
 /** 比较两批条目，产出变更记录。只比较 fingerprint 与条目是否存在；伴随信息的变化另行处理。 */

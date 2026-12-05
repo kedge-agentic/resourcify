@@ -96,7 +96,7 @@ describe('I4 · 条目与伴随信息在同一个返回中', () => {
   });
 
   it('/keys/<key> 同样带伴随信息，两条读取路径不能只有一条带', async () => {
-    const d = (await (await get('/keys/退款/01', auth)).json()) as { companion?: unknown };
+    const d = (await (await get('/keys/退款/01?kind=web-step', auth)).json()) as { companion?: unknown };
     expect(d.companion).toBeDefined();
   });
 });

@@ -6,12 +6,13 @@
 import type { Segment } from '../domain/kind.js';
 import type { Candidate, CandidateFile, Entry, Staged } from '../domain/entry.js';
 import { hasDiscrepancies, reconcile, renderReport, resolvedOf, summaryLine } from '../domain/reconcile.js';
-import { buildClosure, indexable, withRetired } from '../domain/companion.js';
+import { assertSupersession, buildClosure, indexable, withRetired } from '../domain/companion.js';
 import { hasErrors, summarize, validateKind, type Finding, type Summary } from '../domain/validate.js';
 import { toPending } from '../domain/adjudicate.js';
 import { diffEntries } from '../domain/support.js';
 import type { Store } from '../store/store.js';
-import { allIds, Blocked, day, stamp, type Context } from './context.js';
+import { fingerprint } from '../domain/kind.js';
+import { allIds, Blocked, day, stamp, withLock, type Context } from './context.js';
 
 // ---------------------------------------------------------------- source add(L0)
 
@@ -34,7 +35,11 @@ export type SourceAddResult =
   | { status: 'existing'; entry: Entry }
   | { status: 'added'; entry: Entry; edges: Array<{ from: string; to: string; doc: string }>; asserts: readonly string[] };
 
-export async function sourceAdd(ctx: Context, input: SourceAddInput): Promise<SourceAddResult> {
+export function sourceAdd(ctx: Context, input: SourceAddInput): Promise<SourceAddResult> {
+  return withLock(ctx, 'source add', (locked) => sourceAddLocked(locked, input));
+}
+
+async function sourceAddLocked(ctx: Context, input: SourceAddInput): Promise<SourceAddResult> {
   const { store, kinds } = ctx;
   const key = kinds.composeKey(input.kind, input.segments);
   const existing = await store.entries(input.kind).read();
@@ -73,17 +78,25 @@ export async function sourceAdd(ctx: Context, input: SourceAddInput): Promise<So
     return { from: old.id, to: entry.id, doc };
   });
 
+  const at = stamp(ctx);
+  let relations = await store.relations.read();
+  for (const e of edges) {
+    assertSupersession(relations, e.from, e.to, (id) => all.some((x) => x.id === id));
+    relations = [...relations, { from: e.from, type: 'supersededBy' as const, to: e.to, provenance: 'printed' as const, basis: input.supersedesText ?? `废止条款提到 ${e.doc}` }];
+  }
   await store.entries(input.kind).write(all);
-  await store.index(input.kind).build(all);
-  await store.changes.append([{ kind: input.kind, id: entry.id, key, what: 'source-added', at: stamp(ctx) }]);
+  await store.changes.append([{ kind: input.kind, id: entry.id, key, what: 'source-added', at }]);
+  const marks = await store.marks.read();
   if (edges.length) {
-    const relations = [...(await store.relations.read()), ...edges.map((e) => ({ from: e.from, type: 'supersededBy' as const, to: e.to, provenance: 'printed' as const, basis: input.supersedesText ?? `废止条款提到 ${e.doc}` }))];
-    const marks = await store.marks.read();
     marks.status = { ...marks.status, ...Object.fromEntries(edges.map((e) => [e.from, 'retired' as const])) };
     await store.relations.write(relations);
     await store.marks.write(marks);
     await store.closure.write(buildClosure(relations));
+    const byId = new Map(all.map((x) => [x.id, x]));
+    await store.changes.append(edges.map((e) => ({ kind: input.kind, id: e.from, key: byId.get(e.from)?.key ?? '', what: 'status' as const, at })));
   }
+  // 索引在状态写入之后建立：被取代的旧版已注销，不进入索引。
+  await store.index(input.kind).build(indexable(all, marks.status));
   return { status: 'added', entry, edges, asserts: kinds.assertsOf(input.kind) };
 }
 
@@ -97,7 +110,11 @@ export interface IngestInput {
   sourceId?: string;
 }
 
-export async function ingest(ctx: Context, input: IngestInput): Promise<{ staged: number }> {
+export function ingest(ctx: Context, input: IngestInput): Promise<{ staged: number }> {
+  return withLock(ctx, 'ingest', (locked) => ingestLocked(locked, input));
+}
+
+async function ingestLocked(ctx: Context, input: IngestInput): Promise<{ staged: number }> {
   const { store, kinds } = ctx;
   const { kind, file } = input;
   if (!kinds.has(kind)) throw new Error(`'${kind}' 未声明。请先通过 add-kind 声明。`);
@@ -140,21 +157,30 @@ export interface ReconcileResult {
 }
 
 /** 四态对账。存在无法配对的记录时停止，产出对账报告与待裁定队列，不写 resolved。`against` 指上一版产物的注册表。 */
-export async function reconcileStaged(ctx: Context, input: { kind: string; against?: Store }): Promise<ReconcileResult> {
+export function reconcileStaged(ctx: Context, input: { kind: string; against?: Store }): Promise<ReconcileResult> {
+  return withLock(ctx, 'reconcile', (locked) => reconcileLocked(locked, input));
+}
+
+async function reconcileLocked(ctx: Context, input: { kind: string; against?: Store }): Promise<ReconcileResult> {
   const { store, kinds } = ctx;
   const { kind } = input;
   const staged = await store.staging(kind).read();
   if (!staged) throw new Error(`没有 staging。请先运行 resourcify ingest --kind ${kind}。`);
   // 已注销的条目不参与对账。它们是人工裁定的结果；不排除时每次对账都会重新报告为无法配对。
-  const retired = (await store.marks.read()).status ?? {};
+  const marks = await store.marks.read();
+  const retired = marks.status ?? {};
+  const kept = marks.kept ?? {};
+  const committed = await store.entries(kind).read();
   const previous: Staged[] = (await (input.against ?? store).entries(kind).read()).filter((e) => retired[e.id] !== 'retired');
 
-  // 恢复上一轮已生成、并且已在待裁定队列中呈现给人工查看的 id。
-  const minted = await store.minted(kind).read();
+  // 恢复上一轮新生成、并且已在待裁定队列中呈现给人工查看的 id。只恢复从未进入注册表的 id：
+  // 已登记的 id（包括已注销的）一律不经由这张表回到另一条记录上，否则一个已注销的 id 会带着新内容复活。
+  const registered = new Set(committed.map((e) => e.id));
+  const minted = Object.fromEntries(Object.entries(await store.minted(kind).read()).filter(([, id]) => !registered.has(id) && retired[id] !== 'retired'));
   for (const rec of staged.records) if (!rec.id && minted[rec.key]) rec.id = minted[rec.key];
 
-  const r = reconcile<Staged>(previous, staged.records, () => kinds.mintId(kind));
-  await store.minted(kind).write({ ...minted, ...Object.fromEntries(resolvedOf(r).map((e) => [e.key, e.id])) });
+  const r = reconcile<Staged>(previous, staged.records, () => kinds.mintId(kind), (before) => !!kept[before.id]);
+  await store.minted(kind).write({ ...minted, ...Object.fromEntries(r.added.map((e) => [e.key, e.id])) });
   const line = summaryLine(r);
   if (hasDiscrepancies(r)) {
     const at = stamp(ctx);
@@ -194,7 +220,20 @@ export interface CommitResult {
   relations: number;
 }
 
-export async function commit(ctx: Context, kind: string): Promise<CommitResult> {
+/**
+ * 写入注册表。顺序保证中途失败时重新执行 `commit` 即可恢复：
+ *
+ * 1. 变更记录先追加，并带上本批的标识（staging 指纹加写入前状态的指纹）。重新执行时写入前状态
+ *    未变，标识相同，已追加过的记录不再追加；条目已经写入时差异为空，同样不追加。
+ * 2. 条目整体替换（存储实现保证读者不会读到空目录）。
+ * 3. 闭包重算。
+ * 4. 最后清空 minted 表。在此之前失败时，resolved 仍然带着全部 id，重新执行不需要这张表。
+ */
+export function commit(ctx: Context, kind: string): Promise<CommitResult> {
+  return withLock(ctx, 'commit', (locked) => commitLocked(locked, kind));
+}
+
+async function commitLocked(ctx: Context, kind: string): Promise<CommitResult> {
   const { store } = ctx;
   const resolved = await store.resolved(kind).read();
   if (!resolved) throw new Error('没有已对账的产物。未经对账不得写入。');
@@ -208,17 +247,23 @@ export async function commit(ctx: Context, kind: string): Promise<CommitResult> 
   const errors = validateKind(ctx.kinds, kind, toWrite, await allIds(ctx)).filter((f) => f.severity === 'error');
   if (errors.length) throw new Blocked(`提交验收失败：${errors.length} 项错误。\n${summarize(errors).map((row) => `${row.check}: ${row.sample}`).join('\n')}`);
 
-  await store.minted(kind).write({}); // 进入注册表后不再需要这张表。保留会形成第二份 id 声明。
-  await store.changes.append(diffEntries(before, resolved.entries, stamp(ctx))); // 变更订阅
+  const batch = fingerprint(`${resolved.stagedFingerprint}|${before.map((e) => `${e.id}:${e.fingerprint}`).sort().join(',')}`);
+  const logged = (await store.changes.read()).some((c) => c.batch === batch);
+  if (!logged) await store.changes.append(diffEntries(before, resolved.entries, stamp(ctx)).map((c) => ({ ...c, batch }))); // 变更订阅
   const shards = await store.entries(kind).write(toWrite, resolved.extractorVersion);
   const relations = await store.relations.read();
   await store.closure.write(buildClosure(relations)); // 闭包在此处整层物化，不缓存。
+  await store.minted(kind).write({}); // 进入注册表后不再需要这张表。保留会形成第二份 id 声明。
   return { written: resolved.entries.length, kept: toWrite.length - resolved.entries.length, shards, relations: relations.length };
 }
 
 // ---------------------------------------------------------------- index build
 
-export async function indexBuild(ctx: Context, kind: string): Promise<{ indexed: number; hidden: number; shards: number }> {
+export function indexBuild(ctx: Context, kind: string): Promise<{ indexed: number; hidden: number; shards: number }> {
+  return withLock(ctx, 'index build', (locked) => indexBuildLocked(locked, kind));
+}
+
+async function indexBuildLocked(ctx: Context, kind: string): Promise<{ indexed: number; hidden: number; shards: number }> {
   const all = await ctx.store.entries(kind).read();
   const entries = indexable(all, (await ctx.store.marks.read()).status);
   return { indexed: entries.length, hidden: all.length - entries.length, shards: await ctx.store.index(kind).build(entries) };

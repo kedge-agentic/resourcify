@@ -19,14 +19,13 @@
  * 只是写入范围缩小到受影响的那一个分片。
  */
 import type { Segment } from '../domain/kind.js';
-import type { Entry, Provenance } from '../domain/entry.js';
-import { buildClosure, indexable, type Status } from '../domain/companion.js';
+import { compareKey, type Entry, type Provenance } from '../domain/entry.js';
+import { assertSupersession, buildClosure, indexable, type Status } from '../domain/companion.js';
 import { diffEntries } from '../domain/support.js';
 import { hasErrors, summarize, validateKind } from '../domain/validate.js';
-import { Blocked, allIds, type Context } from './context.js';
+import { Blocked, allIds, type Context, withLock } from './context.js';
 
 const stamp = (ctx: Context): string => ctx.now().toISOString();
-const byKey = (a: Entry, b: Entry): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
 export interface CaptureInput {
   /** 派生条目的资源种类。 */
@@ -63,7 +62,11 @@ export interface CaptureResult {
  *
  * 原件已经登记过同一份字节时不重复登记，因此重复提交同一句话是幂等的。
  */
-export async function capture(ctx: Context, input: CaptureInput): Promise<CaptureResult> {
+export function capture(ctx: Context, input: CaptureInput): Promise<CaptureResult> {
+  return withLock(ctx, 'add', (locked) => captureLocked(locked, input));
+}
+
+async function captureLocked(ctx: Context, input: CaptureInput): Promise<CaptureResult> {
   const { store, kinds } = ctx;
   if (!kinds.has(input.kind)) throw new Error(`'${input.kind}' 未声明。已声明的资源种类：${kinds.names().join(' / ')}`);
   if (!kinds.has(input.sourceKind)) throw new Error(`'${input.sourceKind}' 未声明，无法登记原件。已声明的资源种类：${kinds.names().join(' / ')}`);
@@ -163,19 +166,27 @@ export interface RetireResult {
  * 走显式的注销而不是对账的无法配对路径：人工删除一条不需要任何判断，而无法配对那条路是
  * 为「结构变了、逐条对不上」准备的，它要求人逐条裁定。
  */
-export async function retire(ctx: Context, input: RetireInput): Promise<RetireResult> {
+export function retire(ctx: Context, input: RetireInput): Promise<RetireResult> {
+  return withLock(ctx, 'retire', (locked) => retireLocked(locked, input));
+}
+
+async function retireLocked(ctx: Context, input: RetireInput): Promise<RetireResult> {
   const { store } = ctx;
   const entry = (await allEntriesOf(ctx)).find((e) => e.id === input.id);
   if (!entry) throw new Error(`条目 ${input.id} 不存在。`);
   if (input.supersededBy && !(await allIds(ctx)).has(input.supersededBy)) {
     throw new Error(`替代者 ${input.supersededBy} 不是一条已登记的条目。`);
   }
+  let relations = await store.relations.read();
+  if (input.supersededBy) {
+    const ids = await allIds(ctx);
+    assertSupersession(relations, input.id, input.supersededBy, (x) => ids.has(x));
+  }
 
   const marks = await store.marks.read();
   const status: Record<string, Status> = { ...(marks.status ?? {}), [input.id]: 'retired' };
   await store.marks.write({ ...marks, status });
 
-  let relations = await store.relations.read();
   // 去重后追加：注销本身是幂等的（重复设置同一个状态没有影响），关系却不是。
   // 崩溃后重试时重复追加会让同一条取代关系出现两次，而闭包看不出区别。
   if (input.supersededBy && !relations.some((r) => r.from === input.id && r.type === 'supersededBy' && r.to === input.supersededBy)) {
@@ -192,7 +203,7 @@ export async function retire(ctx: Context, input: RetireInput): Promise<RetireRe
 async function refreshIndex(ctx: Context, kind: string, entry: Entry): Promise<void> {
   const { store } = ctx;
   const status = (await store.marks.read()).status ?? {};
-  await store.index(kind).upsert(entry, indexable(await store.entries(kind).read(), status).sort(byKey));
+  await store.index(kind).upsert(entry, indexable(await store.entries(kind).read(), status).sort(compareKey));
 }
 
 async function allEntriesOf(ctx: Context): Promise<Entry[]> {

@@ -5,7 +5,7 @@
  * 分片路径同时是 `index://<kind>/<路径>.tsv` 的 URI，因此它是契约，不是实现细节。
  */
 import { KEY_SEPARATOR } from '../domain/kind.js';
-import type { Entry } from '../domain/entry.js';
+import { compareKey, type Entry } from '../domain/entry.js';
 
 /** 分片深度。ponytail: 固定为 2 层。单个 kind 的 TSV 大到 grep 无法处理时再改为按 kind 声明。 */
 const SHARD_DEPTH = 2;
@@ -33,7 +33,7 @@ export function byShard(entries: readonly Entry[]): Map<string, Entry[]> {
     if (b) b.push(e);
     else m.set(s, [e]);
   }
-  for (const list of m.values()) list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  for (const list of m.values()) list.sort(compareKey);
   return m;
 }
 

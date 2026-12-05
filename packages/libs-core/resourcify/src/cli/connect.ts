@@ -8,7 +8,7 @@
  * 每支持一个宿主都是一份长期维护负担，因为配置格式不归我们控制。宿主列表因此保持很短，
  * 遇到无法识别的名称直接说明，不做推测。
  */
-import { all, type Command } from './args.js';
+import { all, kindsFlag, type Command } from './args.js';
 
 const MCP_PACKAGE = '@kedge-agentic/resourcify-mcp';
 const DSH_BUNDLE = '@kedge-agentic/dsh-resourcify';
@@ -56,7 +56,7 @@ export const cmdConnect: Command = async (root, a) => {
   const host = a._[1];
   if (!host) throw new Error(`用法：resourcify connect <${HOSTS.join('|')}>`);
   if (!isHost(host)) throw new Error(`未知的宿主 ${host}。已支持：${HOSTS.join('、')}。宿主的配置格式不归本项目控制，因此只支持验证过的这几个。`);
-  const kinds = all(a, 'kinds').flatMap((v) => v.split(',')).filter(Boolean);
+  const kinds = kindsFlag(a) ?? [];
   console.log(render(host, root, kinds).join('\n'));
   console.log('\n以上只是打印，没有修改任何文件。请自行应用这段配置。');
 };

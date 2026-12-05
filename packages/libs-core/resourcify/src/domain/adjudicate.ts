@@ -6,7 +6,7 @@
  */
 import type { Entry } from './entry.js';
 import type { Reconcilable, Reconciliation } from './reconcile.js';
-import { buildClosure, type Closure, type Marks, type Relation } from './companion.js';
+import { assertSupersession, buildClosure, type Closure, type Marks, type Relation } from './companion.js';
 
 export interface PendingItem {
   key: string;
@@ -111,6 +111,8 @@ export function renderPending(file: PendingFile, all: readonly Entry[], relation
 export interface Decision {
   key: string;
   action: 'supersededBy' | 'correctedBy' | 'retire' | 'keep' | 'skip';
+  /** 旧批内位置冲突时，同一个 key 下有多条已登记的条目，必须指明裁定的是哪一条。 */
+  id?: string;
   target?: string;
   provenance?: Relation['provenance'];
   basis?: string;
@@ -141,11 +143,20 @@ export interface Decided {
  * - 取代等于 `retired` 加一条出向关系；废止无替代等于 `retired` 且无出向关系。不新增状态取值。
  * - `id` 永不复用，`retired` 的条目保留最后一次的 key、指纹与 source。
  */
-export function decide(adj: Adjudication, pending: PendingFile, all: readonly Entry[], relations: readonly Relation[], marks: Marks): Decided {
-  const byKey = new Map(all.map((e) => [e.key, e]));
+export function decide(
+  adj: Adjudication,
+  pending: PendingFile,
+  all: readonly Entry[],
+  relations: readonly Relation[],
+  marks: Marks,
+  opts: { at?: string; /** 本轮对账新生成、尚未提交的 id。它们已在队列中呈现，可以作为取代目标。 */ mintedIds?: readonly string[] } = {},
+): Decided {
+  const { at } = opts;
+  const known = new Set([...all.map((e) => e.id), ...(opts.mintedIds ?? [])]);
   const pendingByKey = new Map(pending.items.map((i) => [i.key, i]));
   const rels = [...relations];
   const status = { ...(marks.status ?? {}) };
+  const kept = { ...(marks.kept ?? {}) };
   const log: unknown[] = [];
   let applied = 0;
   let skipped = 0;
@@ -153,32 +164,57 @@ export function decide(adj: Adjudication, pending: PendingFile, all: readonly En
   for (const d of adj.decisions) {
     const item = pendingByKey.get(d.key);
     if (!item) throw new Error(`裁定中的 '${d.key}' 不在待裁定队列中。队列是哪一批出现问题的唯一依据。`);
-    const id = item.entries.find((e) => e.id)?.id ?? byKey.get(d.key)?.id;
     if (d.action === 'skip') {
       skipped += 1;
       continue;
     }
+    const id = targetOf(d, item);
     if (d.action === 'keep') {
       if (!d.reason) throw new Error(`'${d.key}' 选择了 keep 但未填写理由。无法写出理由时应选择 skip，不应为了清空队列而选择 keep。`);
+      // 保留为现行条目：下一轮对账把它原样带入，不再判为无法配对。
+      kept[id] = { reason: d.reason, by: adj.by, ...(at ? { at } : {}) };
+      delete status[id];
       applied += 1;
       log.push({ key: d.key, id, action: 'keep', reason: d.reason });
       continue;
     }
-    if (!id) throw new Error(`'${d.key}' 没有 id。位置冲突一类需要先修正抽取，不在此处裁定。`);
     if (d.action === 'retire') {
       status[id] = 'retired';
+      delete kept[id];
       applied += 1;
       log.push({ key: d.key, id, action: 'retire' });
       continue;
     }
     if (!d.target) throw new Error(`'${d.key}' 选择了 ${d.action} 但未提供 --target。`);
+    if (d.action === 'supersededBy') assertSupersession(rels, id, d.target, (x) => known.has(x));
+    else if (!known.has(d.target)) throw new Error(`更正目标 ${d.target} 不存在。请核对 id。`);
     rels.push({ from: id, type: d.action, to: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
     // 取代等于 retired 加出向关系；更正时原条目仍然有效，状态不变。
-    if (d.action === 'supersededBy') status[id] = 'retired';
+    if (d.action === 'supersededBy') {
+      status[id] = 'retired';
+      delete kept[id];
+    }
     applied += 1;
     log.push({ key: d.key, id, action: d.action, target: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
   }
 
   const rest = pending.items.filter((i) => !adj.decisions.some((d) => d.key === i.key && d.action !== 'skip'));
-  return { relations: rels, marks: { ...marks, status }, closure: buildClosure(rels), rest, log, applied, skipped };
+  return { relations: rels, marks: { ...marks, status, kept }, closure: buildClosure(rels), rest, log, applied, skipped };
+}
+
+/**
+ * 裁定落在哪一条已登记的条目上。只取队列项本身记录的 id，不按 key 回查注册表：
+ * key 只在 kind 内唯一，而且新批内的位置冲突根本没有已登记的条目可以裁定。
+ */
+function targetOf(d: Decision, item: PendingItem): string {
+  if (item.reason === 'duplicate' && item.side === 'next') {
+    throw new Error(`'${d.key}' 是新批内的位置冲突：段位不足，需要先修正抽取或补充段位，不在此处裁定。只能选择 skip。`);
+  }
+  const ids = item.entries.map((e) => e.id).filter((x): x is string => !!x);
+  if (item.reason === 'duplicate') {
+    if (!d.id || !ids.includes(d.id)) throw new Error(`'${d.key}' 是旧批内的位置冲突，有 ${ids.length} 条已登记的条目（${ids.join('、')}）。请用 id 字段指明裁定的是哪一条。`);
+    return d.id;
+  }
+  if (!ids[0]) throw new Error(`'${d.key}' 没有 id。`);
+  return ids[0];
 }

@@ -7,7 +7,7 @@
  * **id 永不改变。** 迁移改的是位置与指纹口径，不是身份。改前缀等于更换全部 id，因此它被禁止，
  * 而不是被归入某一级。
  *
- * 段位的名称只用于报错与文档，不参与 key 的拼接：key 由段值拼成。因此重命名一段不会改变任何
+ * 段位的名称不参与 key 的拼接：key 由段值拼成。因此重命名一段不会改变任何
  * key，真正改变 key 的只有段数变化。
  */
 import type { KindSpec } from './kind.js';
@@ -61,7 +61,7 @@ export function planChanges(before: KindSpec, after: KindSpec): MigrationChange[
       from: b,
       to: a,
       tier: 'safe',
-      consequence: '只是段位的名称变化。名称用于报错与文档，不参与拼接，因此没有任何 key 改变。',
+      consequence: '只是段位的名称变化。名称不参与拼接，因此没有任何 key 改变，已发出的引用不受影响。名称决定哪些 kind 互为容器（段位为真前缀者），改名后需核对现行视图与继承关系。',
     });
   }
 

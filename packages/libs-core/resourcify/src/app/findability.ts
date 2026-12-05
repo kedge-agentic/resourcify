@@ -2,12 +2,16 @@
  * curate-entry 与入口层可达性的用例：提交候选、采纳、重建、回归。
  */
 import { buildLayer, clusterMisses, evaluate, regressed, type Axis, type Coverage, type EntryLayer, type EvalResult, type MissCluster, type Nomination } from '../domain/findability.js';
-import { allEntries, type Context } from './context.js';
+import { allEntries, withLock, type Context } from './context.js';
 
 export const axes = async (ctx: Context): Promise<Axis[]> => (await ctx.store.layer.read()).axes;
 
 /** 候选进入队列。每一条都必须带 evidence：没有依据的同义词会使入口层膨胀。返回队列长度。 */
-export async function nominateEntry(ctx: Context, n: Nomination): Promise<number> {
+export function nominateEntry(ctx: Context, n: Nomination): Promise<number> {
+  return withLock(ctx, 'entry nominate', (locked) => nominateEntryLocked(locked, n));
+}
+
+async function nominateEntryLocked(ctx: Context, n: Nomination): Promise<number> {
   if (!n.evidence) throw new Error('缺少 --evidence。每一条候选都必须指向一次真实的未命中记录，无法指向的不予提交。');
   const queue = [...(await ctx.store.nominations.read()), n];
   await ctx.store.nominations.write(queue);
@@ -21,7 +25,11 @@ export async function entryNominations(ctx: Context): Promise<Array<{ index: num
     .sort((x, y) => Number(x.n.provenance.startsWith('model')) - Number(y.n.provenance.startsWith('model')));
 }
 
-export async function adoptNomination(ctx: Context, index: number): Promise<Nomination> {
+export function adoptNomination(ctx: Context, index: number): Promise<Nomination> {
+  return withLock(ctx, 'entry adopt', (locked) => adoptNominationLocked(locked, index));
+}
+
+async function adoptNominationLocked(ctx: Context, index: number): Promise<Nomination> {
   const queue = await ctx.store.nominations.read();
   const idx = index - 1;
   if (!Number.isInteger(idx) || idx < 0 || idx >= queue.length) throw new Error(`--index 必须在 1 到 ${queue.length} 之间`);
@@ -32,7 +40,11 @@ export async function adoptNomination(ctx: Context, index: number): Promise<Nomi
 }
 
 /** 入口层重建。整层可以删除，并从已采纳的候选重建。 */
-export async function rebuildLayer(ctx: Context): Promise<EntryLayer> {
+export function rebuildLayer(ctx: Context): Promise<EntryLayer> {
+  return withLock(ctx, 'entry build', (locked) => rebuildLayerLocked(locked));
+}
+
+async function rebuildLayerLocked(ctx: Context): Promise<EntryLayer> {
   const layer = buildLayer(await ctx.store.adopted.read());
   await ctx.store.layer.write(layer);
   return layer;
@@ -53,6 +65,6 @@ export interface EvalRun {
 export async function runEval(ctx: Context, opts: { coverage?: Coverage; baseline?: EvalResult } = {}): Promise<EvalRun> {
   const coverage = opts.coverage ?? (await ctx.store.coverage.read());
   if (!coverage.scenarios.length) throw new Error('coverage.json 中没有场景。覆盖声明是 S5 的唯一依据，也是评估集，由 model-scenarios 的第二张表产出。');
-  const result = evaluate(coverage, await ctx.store.layer.read(), await allEntries(ctx));
+  const result = evaluate(coverage, await ctx.store.layer.read(), await allEntries(ctx), (await ctx.store.marks.read()).status);
   return opts.baseline ? { result, regressed: regressed(result, opts.baseline) } : { result };
 }

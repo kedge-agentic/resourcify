@@ -3,15 +3,22 @@
  * 一个不实现它们的 serve 层，数据可以全部正确，消费方仍然会取得过期的答案。
  */
 import { describe, expect, it } from 'vitest';
-import type { Entry } from '../src/domain/entry.js';
+import { indexEntries, type Entry } from '../src/domain/entry.js';
+import { Kinds } from '../src/domain/kind.js';
 import { buildClosure, companionOf, currentView, directChildren, type CompanionContext, type Relation } from '../src/domain/companion.js';
 
 const e = (id: string, key: string, kind: string, extra: Partial<Entry> = {}): Entry => ({
   id, key, kind, title: key, fingerprint: 'f', ...extra,
 });
 
+const K = new Kinds({
+  'sop-stage': { prefix: 'stg', position: { segments: ['流程', '阶段'] } },
+  'sop-step': { prefix: 'sop', position: { segments: ['流程', '阶段', '步'] } },
+});
+const containerKinds = (k: string) => K.containerKinds(k);
+
 function ctx(all: readonly Entry[], relations: readonly Relation[], over: Partial<CompanionContext> = {}): CompanionContext {
-  return { closure: buildClosure(relations), marks: {}, byKey: new Map(all.map((x) => [x.key, x])), conflictPolicy: 'none', ...over };
+  return { closure: buildClosure(relations), marks: {}, entries: indexEntries(all), containerKinds, conflictPolicy: 'none', ...over };
 }
 
 describe('S3 · 闭包由服务方计算', () => {
@@ -27,13 +34,15 @@ describe('S3 · 闭包由服务方计算', () => {
     expect(c.supersededBy?.chain).toEqual(['sop_B', 'sop_C']);
   });
 
-  it('出现环时不死循环', () => {
+  it('出现环时不死循环，并在伴随信息中标出环', () => {
     const all = [e('sop_A', '退款/受理/1', 'sop-step'), e('sop_B', '退款/受理/2', 'sop-step')];
     const rel: Relation[] = [
       { from: 'sop_A', type: 'supersededBy', to: 'sop_B', provenance: 'human' },
       { from: 'sop_B', type: 'supersededBy', to: 'sop_A', provenance: 'human' },
     ];
-    expect(companionOf(all[0], ctx(all, rel)).supersededBy?.target).toBe('sop_B');
+    const c = companionOf(all[0], ctx(all, rel));
+    expect(c.supersededBy?.cycle).toBe(true);
+    expect(c.supersededBy?.chain).toEqual(['sop_B', 'sop_A']);
   });
 
   it('祖先被整体取代时，子项也得到目标，并标明这是继承而不是逐条对应', () => {
@@ -53,7 +62,7 @@ describe('S3 · 闭包由服务方计算', () => {
 
 describe('S2 · 冲突必须显式报告', () => {
   const pair = () => {
-    const all = [e('sop_X', '退款/受理/1', 'sop-step'), e('sop_Y', '退款/受理/9', 'sop-step')];
+    const all = [e('sop_X', '退款/受理/1', 'sop-step', { data: { validity: { from: '2026-01-01' } } }), e('sop_Y', '退款/受理/9', 'sop-step', { data: { validity: { from: '2024-01-01' } } })];
     const rel: Relation[] = [{ from: 'sop_X', type: 'conflictsWith', to: 'sop_Y', provenance: 'human' }];
     return { all, rel };
   };
@@ -80,7 +89,7 @@ describe('S2 · 冲突必须显式报告', () => {
 });
 
 describe('生效期与状态（§6.3 · §6.5）', () => {
-  it('excludes future children and future replacement targets', () => {
+  it('excludes future children; a future replacement target leaves the old entry in force', () => {
     const parent = e('stg_1', 'flow', 'sop-stage');
     const child = e('sop_1', 'flow/01', 'sop-step', { data: { validity: { from: '2027-01-01' } } });
     const all = [parent, child];
@@ -91,8 +100,8 @@ describe('生效期与状态（§6.3 · §6.5）', () => {
     const old = e('sop_old', 'flow/02', 'sop-step');
     const replacementContext = ctx([...all, old], [{ from: old.id, to: child.id, type: 'supersededBy', provenance: 'human' }], { asOf: '2026-09-15' });
     const view = currentView(parent, [...all, old], replacementContext);
-    expect(view.items).toEqual([]);
-    expect(view.removed).toHaveLength(2);
+    expect(view.items.map((i) => i.entry.id)).toEqual(['sop_old']);
+    expect(view.removed.map((r) => r.id)).toEqual(['sop_1']);
   });
 
   it('validity.to 已过且无出向关系即为废止无替代：这是最容易遗漏的情况，因为没有指针指向它', () => {
@@ -134,7 +143,7 @@ describe('S4 · 现行视图由服务方组装', () => {
 
   it('直接下级按 key 层级判断，孙辈不包含在内', () => {
     const { all } = build();
-    expect(directChildren(all[0], all).map((x) => x.id)).toEqual(['sop_1', 'sop_2', 'sop_3', 'sop_3b']);
+    expect(directChildren(all[0], all, containerKinds).map((x) => x.id)).toEqual(['sop_1', 'sop_2', 'sop_3', 'sop_3b']);
   });
 
   it('被取代的条目替换为目标，并记录它替换的是哪一条', () => {
