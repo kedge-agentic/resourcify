@@ -117,6 +117,12 @@ describe('工具', () => {
     expect(await call('resourcify_get', { id: 'wst_NOPE' })).toMatchObject({ result: 'not-found' });
   });
 
+  it('resolve：一次核对多条引用，状态互斥', async () => {
+    expect(await call('resourcify_resolve', { refs: [stepId, answerId, 'wst_NOPE'] })).toMatchObject([
+      { id: stepId, state: 'current' }, { id: answerId, state: 'out-of-scope' }, { id: 'wst_NOPE', state: 'not-found' },
+    ]);
+  });
+
   it('view：asOf 必须合法；容器没有子项时 items 为空', async () => {
     expect(await call('resourcify_view', { containerId: stepId, asOf: '2026-09-15' })).toMatchObject({ asOf: '2026-09-15', items: [] });
     await expect(call('resourcify_view', { containerId: stepId, asOf: '2026-02-30' })).rejects.toThrow(/YYYY-MM-DD/);

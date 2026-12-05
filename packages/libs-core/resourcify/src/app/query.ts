@@ -11,6 +11,7 @@ import { companionOf, currentView, type Companion, type CompanionContext, type C
 import { find, type FindResult } from '../domain/findability.js';
 import { currentValue, visibleFacts, type Fact } from '../domain/facts.js';
 import { nominationInScope, sortNominations, type Change, type Nominated } from '../domain/support.js';
+import { parseRef, formatRef, type Ref, type ResolvedRef } from '../domain/ref.js';
 import { stamp, withLock, type Context } from './context.js';
 
 /**
@@ -47,6 +48,11 @@ export interface Registry {
   get(id: string): { entry: Entry; companion: Companion } | Unreachable;
   /** 按位置取得。key 只在 kind 内唯一，因此必须给出 kind。 */
   getByKey(kind: string, key: string): { entry: Entry; companion: Companion } | UnreachableKey;
+  /**
+   * 批量读取引用的现状(`ref://kind/id?v=` 或单独的 id)。每条给出五种状态之一，见 `domain/ref.ts`。
+   * 形状不对的引用整批拒绝并列出，不按「不存在」回答：写错的引用与被删除的资源是两件事。
+   */
+  resolve(refs: readonly (string | Ref)[], asOf?: string): ResolvedRef[];
   /** S4 · 现行视图。 */
   view(id: string, asOf?: string): CurrentView | Unreachable;
   /** 入口层 · 从任务的用词出发。空结果区分 not-covered 与 not-found（S5）。 */
@@ -98,6 +104,26 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
   });
   const inScope = (n: Nominated) => nominationInScope(n, evidenceIds);
 
+  const resolveOne = (text: string, ref: Ref, asOf?: string): ResolvedRef => {
+    const hit = byId.get(ref.id);
+    if (!hit) {
+      const miss = outOfScope(ref.id);
+      return miss.result === 'out-of-scope' ? { ref: text, id: ref.id, state: 'out-of-scope', kind: miss.kind } : { ref: text, id: ref.id, state: 'not-found' };
+    }
+    const c = companionOf(hit, cctx(hit.kind, asOf));
+    const base: ResolvedRef = {
+      ref: text, id: hit.id, state: 'current', kind: hit.kind, title: hit.title, fingerprint: hit.fingerprint,
+      ...(ref.version && ref.version !== hit.fingerprint ? { changed: true as const } : {}),
+      ...(ref.kind && ref.kind !== hit.kind ? { kindMismatch: hit.kind } : {}),
+      ...(c.notYetEffective ? { notYetEffective: true as const } : {}),
+    };
+    if (c.ambiguousSuccessors?.length) return { ...base, state: 'superseded', successors: c.ambiguousSuccessors };
+    if (c.supersededBy?.cycle) return { ...base, state: 'superseded', cycle: true };
+    if (c.supersededBy?.ambiguous?.length) return { ...base, state: 'superseded', successors: c.supersededBy.ambiguous };
+    if (c.supersededBy) return { ...base, state: 'superseded', supersededBy: c.supersededBy.target };
+    return c.status === 'retired' ? { ...base, state: 'retired' } : base;
+  };
+
   return {
     root: store.root,
     entries,
@@ -112,6 +138,12 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
       if (declared[kind] && !(kind in mounted)) return { result: 'out-of-scope', kind, key };
       const hit = index.at(kind, key);
       return hit ? { entry: hit, companion: companionOf(hit, cctx(hit.kind)) } : { result: 'not-found', kind, key };
+    },
+    resolve(refs, asOf) {
+      const parsed = refs.map((r) => ({ input: r, ref: typeof r === 'string' ? parseRef(r) : r }));
+      const bad = parsed.filter((p) => !p.ref?.id).map((p) => String(p.input));
+      if (bad.length) throw new Error(`引用的形状不对：${bad.join('、')}。写法为 ref://<kind>/<id>?v=<指纹>，或单独的 id。`);
+      return parsed.map(({ input, ref }) => resolveOne(typeof input === 'string' ? input : formatRef({ kind: ref!.kind ?? '', id: ref!.id, version: ref!.version }), ref!, asOf));
     },
     view(id, asOf) {
       const hit = byId.get(id);

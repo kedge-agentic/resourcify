@@ -22,8 +22,9 @@
 
 ### 破坏性变更
 
+- REST `POST /fingerprints` 由 `POST /resolve` 替代：请求体为 `{ refs, asOf? }`，每条引用返回五种状态之一（`current`、`superseded`、`retired`、`not-found`、`out-of-scope`），内容在引用之后改过时带 `changed`。见 [protocol.md 的「引用」](docs/reference/protocol.md#引用)。
 - REST `GET /keys/<key>` 必须带 `?kind=<kind>`，缺少时返回 400。key 只在 kind 内唯一。未命中的正文改为 `{ result, kind, key }`，范围外的 kind 返回 `out-of-scope`。新增库 API `Registry.getByKey(kind, key)`。
-- REST `GET /entries` 按 kind 再按 key 排序，`nextCursor` 改为 `<kind>/<key>`；`limit` 不合法时返回 400。`POST /fingerprints` 的 `ids` 不是字符串数组时返回 400。
+- REST `GET /entries` 按 kind 再按 key 排序，`nextCursor` 改为 `<kind>/<key>`；`limit` 不合法时返回 400。
 - 给出挂载范围但为空列表（如 `--kinds ,`）时报错，不再当作「全部」。影响 `openRegistry`、`propose`、`listProposals`、CLI 的 `--kinds`、REST 与 MCP 服务。
 - `CompanionContext` 的 `byKey` 改为 `entries`（`indexEntries` 的结果）与 `containerKinds`；`directChildren` 增加第三个参数 `containerKinds`。祖先继承与直接下级只在容器 kind（段位是本 kind 段位真前缀的 kind，以及本 kind）中按「kind + key」查找。
 - `Closure` 增加 `ambiguous`；`Supersession` 增加 `cycle`、`ambiguous`。环不再静默截断，同一条目的多个继任者不再取最后一条。伴随信息增加 `ambiguousSuccessors`、`policyWinner`，视图条目增加 `alsoReplaces`。
@@ -33,6 +34,12 @@
 - `Reconciliation` 增加 `kept`；`reconcile` 增加第四个参数 `keep`。`Marks` 增加 `kept`。
 - `find` 与 `evaluate` 增加可选参数 `status`：按材料用词扫描时跳过已注销条目。
 - 删除未使用的导出 `PROVENANCE_VALUES`。
+
+### 引用
+
+- 文档引用资源的写法定为 `[名称](ref://<kind>/<id>?v=<指纹>)`，新增 `parseRef`、`formatRef`、`formatRefLink`。
+- 新增 `Registry.resolve`，在 CLI（`resourcify resolve`）、REST（`POST /resolve`）、MCP（`resolve`）、dsh（`resourcify_resolve`）上提供，用于一次核对一份文档中的全部引用。
+- `explore` skill 说明如何核对已有引用、如何在文档中写引用。
 
 ### 修正
 

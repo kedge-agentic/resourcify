@@ -25,6 +25,35 @@
 
 指纹算法是对外契约：消费方记录了具体的指纹值，算法变更会被引用方检出。指纹输入不在条目中的 kind 声明 `fingerprint: { external: "口径" }`，框架不计算、不校验，并在验收时标注该项未经框架校验。
 
+## 引用
+
+文档（工单、教案、报告）引用资源时写成 Markdown 链接：
+
+```text
+[名称](ref://<kind>/<id>?v=<fingerprint>)
+```
+
+| 部分 | 规则 |
+|---|---|
+| `id` | 身份，只认它（I1） |
+| `kind` | 便于人阅读，也用于核对。与 id 实际所属的 kind 不一致时，读取结果带 `kindMismatch` |
+| `v` | 可省略。引用时的指纹；读取时与当前指纹比较，不同则带 `changed` |
+| 名称 | 引用时的快照，资源改名后不自动更新。显示时以读取结果的 `title` 为准 |
+
+`parseRef`、`formatRef`、`formatRefLink` 解析与生成这一写法。
+
+读取引用用 `resolve`（库 API `Registry.resolve`、REST `POST /resolve`、MCP `resolve`、dsh `resourcify_resolve`）。每条引用得到以下状态之一，五种互斥：
+
+| `state` | 含义 | 附带字段 |
+|---|---|---|
+| `current` | 现行 | `title`、`fingerprint` |
+| `superseded` | 已被取代，包括经所属容器继承的取代 | `supersededBy`（链末端）；有多个继任者时为 `successors`，不择一；取代链成环时为 `cycle` |
+| `retired` | 已注销，没有替代 | |
+| `not-found` | 本注册表中没有这个 id | |
+| `out-of-scope` | 存在，但不在当前挂载范围 | `kind` |
+
+形状不对的引用使整次调用失败，并列出这些引用。写错的引用与被删除的资源是两件事，不按 `not-found` 回答。是否把文档中的引用改为继任者，由文档的作者或 Agent 决定，`resolve` 不改写任何文档。
+
 ## 来源闭表（I6）
 
 | 取值 | 含义 |

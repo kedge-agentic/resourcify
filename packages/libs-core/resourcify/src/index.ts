@@ -25,6 +25,7 @@ export * from './domain/manifest.js';
 export * from './domain/template.js';
 export * from './domain/proposal.js';
 export * from './domain/support.js';
+export * from './domain/ref.js';
 export * from './store/store.js';
 export * from './store/layout.js';
 export * from './store/fs.js';

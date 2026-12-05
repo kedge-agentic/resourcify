@@ -131,6 +131,18 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     async ({ containerId, asOf: at }) => text((await open()).view(containerId, at)),
   );
 
+  /** 文档保存或显示前，一次核对其中全部引用的现状。 */
+  server.registerTool(
+    'resolve',
+    {
+      title: '引用的现状',
+      description:
+        'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<fingerprint> or a bare id. Every result has one state: current, superseded (follow supersededBy; if successors is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. changed means the content differs from the fingerprint recorded when it was cited: read it again before relying on it. Malformed refs fail the whole call.',
+      inputSchema: { refs: z.array(z.string()).min(1).max(200).describe('引用，ref://<kind>/<id>?v=<指纹> 或单独的 id'), asOf },
+    },
+    async ({ refs, asOf: at }) => text((await open()).resolve(refs, at)),
+  );
+
   /** §10.5：需要现行值时查询此处，不修改原条目。材料中的陈述作为带日期的陈述读取。 */
   server.registerTool(
     'current-value',

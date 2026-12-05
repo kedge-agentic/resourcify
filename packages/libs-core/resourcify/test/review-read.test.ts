@@ -171,9 +171,3 @@ describe('缺陷 12 · REST 的空挂载范围', () => {
   });
 });
 
-describe('低 · POST /fingerprints 校验请求体', () => {
-  it('ids 不是字符串数组时返回 400', async () => {
-    expect((await call('/fingerprints', { method: 'POST', body: { ids: 'sop_1' } })).code).toBe(400);
-    expect((await call('/fingerprints', { method: 'POST', body: { ids: ['sop_1'] } })).code).toBe(200);
-  });
-});

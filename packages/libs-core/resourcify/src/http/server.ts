@@ -190,16 +190,18 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   }
 
   // 消费方记录了指纹之后需要能够批量核对。
-  if (seg[0] === 'fingerprints' && req.method === 'POST') {
+  // 批量读取引用的现状：文档保存或显示时，一次核对其中全部引用。
+  if (seg[0] === 'resolve' && req.method === 'POST') {
     return body(req, res, (parsed) => {
-      const ids = (parsed as { ids?: unknown }).ids;
-      if (!Array.isArray(ids) || !ids.every((x) => typeof x === 'string')) return json(res, 400, { code: 'BAD_REQUEST', message: 'Expected { "ids": string[] }.' });
-      json(res, 200, {
-        results: ids.map((id) => {
-          const r = reg.get(id);
-          return 'result' in r ? { ...r } : { id, fingerprint: r.entry.fingerprint, status: r.companion.status, supersededBy: r.companion.supersededBy?.target ?? null };
-        }),
-      });
+      const { refs, asOf } = parsed as { refs?: unknown; asOf?: unknown };
+      if (!Array.isArray(refs) || !refs.every((x) => typeof x === 'string') || (asOf !== undefined && typeof asOf !== 'string')) {
+        return json(res, 400, { code: 'BAD_REQUEST', message: 'Expected { "refs": string[], "asOf"?: string }.' });
+      }
+      try {
+        json(res, 200, { results: reg.resolve(refs, asOf) });
+      } catch (e) {
+        json(res, 400, { code: 'BAD_REF', message: (e as Error).message });
+      }
     });
   }
 

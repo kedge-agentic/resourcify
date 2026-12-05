@@ -125,16 +125,22 @@ describe('索引与批量核对', () => {
     expect((await get('/index/web-step/..%2F..%2Fkinds.json', auth)).status).toBe(404);
   });
 
-  it('/fingerprints 批量核对引用是否过期', async () => {
-    const r = await get('/fingerprints', {
+  it('/resolve 批量读取引用的现状', async () => {
+    const r = await get('/resolve', {
       method: 'POST',
       headers: { ...auth.headers, 'content-type': 'application/json' },
-      body: JSON.stringify({ ids: [stepId, answerId, 'wst_NOPE'] }),
+      body: JSON.stringify({ refs: [`ref://web-step/${stepId}?v=old`, answerId, 'wst_NOPE'] }),
     });
     const d = (await r.json()) as { results: Array<Record<string, unknown>> };
-    expect(d.results[0]).toMatchObject({ id: stepId, status: 'active' });
-    expect(d.results[1]).toMatchObject({ result: 'out-of-scope' });
-    expect(d.results[2]).toMatchObject({ result: 'not-found' });
+    expect(d.results[0]).toMatchObject({ id: stepId, state: 'current', title: '核对订单号', changed: true });
+    expect(d.results[1]).toMatchObject({ id: answerId, state: 'out-of-scope', kind: 'web-answer' });
+    expect(d.results[2]).toMatchObject({ id: 'wst_NOPE', state: 'not-found' });
+  });
+
+  it('/resolve 请求体或引用形状不对时返回 400', async () => {
+    const post = (b: unknown) => get('/resolve', { method: 'POST', headers: { ...auth.headers, 'content-type': 'application/json' }, body: JSON.stringify(b) });
+    expect((await post({ refs: 'x' })).status).toBe(400);
+    expect((await post({ refs: ['ref://web-step'] })).status).toBe(400);
   });
 });
 

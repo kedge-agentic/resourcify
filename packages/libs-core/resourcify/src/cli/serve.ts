@@ -22,7 +22,7 @@ export const cmdServe: Command = async (root, a) => {
       `  GET  /keys/<key>?kind=<kind>\n` +
       `  GET  /containers/<id>/view?asOf=     现行视图（S4）\n` +
       `  GET  /find?q=<任务原话>               not-covered → 400 · not-found → 404（S5）\n` +
-      `  POST /fingerprints  {"ids":[…]}      批量核对引用是否过期\n` +
+      `  POST /resolve       {"refs":[…]}     批量读取引用的现状\n` +
       `  GET  /index/<kind>/<路径>.tsv        explore 使用的索引文件`,
   );
 };

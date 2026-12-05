@@ -49,11 +49,11 @@ c "localhost:$PORT/containers/$NEW/view?asOf=2026-09-15" | node -pe "
 const v=JSON.parse(require('fs').readFileSync(0));
 v.items.map(i=>'  '+i.entry.key+' 「'+i.entry.title+'」').join('\n')"
 
-h "下游 ③：批量核对已固定的引用是否过期"
-c -X POST "localhost:$PORT/fingerprints" -H 'content-type: application/json' \
-  -d "{\"ids\":[\"$OLD\",\"$NEW\",\"sop_NOPE\"]}" | node -pe "
+h "下游 ③：批量核对文档中的引用"
+c -X POST "localhost:$PORT/resolve" -H 'content-type: application/json' \
+  -d "{\"refs\":[\"ref://sop-stage/$OLD\",\"$NEW\",\"sop_NOPE\"]}" | node -pe "
 JSON.parse(require('fs').readFileSync(0)).results.map(r=>
-  '  '+(r.id??'—')+' → '+(r.result ?? (r.supersededBy ? '已被取代，应改用 '+r.supersededBy : '指纹 '+r.fingerprint))
+  '  '+r.id+' → '+r.state+(r.supersededBy ? '，应改用 '+r.supersededBy : '')
 ).join('\n')"
 
 h "下游 ④：空结果带有类型（S5）：两种空结果对应两个状态码，消费方无需推测"

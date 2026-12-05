@@ -11,7 +11,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Blocked } from '../app/context.js';
 import { parse, type Args, type Command } from './args.js';
-import { cmdCommit, cmdGet, cmdIndexBuild, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
+import { cmdCommit, cmdGet, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
 import { cmdEntry, cmdFindability } from './findability.js';
 import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
 import { cmdServe } from './serve.js';
@@ -83,6 +83,9 @@ const USAGE = `resourcify <命令>
   keystat --kind <kind> --sample <候选.json> [--candidate-sep <字符>] …
                                             位置冲突与分隔符统计。确定段位之前先实际统计一遍
   get <id>                                  取得一条条目
+  resolve <ref://kind/id?v=指纹 或 id> … [--as-of <日期>]
+                                            批量读取引用的现状：现行 / 已被取代 / 已注销 / 不存在 / 不在范围。
+                                            有任何一条不是现行或内容已改时退出码 2
 
 全局参数：--registry <名称或路径>
   解析顺序：--registry → $RESOURCIFY_REGISTRY → 当前目录本身 → ./registry → 当前激活的注册表`;
@@ -114,6 +117,7 @@ export const COMMANDS = [
   'index build',
   'keystat',
   'get',
+  'resolve',
   'view',
   'entry',
   'entry find',
@@ -152,6 +156,7 @@ const TABLE: Record<string, Command> = {
   'index build': cmdIndexBuild,
   keystat: cmdKeystat,
   get: cmdGet,
+  resolve: cmdResolve,
   view: cmdView,
   entry: cmdEntry,
   findability: cmdFindability,

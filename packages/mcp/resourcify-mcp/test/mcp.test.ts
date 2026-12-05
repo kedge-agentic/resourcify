@@ -125,7 +125,7 @@ describe('工具', () => {
     // 不提供 relations：S1 与 S3 已将前向指针与闭包末端放进每一次返回，
     // 单独的关系接口只会引导调用方沿指针逐跳查询。
     const t = await client.listTools();
-    expect(t.tools.map((x) => x.name).sort()).toEqual(['audit', 'current-value', 'describe', 'find', 'inbox', 'proposals', 'propose', 'view']);
+    expect(t.tools.map((x) => x.name).sort()).toEqual(['audit', 'current-value', 'describe', 'find', 'inbox', 'proposals', 'propose', 'resolve', 'view']);
   });
 
   it('自述回答「这里面有什么」，并遵守挂载范围', async () => {
@@ -167,6 +167,12 @@ describe('工具', () => {
     const r = await client.callTool({ name: 'view', arguments: { containerId: stepIds[0] } });
     const d = JSON.parse((r.content as Array<{ text: string }>)[0].text) as { container: { entry: Entry } };
     expect(d.container.entry.key).toBe('退款/初审/01');
+  });
+
+  it('resolve 一次核对多条引用，状态互斥', async () => {
+    const r = await client.callTool({ name: 'resolve', arguments: { refs: [stepIds[0], 'nope_01X'] } });
+    const d = JSON.parse((r.content as Array<{ text: string }>)[0].text) as Array<{ id: string; state: string }>;
+    expect(d.map((x) => [x.id, x.state])).toEqual([[stepIds[0], 'current'], ['nope_01X', 'not-found']]);
   });
 });
 
