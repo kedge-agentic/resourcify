@@ -123,12 +123,12 @@
 | `<kind>/entries/*.json` | `{ schema: "resourcify/entries/1", kind, extractorVersion, entries: Entry[] }` |
 | `<kind>/index/*.tsv` | 首行列名 `id\tkey\ttitle\tfingerprint`；制表符与换行替换为空格 |
 | `relations.json` | `{ schema: "resourcify/relations/1", relations: [{ from, type, to, provenance, basis? }] }` |
-| `marks.json` | `{ status?: { [id]: "active" \| "retired" }, advisory?: [{ id, text, provenance, evidence?, at? }], kept?: { [id]: { reason, by?, at? } } }`。`kept` 记录裁定为 `keep` 的条目 |
+| `marks.json` | `{ status?: { [id]: "active" \| "retired" }, advisory?: [{ id, text, provenance, evidence?, at? }], kept?: { [id]: { reason, by?, at?, staging? } } }`。`kept` 记录裁定为 `keep` 的条目；`staging` 是裁定时那一批的 staging 指纹，keep 只对该批有效 |
 | `kg/store.json` | `{ schema: "resourcify/kg/1", facts: Fact[], entities: [{ id, name, aliases, provenance }] }` |
 | `_staging/<kind>.json` | `{ schema: "resourcify/staging/1", kind, extractorVersion, records: Staged[] }` |
 | `_staging/<kind>.resolved.json` | `{ schema: "resourcify/resolved/1", kind, extractorVersion, stagedFingerprint, entries: Entry[] }` |
 | `_staging/<kind>.minted.json` | `{ schema: "resourcify/minted/1", kind, ids: { [key]: id } }` |
-| `_pending/<kind>.json` | `{ schema: "resourcify/pending/1", kind, at, items: [{ key, reason, side, entries, nearby }] }` |
+| `_pending/<kind>.json` | `{ schema: "resourcify/pending/1", kind, at, stagedFingerprint?, items: [{ key, reason, side, entries, nearby }] }` |
 | `_pending/facts.json` | `{ schema: "resourcify/fact-queue/1", nominations: [{ n, basis, provenance, evidence, at }] }` |
 | `_decisions/*.json` | 内容类：`{ schema: "resourcify/decision/1", kind, by, at, decisions }`；事实类：`{ schema: "resourcify/fact-decision/1", by, at, accepted }` |
 | `_derived/closure.json` | `{ schema: "resourcify/closure/1", superseded: { [id]: { target, chain, cycle?, ambiguous? } }, ambiguous: { [id]: id[] }, corrected: { [id]: id[] }, conflicts: { [id]: id[] } }`。`ambiguous` 是有多个直接继任者的条目 |

@@ -48,7 +48,8 @@ export interface Marks {
    * 裁定为 `keep` 的条目：保留为现行条目。新批中找不到它的位置时，对账把它原样带入，
    * 不再判为无法配对。理由与裁定人一并保存。
    */
-  kept?: Record<string, { reason: string; by?: string; at?: string }>;
+  /** 裁定为 keep 的条目。`staging` 是裁定时那一批的 staging 指纹，keep 只对这一批有效。 */
+  kept?: Record<string, { reason: string; by?: string; at?: string; staging?: string }>;
 }
 
 /** 取代链。`cycle` 表示链成环；`ambiguous` 表示链在某一处有多个继任者，在那里停下。两者都需要人工裁定。 */

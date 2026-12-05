@@ -21,6 +21,8 @@ export interface PendingFile {
   schema: 'resourcify/pending/1';
   kind: string;
   at: string;
+  /** 产生这份队列的 staging 指纹。keep 只对这一批有效，裁定时随 kept 一起记录。 */
+  stagedFingerprint?: string;
   items: PendingItem[];
 }
 
@@ -171,8 +173,9 @@ export function decide(
     const id = targetOf(d, item);
     if (d.action === 'keep') {
       if (!d.reason) throw new Error(`'${d.key}' 选择了 keep 但未填写理由。无法写出理由时应选择 skip，不应为了清空队列而选择 keep。`);
-      // 保留为现行条目：下一轮对账把它原样带入，不再判为无法配对。
-      kept[id] = { reason: d.reason, by: adj.by, ...(at ? { at } : {}) };
+      // 保留为现行条目：对同一批 staging 重新对账时把它原样带入，不再判为无法配对。
+      // 只对这一次缺失有效：记下 staging 指纹，换了一批之后同一条再次缺失时重新进入队列。
+      kept[id] = { reason: d.reason, by: adj.by, ...(at ? { at } : {}), ...(pending.stagedFingerprint ? { staging: pending.stagedFingerprint } : {}) };
       delete status[id];
       applied += 1;
       log.push({ key: d.key, id, action: 'keep', reason: d.reason });
@@ -196,6 +199,17 @@ export function decide(
     }
     applied += 1;
     log.push({ key: d.key, id, action: d.action, target: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
+  }
+
+  // 旧批位置冲突上的 keep：对账排除已注销的条目，同一 key 下只剩一条时冲突才消除，keep 才有意义。
+  // 在全部裁定执行之后检查，同一份裁定中「注销其余各条并 keep 一条」与先后顺序无关。
+  for (const d of adj.decisions) {
+    const item = pendingByKey.get(d.key)!;
+    if (d.action !== 'keep' || item.reason !== 'duplicate' || item.side !== 'previous') continue;
+    const live = item.entries.filter((e) => e.id && status[e.id] !== 'retired').map((e) => e.id);
+    if (live.length > 1) {
+      throw new Error(`'${d.key}' 在旧批中有 ${live.length} 条未注销的条目（${live.join('、')}）。keep 其中一条之前，须在同一份裁定中注销其余各条，否则位置冲突仍然存在。`);
+    }
   }
 
   const rest = pending.items.filter((i) => !adj.decisions.some((d) => d.key === i.key && d.action !== 'skip'));

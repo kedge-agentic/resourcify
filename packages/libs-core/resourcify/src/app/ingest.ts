@@ -185,17 +185,19 @@ async function reconcileLocked(ctx: Context, input: { kind: string; against?: St
   const minted = Object.fromEntries(Object.entries(await store.minted(kind).read()).filter(([, id]) => !registered.has(id) && retired[id] !== 'retired'));
   for (const rec of staged.records) if (!rec.id && minted[rec.key]) rec.id = minted[rec.key];
 
-  const r = reconcile<Staged>(previous, staged.records, () => kinds.mintId(kind), (before) => !!kept[before.id]);
+  // keep 只对裁定时的那一批 staging 有效。没有记录 staging 的旧裁定视为已失效，重新进入队列。
+  const stagedFingerprint = (await store.stagingFingerprint(kind))!;
+  const r = reconcile<Staged>(previous, staged.records, () => kinds.mintId(kind), (before) => !!kept[before.id]?.staging && kept[before.id].staging === stagedFingerprint);
   await store.minted(kind).write({ ...minted, ...Object.fromEntries(r.added.map((e) => [e.key, e.id])) });
   const line = summaryLine(r);
   if (hasDiscrepancies(r)) {
     const at = stamp(ctx);
     const report = await store.report(kind, renderReport(r, { kind, scope: store.root, extractorVersion: staged.extractorVersion }), at);
-    await store.pending(kind).write({ schema: 'resourcify/pending/1', kind, at, items: toPending(r) });
+    await store.pending(kind).write({ schema: 'resourcify/pending/1', kind, at, stagedFingerprint, items: toPending(r) });
     return { line, unmatched: r.unmatched.length, report };
   }
   const entries = resolvedOf(r).map(({ origin: _o, ...e }) => e as Entry);
-  await store.resolved(kind).write({ schema: 'resourcify/resolved/1', kind, extractorVersion: staged.extractorVersion, stagedFingerprint: (await store.stagingFingerprint(kind))!, entries });
+  await store.resolved(kind).write({ schema: 'resourcify/resolved/1', kind, extractorVersion: staged.extractorVersion, stagedFingerprint, entries });
   return { line, unmatched: 0 };
 }
 

@@ -252,3 +252,44 @@ describe('四条注销路径的变更记录与索引一致', () => {
     expect(successors.map((r) => r.to)).toEqual([y2.source.id]);
   });
 });
+
+describe('keep 只对裁定时的那一次缺失有效', () => {
+  it('换了一批 staging 之后同一条再次缺失，重新进入待裁定队列', async () => {
+    const ctx = await fresh();
+    await round(ctx, [rec('01', 'a'), rec('02', 'b')]);
+    await commit(ctx, 'step');
+    expect((await round(ctx, [rec('01', 'a')])).unmatched).toBe(1);
+    await applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', action: 'keep', reason: '误报' }] });
+    expect((await round(ctx, [rec('01', 'a')])).unmatched).toBe(0); // 同一批：keep 生效
+    await commit(ctx, 'step');
+    const r = await round(ctx, [rec('01', 'a'), rec('03', 'c')]); // 下一批：A/02 再次缺失
+    expect(r.unmatched).toBe(1);
+    expect((await ctx.store.pending('step').read())?.items.map((i) => i.key)).toEqual(['A/02']);
+  });
+
+  it('旧批位置冲突：只 keep 一条而不注销其余各条时报错', async () => {
+    const ctx = await fresh();
+    const dup = (id: string, text: string): Entry => ({ id, key: 'A/02', kind: 'step', title: text, fingerprint: text, data: { text }, sources: [{ sourceId: SRC.id }] });
+    await ctx.store.entries('step').write([dup('stp_X', 'x'), dup('stp_Y', 'y')]);
+    expect((await round(ctx, [rec('01', 'a')])).unmatched).toBe(1);
+    await expect(
+      applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', id: 'stp_X', action: 'keep', reason: '这一条有效' }] }),
+    ).rejects.toThrow(/注销/);
+  });
+
+  it('旧批位置冲突：注销其余各条并 keep 一条之后，同一批对账通过', async () => {
+    const ctx = await fresh();
+    const dup = (id: string, text: string): Entry => ({ id, key: 'A/02', kind: 'step', title: text, fingerprint: text, data: { text }, sources: [{ sourceId: SRC.id }] });
+    await ctx.store.entries('step').write([dup('stp_X', 'x'), dup('stp_Y', 'y')]);
+    await round(ctx, [rec('01', 'a')]);
+    await applyAdjudication(ctx, {
+      kind: 'step',
+      by: 'owner',
+      decisions: [
+        { key: 'A/02', id: 'stp_X', action: 'keep', reason: '这一条有效' },
+        { key: 'A/02', id: 'stp_Y', action: 'retire' },
+      ],
+    });
+    expect((await round(ctx, [rec('01', 'a')])).unmatched).toBe(0);
+  });
+});
