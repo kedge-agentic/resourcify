@@ -26,16 +26,18 @@ curl -H 'Authorization: Bearer <token>' localhost:8787/entries/<id>
 
 ```json
 { "mcpServers": { "resourcify": {
-    "command": "npx",
-    "args": ["-y", "@kedge-agentic/resourcify-mcp", "--registry", "/srv/registry", "--kinds", "sop-stage,sop-step"] } } }
+    "command": "node",
+    "args": ["<仓库>/packages/mcp/resourcify-mcp/dist/bin.js", "--registry", "/srv/registry", "--kinds", "sop-stage,sop-step"] } } }
 ```
+
+包尚未发布到 npm，`command` 用 node 运行源码仓库中的构建产物。`resourcify connect claude-code` 或 `connect claude-desktop` 打印填好路径的配置。发布之后改为 `"command": "npx", "args": ["-y", "@kedge-agentic/resourcify-mcp", …]`。
 
 使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有九个：`find`、`view`、`resolve`、`current-value`、`describe`、`inbox`、`audit`、`proposals`、`propose`。远程传输与认证需要另行适配。
 
 ## DeepSeek Harness
 
 ```bash
-dsh plugin --profile web add @kedge-agentic/dsh-resourcify
+dsh plugin --profile web add link:<仓库>/packages/dsh/dsh-resourcify   # 发布之后改为 @kedge-agentic/dsh-resourcify
 ```
 
 在 profile 的 `cordis.patch.yml` 中按 id 覆盖配置行，或者只设置环境变量 `RESOURCIFY_REGISTRY`：

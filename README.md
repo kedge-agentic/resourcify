@@ -2,132 +2,159 @@
 
 English | [中文](README.zh.md)
 
-Turn existing content such as regulations, SOPs, textbooks and manuals into resources an AI agent can cite reliably: every resource has a stable id, a traceable source and a current state; ids survive re-extraction; questions the material does not cover get an explicit `not-covered` instead of an empty result.
+resourcify turns existing material, such as procedures, SOPs, textbooks and manuals, into resources that AI agents can cite reliably. When the material is revised, references already issued stay valid and lead to the current content.
 
-Developer preview · Apache-2.0 · Node.js 20.19+ · zero runtime dependencies in the core.
+Developer preview · not yet published to npm, install from source · Apache-2.0 · Node.js 20.19 or later · the core package has no runtime dependencies
 
-## What it does
+## The problem
 
-- Mints one id per piece of content, never reused; the position is the key, content change is the fingerprint.
-- Re-extraction matches by position: revised entries keep their id, new ones get a new id, unmatched ones stop for a human decision and nothing is written until every item is decided.
-- Every read returns the current state with the entry: the successor (already resolved to the end of the chain), validity, conflicts, advisories.
-- Assembles a container's current view at a date: superseded children replaced, retired ones removed with a record, so the agent never interleaves old and new steps.
-- Finds resources from the task's own wording through scenario entrypoints, aliases and topic axes; empty results are `not-covered` or `not-found`, never bare.
-- Governs facts mentioned in the text (who holds a role, a limit) separately, with validity and evidence; when a fact changes the text and fingerprint stay untouched and affected entries carry an advisory.
-- Serves the same read path over REST, standard MCP and a DeepSeek Harness bundle; mount scope isolates by kind.
-- Ships seven `SKILL.md` files so an agent can run ingestion, adjudication, retrieval and entry-layer maintenance, stopping only where a human must decide.
+A support agent answers from a refund procedure and cites "Intake, step 1" in a ticket. Three months later the procedure is revised: the Intake stage becomes Screening, and the steps are reorganised.
 
-## Architecture
+| Situation | Usual result | What resourcify does |
+|---|---|---|
+| A typo is fixed in the material | IDs derived from a content hash all change; every reference breaks | The ID stays; only the content fingerprint changes |
+| The new edition reorganises the process | Re-chunking overwrites the old data; old references now point at different content, with no error | Entries that cannot be paired stop the write until a person confirms "the new Screening stage supersedes the old Intake stage" |
+| The agent reads an old reference | The old step comes back as if current; the agent follows a withdrawn procedure | The same response says "superseded, use … instead" |
+| The question is outside the material | An empty result; the agent answers from its own knowledge | `not-covered`, distinct from "covered but not found" (`not-found`) |
 
-```text
-source material ──instance extractor──▶ candidates ──▶ resourcify registry ──▶ REST · MCP · dsh ──▶ host app / agent
-(stays with the owner)                                  id · key · fingerprint                        │
-                                                        reconcile · adjudicate · companion · facts ◀── nominations only ── external systems
-```
+In each case the wrong answer looks exactly like a right one, and no check raises an alarm. resourcify makes each case an explicit state.
 
-The framework owns identity, updates, serving and consistency. Deciding where one resource ends and the next begins belongs to the instance's extractor; the framework only calls it.
-
-## Install
-
-```bash
-# command line
-npm install -g @kedge-agentic/resourcify
-resourcify
-
-# standard MCP server
-npx @kedge-agentic/resourcify-mcp --registry /srv/registry --kinds sop-stage,sop-step
-
-# DeepSeek Harness
-dsh plugin --profile web add @kedge-agentic/dsh-resourcify
-```
-
-From source:
+## See it in three minutes
 
 ```bash
 git clone https://github.com/kedge-agentic/resourcify.git && cd resourcify
-npm install && npm run build && npm test
+npm install && npm run build
+npm install -g ./packages/libs-core/resourcify    # provides the resourcify command
+
+resourcify demo --lang en                          # a demo registry: two editions of a refund procedure
 ```
 
-## Use
+Find content from the customer's own words:
 
-Three commands to see what it does:
+```console
+$ resourcify entry find 'customer says the money never came back'
+via alias · 3 条
+stg_01M927WQ3ZV1WVD773AZAC76SF	cross-border-refund/Screening	Screening
+sop_01M927WQ45NDPR8JTRMDJPJRZY	cross-border-refund/Screening/01	Check that the order number, the receiving …
+…
+```
+
+Check an old reference (step 1 of the old Intake stage in the demo registry):
+
+```console
+$ resourcify resolve 'ref://sop-step/<old step id>'
+[{ "state": "superseded", "title": "Check the order number against the …",
+   "supersededBy": "stg_01M927WQ3ZV1WVD773AZAC76SF", … }]
+```
+
+Ask about something the material does not cover:
+
+```console
+$ resourcify entry find 'finance needs the month-end reconciliation rule'
+{ "result": "not-covered", … }
+```
+
+IDs differ on every run; take them from the output of `entry find`. `resourcify describe` lists what the registry holds. Command-line messages are currently in Chinese only.
+
+## Connect an agent
 
 ```bash
-resourcify demo                              # build a populated sample registry
-resourcify describe                          # structure, relations, facts, coverage, queues
-resourcify entry find 'the customer says the refund never arrived'
+resourcify connect claude-code      # prints a claude mcp add command; changes no file
+resourcify connect claude-desktop   # prints the snippet for claude_desktop_config.json
+resourcify serve --kinds sop-stage,sop-step --token <token>   # REST service
 ```
 
-The sample corpus is a customer-service refund SOP: two editions, one cross-level supersession, one change of role holder. A seeding program builds it by running the real pipeline every time, so it cannot drift from the implementation.
+All three read through the same path and return the same results:
 
-Create your own:
+| Facade | For |
+|---|---|
+| MCP (`resourcify-mcp`) | Claude Code, Claude Desktop and other MCP clients. Tools: `find`, `view`, `resolve`, `current-value` and others |
+| REST (`resourcify serve`) | Host application backends |
+| DeepSeek Harness bundle | Agents running in dsh |
+
+`--kinds` sets which resource kinds an instance can see. Put restricted content in its own kind and serve it from its own instance: an ID outside the scope returns `out-of-scope`, not `not-found`.
+
+## Citing resources in documents
+
+```text
+[Check the order number](ref://sop-step/sop_01M927WQ45NDPR8JTRMDJPJRZY?v=1pqfcrs)
+```
+
+- The `id` is the identity; nothing else is.
+- `v` is the fingerprint at citation time and may be omitted. When given, `resolve` reports whether the content has changed since.
+- The name is a snapshot; display the `title` that `resolve` returns.
+
+When a document is saved or shown, check all its references in one call with `resolve` (CLI, `POST /resolve`, or the MCP tool `resolve`). Each reference gets one state:
+
+| State | Meaning |
+|---|---|
+| `current` | Current |
+| `superseded` | Replaced; `supersededBy` gives the current entry |
+| `retired` | Withdrawn with no replacement |
+| `not-found` | No such ID in this registry |
+| `out-of-scope` | Exists, but outside this instance's scope |
+
+Whether to update a reference in the document is the author's or the agent's decision. resourcify never rewrites documents.
+
+## Concepts
+
+| Term | Meaning |
+|---|---|
+| Resource | Content that others cite by ID: a step, a lesson, a curriculum standard. It comes from a source document and is read-only for consumers |
+| Kind | A class of resources, such as `sop-step`. A kind declares the segments of its position and which fields count as content |
+| `id` | The identity, such as `sop_01M927…`. Minted once, never reused, carries no business meaning |
+| `key` | The position in the material, such as `cross-border-refund/Screening/01`. Re-extraction pairs new and old entries by it |
+| Fingerprint | A digest of the content. It answers "has the content changed", not "is this the same entry" |
+| Reconcile | Pairs a new extraction with the registry by `key`: unchanged, revised, new, or unmatched. Unmatched entries stop the process for a human decision |
+| Companion | The current state returned with every entry: superseded or not, validity period, conflicts, advisories |
+| Current view | The children of a container (a stage, a chapter) that apply on a given date, assembled by the service so the agent never mixes old and new steps |
+
+Full definitions: [concepts](docs/reference/concepts.md). Design reasons: [rationale](docs/rationale.md). Most documentation is in Chinese.
+
+## Using your own material
 
 ```bash
-resourcify init                              # write the source and note starter kinds, and activate
-resourcify registry list                     # known registries
-resourcify registry use <name or path>       # switch the active one
+resourcify init                 # an empty registry, set as current
+resourcify describe             # tells you what is missing
 ```
 
-The starter template is not the result of modeling. For real material, settle segments and fingerprint rules through `model-scenarios` and `add-kind` first.
+The rules that find boundaries in your material (where one step or one lesson ends) are yours, written in an extractor for your instance. resourcify owns identity, reconciliation, publishing and reading. The flow:
 
-Ingest a batch of material:
+1. Register the source: `resourcify source add …`
+2. Stage the extracted records: `resourcify ingest --kind <kind> --from candidates.json …`
+3. Reconcile: `resourcify reconcile --kind <kind>`. Exit code 2 means unmatched entries need a decision first.
+4. Validate, publish, index: `validate`, `commit`, `index build`.
 
-```bash
-resourcify source add --kind source --locator sop.md --segment 客服规 --segment '客服规〔2026〕3号' --doc-number '客服规〔2026〕3号' --from 2026-05-01
-resourcify ingest    --kind sop-step --from candidates.json --source <src_id> --extractor-version sop-md/1
-resourcify reconcile --kind sop-step        # unmatched → exit code 2, adjudicate first
-resourcify validate  --kind sop-step
-resourcify commit    --kind sop-step
-resourcify index build --kind sop-step
-```
+Step-by-step guides: [build an instance](docs/guide/build-an-instance.md) and [quickstart](docs/guide/quickstart.md). The nine `SKILL.md` files under `skills/` let an agent run these steps and stop only where a person must decide.
 
-Read:
+## Current limits
 
-```bash
-resourcify entry find 'the customer says the refund never arrived'   # candidate ids; exit 2 when not covered or not found
-resourcify get  <id>                                                    # entry plus companion
-resourcify view <container id> --as-of 2026-09-15                      # current view
-```
+- Not yet published to npm. Run from a source checkout, `resourcify connect` prints the path of the local build.
+- Command-line messages are in Chinese only.
+- Writes take a file lock for a single writer. There is no atomic transaction across entries, indexes and closures; build offline and publish after validation.
+- The mount scope limits which resources are visible; it is not tenant isolation. User authorisation belongs to the deployment.
+- `view --as-of` filters validity over the stored content; it is not a historical snapshot.
 
-Serve:
+Full list: [known limitations](docs/contributing/limitations.md).
 
-```bash
-resourcify serve --registry /srv/registry --kinds sop-stage,sop-step --token <token>
-```
-
-The shipped example walks the whole path: [Quickstart](docs/guide/quickstart.md).
-
-## Develop and verify
-
-```bash
-npm run build && npm run typecheck && npm test   # core and MCP
-npm run test:dsh                                  # dsh bundle, via pnpm
-node scripts/review-check.mjs                     # review regression
-```
+## Repository layout
 
 | Package | Role |
 |---|---|
-| [`@kedge-agentic/resourcify`](packages/libs-core/resourcify) | Core: domain rules, storage port, use cases, CLI, REST |
-| [`@kedge-agentic/resourcify-mcp`](packages/mcp/resourcify-mcp) | Standard MCP server |
-| [`@kedge-agentic/resourcify-skills`](skills) | The seven `SKILL.md` bundles |
-| [`@kedge-agentic/dsh-resourcify`](packages/dsh/dsh-resourcify) | DeepSeek Harness bundle |
+| [`packages/libs-core/resourcify`](packages/libs-core/resourcify) | Core: identity, reconciliation, companions, storage, CLI, REST |
+| [`packages/mcp/resourcify-mcp`](packages/mcp/resourcify-mcp) | Standard MCP server |
+| [`packages/dsh/dsh-resourcify`](packages/dsh/dsh-resourcify) | DeepSeek Harness bundle |
+| [`skills`](skills) | Nine `SKILL.md` files |
 
-Code layout and commit conventions: [CONTRIBUTING.md](CONTRIBUTING.md).
+Development checks:
 
-## Boundaries
+```bash
+npm run build && npm run typecheck && npm test
+node scripts/review-check.mjs && node scripts/check-links.mjs
+```
 
-- No extractor is provided. The criteria belong to the instance; the framework fixes the candidate format, validation and publishing.
-- Publishing is not yet atomic across entries, index, closure and change log. Use a single writer and offline build-then-publish.
-- Kind mounting controls resource scope, not tenancy. Authorization and tenant isolation belong to the deployment and the host.
-- The local fact store answers only locally registered facts; it does not forward to remote providers.
-- `view --as-of` filters validity over the stored content and relations; it is not a historical snapshot.
+Code layout and commit rules: [CONTRIBUTING.md](CONTRIBUTING.md). Changes by version: [CHANGELOG.md](CHANGELOG.md). Documentation index: [docs/README.md](docs/README.md).
 
-Full list: [Known limitations](docs/contributing/limitations.md).
-
-## Documentation
-
-[docs/README.md](docs/README.md) is the index. Tutorials live in `docs/guide/`, references in `docs/reference/`, contributor documents in `docs/contributing/`, design rationale in [`docs/rationale.md`](docs/rationale.md). The documentation is written in Chinese. Per-version changes and the compatibility policy are in [CHANGELOG.md](CHANGELOG.md).
-
-## License
+## Licence
 
 [Apache-2.0](LICENSE)

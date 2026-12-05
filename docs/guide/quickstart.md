@@ -3,9 +3,11 @@
 ## 最短的一条路
 
 ```bash
-npm install -g @kedge-agentic/resourcify
-resourcify demo          # 建出一份带内容的示范注册表
-resourcify describe      # 看清里面有什么
+git clone https://github.com/kedge-agentic/resourcify.git && cd resourcify
+npm install && npm run build
+npm install -g ./packages/libs-core/resourcify   # 包尚未发布到 npm，从源码安装
+resourcify demo --lang zh   # 建出一份带内容的示范注册表；不给 --lang 时按系统语言选择语料
+resourcify describe         # 看清里面有什么
 resourcify entry find '客户说钱退不回来'
 ```
 
@@ -87,7 +89,7 @@ examples/sop-refund/answer.sh /tmp/reg
 examples/sop-refund/serve.sh /tmp/reg
 ```
 
-启动一个只挂载 `sop-stage,sop-step` 的 REST 服务。脚本演示挂载范围（`source` 未挂载，查询它返回 `out-of-scope`）、使用旧 id 查询得到取代目标、容器视图、批量核对指纹、两种空结果对应的两个状态码，以及 MCP 的配置写法。
+启动一个只挂载 `sop-stage,sop-step` 的 REST 服务。脚本演示挂载范围（`source` 未挂载，查询它返回 `out-of-scope`）、使用旧 id 查询得到取代目标、容器视图、批量核对引用（`POST /resolve`）、两种空结果对应的两个状态码，以及 MCP 的配置写法。
 
 ## 下一步
 
