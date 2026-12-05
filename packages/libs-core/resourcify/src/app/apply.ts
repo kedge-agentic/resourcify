@@ -23,6 +23,7 @@ import { capture, retire } from './capture.js';
 import { declareKind } from './migrate.js';
 import { assertFactFor } from './facts.js';
 import { allEntries, allIds, type Context } from './context.js';
+import { settleStatus } from './status.js';
 
 export interface Applied {
   /** 本次产出或改动的标识，供复核与重试跳过。 */
@@ -264,8 +265,10 @@ async function applyRelation(ctx: Context, mode: 'supersede' | 'correct' | 'conf
   }
   if (type === 'supersededBy') {
     const marks = await ctx.store.marks.read();
-    const status: Record<string, Status> = { ...(marks.status ?? {}), [from]: 'retired' };
+    const before = marks.status ?? {};
+    const status: Record<string, Status> = { ...before, [from]: 'retired' };
     await ctx.store.marks.write({ ...marks, status });
+    await settleStatus(ctx, [from], before, ctx.now().toISOString());
   }
   return { ids: [from, to], ...(exists ? { note: '关系已存在，未重复建立' } : {}) };
 }

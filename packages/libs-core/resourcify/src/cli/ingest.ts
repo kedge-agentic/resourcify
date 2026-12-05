@@ -41,6 +41,7 @@ export const cmdSourceAdd: Command = async (root, a) => {
   });
   if (r.status === 'existing') {
     console.log(`同一份材料已登记为 ${r.entry.id}，无需重复登记。`);
+    for (const e of r.edges) console.log(`  已核对关系（印刷来源）：${e.from} —supersededBy→ ${e.to}   依据：${e.doc}。上次登记中途失败时，缺少的关系、状态与索引已补齐。`);
     console.log('请继续检查场景 external 契约中的待处理更新与证据依赖；资源已登记不代表外部处理完成。');
     return;
   }

@@ -3,6 +3,7 @@
  */
 import { decide, renderPending, type Adjudication, type PendingFile } from '../domain/adjudicate.js';
 import { allEntries, stamp, withLock, type Context } from './context.js';
+import { settleStatus } from './status.js';
 
 export async function pendingOf(ctx: Context, kind: string): Promise<{ file: PendingFile; rendered: string } | undefined> {
   const file = await ctx.store.pending(kind).read();
@@ -24,10 +25,12 @@ export async function applyAdjudication(ctx: Context, adj: Adjudication): Promis
     await ctx.store.relations.write(d.relations);
     await ctx.store.marks.write(d.marks);
     await ctx.store.closure.write(d.closure);
-    // 状态变化进入变更订阅：注销与取代都改变了「应当如何对待它」，订阅方需要得知。
-    const byId = new Map(all.map((e) => [e.id, e]));
-    const changed = Object.entries(d.marks.status ?? {}).filter(([id, s]) => before[id] !== s).map(([id]) => byId.get(id)).filter((e) => !!e);
-    await ctx.store.changes.append(changed.map((e) => ({ kind: e.kind, id: e.id, key: e.key, what: 'status' as const, at })));
+    // 状态变化进入变更订阅并刷新索引。本次裁定涉及的条目一并交给 settleStatus：中途失败后重试时，
+    // 状态已经写入、前后比较不出变化，它依据变更记录补写。
+    const after = d.marks.status ?? {};
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((id) => before[id] !== after[id]);
+    const decided = d.log.map((x) => (x as { id?: string }).id).filter((id): id is string => !!id);
+    await settleStatus(ctx, [...changed, ...decided], before, at);
     await ctx.store.decision(adj.kind, { schema: 'resourcify/decision/1', kind: adj.kind, by: adj.by, at, decisions: d.log }, at);
     // 未裁定的条目留在队列中。清空队列不是目标。
     await ctx.store.pending(adj.kind).write({ schema: 'resourcify/pending/1', kind: adj.kind, at, items: d.rest });

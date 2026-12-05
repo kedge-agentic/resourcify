@@ -13,6 +13,7 @@ import { diffEntries } from '../domain/support.js';
 import type { Store } from '../store/store.js';
 import { fingerprint } from '../domain/kind.js';
 import { allIds, Blocked, day, stamp, withLock, type Context } from './context.js';
+import { settleStatus } from './status.js';
 
 // ---------------------------------------------------------------- source add(L0)
 
@@ -32,7 +33,8 @@ export interface SourceAddInput {
 }
 
 export type SourceAddResult =
-  | { status: 'existing'; entry: Entry }
+  /** 同一份材料已登记。edges 是废止清单对应的取代关系；上次登记中途失败时，缺少的关系、状态与索引在这次补齐。 */
+  | { status: 'existing'; entry: Entry; edges: Array<{ from: string; to: string; doc: string }> }
   | { status: 'added'; entry: Entry; edges: Array<{ from: string; to: string; doc: string }>; asserts: readonly string[] };
 
 export function sourceAdd(ctx: Context, input: SourceAddInput): Promise<SourceAddResult> {
@@ -44,8 +46,7 @@ async function sourceAddLocked(ctx: Context, input: SourceAddInput): Promise<Sou
   const key = kinds.composeKey(input.kind, input.segments);
   const existing = await store.entries(input.kind).read();
   const hit = existing.find((e) => e.key === key);
-  if (hit) {
-    if (hit.fingerprint === input.bytes.hash) return { status: 'existing', entry: hit };
+  if (hit && hit.fingerprint !== input.bytes.hash) {
     // 位置相同而字节不同，说明段位不足（版次未进入 key）。自动生成新 id 会使两个版次共用一个位置。
     // 先留下记录：材料连原件都建不起来，因此它不在任何查询的范围内，没有这一条就没有人会再记得它。
     await store.rejections.append([{ at: day(ctx), kind: input.kind, key, reason: 'key-collision', held: hit.fingerprint, incoming: input.bytes.hash, locator: input.locator }]);
@@ -54,7 +55,9 @@ async function sourceAddLocked(ctx: Context, input: SourceAddInput): Promise<Sou
         '这是一个新版次，而 key 没有能区分版次的段，另行生成 id 会造成位置冲突。请通过 add-kind 补充该段。',
     );
   }
-  const entry: Entry = {
+  // 同一份材料已登记时不重新生成 id，但仍然走完后面的步骤：上一次登记可能在写入条目之后、
+  // 写入关系与状态之前失败，重试同一输入时把缺少的部分补齐。每一步都先核对再写入，重复执行没有影响。
+  const entry: Entry = hit ?? {
     id: kinds.mintId(input.kind),
     key,
     kind: input.kind,
@@ -70,34 +73,37 @@ async function sourceAddLocked(ctx: Context, input: SourceAddInput): Promise<Sou
       validity: { from: input.validity?.from ?? null, to: input.validity?.to ?? null, basis: input.validity?.basis ?? null }, // 取不到时置空，不推测。
     },
   };
-  // 先找齐全部旧文号再写入。任一文号找不到时不写入任何内容。
-  const all = [...existing, entry];
+  // 先找齐全部旧文号并核对取代关系，再写入。任一文号找不到或关系不成立时不写入任何内容。
+  const all = hit ? existing : [...existing, entry];
   const edges = (input.supersedes ?? []).filter(Boolean).map((doc) => {
     const old = all.find((e) => (e.data as { docNumber?: string } | undefined)?.docNumber === doc);
     if (!old) throw new Error(`--supersedes ${doc} 找不到对应的原件。请先登记旧版，或核对文号。`);
     return { from: old.id, to: entry.id, doc };
   });
-
   const at = stamp(ctx);
   let relations = await store.relations.read();
-  for (const e of edges) {
+  const missing = edges.filter((e) => !relations.some((r) => r.from === e.from && r.type === 'supersededBy' && r.to === e.to));
+  for (const e of missing) {
     assertSupersession(relations, e.from, e.to, (id) => all.some((x) => x.id === id));
     relations = [...relations, { from: e.from, type: 'supersededBy' as const, to: e.to, provenance: 'printed' as const, basis: input.supersedesText ?? `废止条款提到 ${e.doc}` }];
   }
-  await store.entries(input.kind).write(all);
-  await store.changes.append([{ kind: input.kind, id: entry.id, key, what: 'source-added', at }]);
-  const marks = await store.marks.read();
-  if (edges.length) {
-    marks.status = { ...marks.status, ...Object.fromEntries(edges.map((e) => [e.from, 'retired' as const])) };
-    await store.relations.write(relations);
-    await store.marks.write(marks);
-    await store.closure.write(buildClosure(relations));
-    const byId = new Map(all.map((x) => [x.id, x]));
-    await store.changes.append(edges.map((e) => ({ kind: input.kind, id: e.from, key: byId.get(e.from)?.key ?? '', what: 'status' as const, at })));
+
+  if (!hit) await store.entries(input.kind).write(all);
+  if (!(await store.changes.read()).some((c) => c.id === entry.id && c.what === 'source-added')) {
+    await store.changes.append([{ kind: input.kind, id: entry.id, key, what: 'source-added', at }]);
   }
+  if (missing.length) {
+    await store.relations.write(relations);
+    await store.closure.write(buildClosure(relations));
+  }
+  const marks = await store.marks.read();
+  const before = marks.status ?? {};
+  const status = { ...before, ...Object.fromEntries(edges.map((e) => [e.from, 'retired' as const])) };
+  if (edges.some((e) => before[e.from] !== 'retired')) await store.marks.write({ ...marks, status });
+  await settleStatus(ctx, edges.map((e) => e.from), before, at);
   // 索引在状态写入之后建立：被取代的旧版已注销，不进入索引。
-  await store.index(input.kind).build(indexable(all, marks.status));
-  return { status: 'added', entry, edges, asserts: kinds.assertsOf(input.kind) };
+  await store.index(input.kind).build(indexable(all, status));
+  return hit ? { status: 'existing', entry, edges } : { status: 'added', entry, edges, asserts: kinds.assertsOf(input.kind) };
 }
 
 // ---------------------------------------------------------------- ingest → staging

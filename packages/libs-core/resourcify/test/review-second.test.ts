@@ -10,6 +10,14 @@ import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FsStore } from '../src/store/fs.js';
+import { MemoryStore } from '../src/store/memory.js';
+import type { Entry } from '../src/domain/entry.js';
+import { templateKinds } from '../src/domain/template.js';
+import { createContext, type Context } from '../src/app/context.js';
+import { commit, indexBuild, ingest, reconcileStaged, sourceAdd } from '../src/app/ingest.js';
+import { applyAdjudication } from '../src/app/adjudicate.js';
+import { capture, retire } from '../src/app/capture.js';
+import { decideProposal, propose } from '../src/app/proposal.js';
 
 const KINDS = {
   source: { prefix: 'src', position: { segments: ['体系', '文号'] }, fingerprint: { fields: ['data.locator'] } },
@@ -129,4 +137,118 @@ describe('目录切换时的并发读取', () => {
     expect(reads).toBeGreaterThan(5);
     expect([...new Set(errors)]).toEqual([]);
   }, 10_000);
+});
+
+// ---------------------------------------------------------------- 写入用例
+
+const SRC: Entry = { id: 'src_ROOT', key: '规程/2024', kind: 'source', title: '规程', fingerprint: 'z', data: { locator: 'x', docNumber: 'RF-2024' } };
+const rec = (n: string, text: string) => ({ segments: ['A', n], title: text, data: { text }, sources: [{ sourceId: SRC.id }] });
+let clock = Date.parse('2026-09-15T10:00:00.000Z');
+const now = () => new Date((clock += 1000));
+async function fresh(): Promise<Context> {
+  const store = new MemoryStore(KINDS);
+  await store.entries('source').write([SRC]);
+  return createContext(store, { now });
+}
+async function round(ctx: Context, recs: ReturnType<typeof rec>[]) {
+  await ingest(ctx, { kind: 'step', file: { kind: 'step', records: recs }, extractorVersion: 'v1' });
+  return reconcileStaged(ctx, { kind: 'step' });
+}
+const idAt = async (ctx: Context, kind: string, key: string) => (await ctx.store.entries(kind).read()).find((e) => e.key === key)?.id as string;
+const indexText = async (ctx: Context, kind: string) => {
+  const files = await ctx.store.index(kind).files();
+  return (await Promise.all(files.map((f) => ctx.store.index(kind).file(f)))).join('\n');
+};
+const statusChanges = async (ctx: Context) => (await ctx.store.changes.read()).filter((c) => c.what === 'status').map((c) => c.id);
+
+describe('source add 中途失败后重试', () => {
+  it('同一输入重试时补齐取代关系、注销状态、变更记录与索引', async () => {
+    const ctx = await fresh();
+    await indexBuild(ctx, 'source');
+    const input = { kind: 'source', segments: ['规程', '2026'], locator: 'y', bytes: { hash: 'h2', extent: 1 }, docNumber: 'RF-2026', supersedes: ['RF-2024'] };
+    const write = ctx.store.relations.write.bind(ctx.store.relations);
+    ctx.store.relations.write = async () => {
+      throw new Error('写入关系时崩溃');
+    };
+    await expect(sourceAdd(ctx, input)).rejects.toThrow(/崩溃/);
+    ctx.store.relations.write = write;
+
+    const r = await sourceAdd(ctx, input);
+    const added = await idAt(ctx, 'source', '规程/2026');
+    expect(r.status).toBe('existing');
+    expect(await ctx.store.relations.read()).toEqual([expect.objectContaining({ from: SRC.id, type: 'supersededBy', to: added })]);
+    expect((await ctx.store.marks.read()).status?.[SRC.id]).toBe('retired');
+    expect(await statusChanges(ctx)).toEqual([SRC.id]);
+    expect((await ctx.store.changes.read()).filter((c) => c.what === 'source-added').map((c) => c.id)).toEqual([added]);
+    expect(await indexText(ctx, 'source')).not.toContain(SRC.id);
+
+    // 再重试一次：已经完整，不再追加任何记录。
+    const before = (await ctx.store.changes.read()).length;
+    await sourceAdd(ctx, input);
+    expect((await ctx.store.changes.read()).length).toBe(before);
+    expect(await ctx.store.relations.read()).toHaveLength(1);
+  });
+});
+
+describe('四条注销路径的变更记录与索引一致', () => {
+  const NOTE_KINDS = templateKinds('note');
+  const noteCtx = () => createContext(new MemoryStore(NOTE_KINDS), { now });
+  const note = (text: string, at: string, segments = ['人事', '变更']) => ({
+    kind: 'note', sourceKind: 'source', segments, sourceSegments: ['人事', '变更', at],
+    title: text.slice(0, 10), text, locator: `/tmp/${at}.md`, bytes: { hash: `sha-${text}-${at}`, extent: text.length },
+  });
+
+  it('对账裁定注销：写入 status 变更，索引不再列出', async () => {
+    const ctx = await fresh();
+    await round(ctx, [rec('01', 'a'), rec('02', 'b')]);
+    await commit(ctx, 'step');
+    await indexBuild(ctx, 'step');
+    const gone = await idAt(ctx, 'step', 'A/02');
+    await round(ctx, [rec('01', 'a')]);
+    await applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', action: 'retire' }] });
+    expect(await statusChanges(ctx)).toContain(gone);
+    expect(await indexText(ctx, 'step')).not.toContain(gone);
+  });
+
+  it('retire：写入 status 变更，索引不再列出', async () => {
+    const ctx = await noteCtx();
+    const a = await capture(ctx, note('甲', 't1'));
+    await retire(ctx, { id: a.entry.id });
+    expect(await statusChanges(ctx)).toEqual([a.entry.id]);
+    expect(await indexText(ctx, 'note')).not.toContain(a.entry.id);
+  });
+
+  it('提案的 supersede：写入 status 变更，索引不再列出', async () => {
+    const ctx = await noteCtx();
+    const a = await capture(ctx, note('甲', 't1'));
+    const b = await capture(ctx, note('乙', 't2', ['人事', '调动']));
+    const created = await propose(ctx, { by: 'human', items: [{ mode: 'supersede', payload: { from: a.entry.id, to: b.entry.id } }] });
+    await decideProposal(ctx, { id: created.proposal.id, accept: [1] });
+    expect((await ctx.store.marks.read()).status?.[a.entry.id]).toBe('retired');
+    expect(await statusChanges(ctx)).toEqual([a.entry.id]);
+    expect(await indexText(ctx, 'note')).not.toContain(a.entry.id);
+  });
+
+  it('捕获改写：此前的原件写入 status 变更，原件索引不再列出', async () => {
+    const ctx = await noteCtx();
+    const first = await capture(ctx, note('甲', 't1'));
+    const second = await capture(ctx, note('甲改', 't2'));
+    expect(second.supersededSource).toBe(first.source.id);
+    expect(await statusChanges(ctx)).toEqual([first.source.id]);
+    expect(await indexText(ctx, 'source')).not.toContain(first.source.id);
+  });
+
+  it('捕获改写：原件仍被另一条条目引用时不取代它，不会出现第二个替代者', async () => {
+    const ctx = await noteCtx();
+    const x = await capture(ctx, note('同一句', 't1'));
+    const y = await capture(ctx, note('同一句', 't1', ['人事', '调动']));
+    expect(y.source.id).toBe(x.source.id); // 两条条目引用同一条原件
+    const x2 = await capture(ctx, note('甲改', 't2'));
+    expect(x2.supersededSource).toBeUndefined();
+    expect((await ctx.store.marks.read()).status?.[x.source.id]).toBeUndefined();
+    const y2 = await capture(ctx, note('乙改', 't3', ['人事', '调动']));
+    expect(y2.supersededSource).toBe(x.source.id);
+    const successors = (await ctx.store.relations.read()).filter((r) => r.from === x.source.id && r.type === 'supersededBy');
+    expect(successors.map((r) => r.to)).toEqual([y2.source.id]);
+  });
 });
