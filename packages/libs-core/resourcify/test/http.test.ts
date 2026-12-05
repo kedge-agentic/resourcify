@@ -141,6 +141,9 @@ describe('索引与批量核对', () => {
     const post = (b: unknown) => get('/resolve', { method: 'POST', headers: { ...auth.headers, 'content-type': 'application/json' }, body: JSON.stringify(b) });
     expect((await post({ refs: 'x' })).status).toBe(400);
     expect((await post({ refs: ['ref://web-step'] })).status).toBe(400);
+    const bad = await post({ refs: [], asOf: '2026-02-30' });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).code).toBe('BAD_REQUEST');
   });
 });
 

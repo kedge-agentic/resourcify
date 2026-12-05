@@ -9,9 +9,9 @@ import type { KindSpec } from '../domain/kind.js';
 import { indexEntries, type Entry } from '../domain/entry.js';
 import { companionOf, currentView, type Companion, type CompanionContext, type CurrentView } from '../domain/companion.js';
 import { find, type FindResult } from '../domain/findability.js';
-import { currentValue, visibleFacts, type Fact } from '../domain/facts.js';
+import { currentValue, isIsoDate, visibleFacts, type Fact } from '../domain/facts.js';
 import { nominationInScope, sortNominations, type Change, type Nominated } from '../domain/support.js';
-import { parseRef, formatRef, type Ref, type ResolvedRef } from '../domain/ref.js';
+import { parseRef, formatRef, refStateOf, type Ref, type ResolvedRef } from '../domain/ref.js';
 import { stamp, withLock, type Context } from './context.js';
 
 /**
@@ -110,18 +110,18 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
       const miss = outOfScope(ref.id);
       return miss.result === 'out-of-scope' ? { ref: text, id: ref.id, state: 'out-of-scope', kind: miss.kind } : { ref: text, id: ref.id, state: 'not-found' };
     }
-    const c = companionOf(hit, cctx(hit.kind, asOf));
+    const at = (e: Entry) => companionOf(e, cctx(e.kind, asOf));
+    const c = at(hit);
     const base: ResolvedRef = {
       ref: text, id: hit.id, state: 'current', kind: hit.kind, title: hit.title, fingerprint: hit.fingerprint,
       ...(ref.version && ref.version !== hit.fingerprint ? { changed: true as const } : {}),
       ...(ref.kind && ref.kind !== hit.kind ? { kindMismatch: hit.kind } : {}),
       ...(c.notYetEffective ? { notYetEffective: true as const } : {}),
     };
-    if (c.ambiguousSuccessors?.length) return { ...base, state: 'superseded', successors: c.ambiguousSuccessors };
-    if (c.supersededBy?.cycle) return { ...base, state: 'superseded', cycle: true };
-    if (c.supersededBy?.ambiguous?.length) return { ...base, state: 'superseded', successors: c.supersededBy.ambiguous };
-    if (c.supersededBy) return { ...base, state: 'superseded', supersededBy: c.supersededBy.target };
-    return c.status === 'retired' ? { ...base, state: 'retired' } : base;
+    return refStateOf(base, c, (id) => {
+      const e = byId.get(id);
+      return e ? { entry: e, companion: at(e) } : undefined;
+    });
   };
 
   return {
@@ -140,10 +140,11 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
       return hit ? { entry: hit, companion: companionOf(hit, cctx(hit.kind)) } : { result: 'not-found', kind, key };
     },
     resolve(refs, asOf) {
+      if (asOf !== undefined && !isIsoDate(asOf)) throw new Error(`日期的写法不对：${asOf}。应为 YYYY-MM-DD。`);
       const parsed = refs.map((r) => ({ input: r, ref: typeof r === 'string' ? parseRef(r) : r }));
       const bad = parsed.filter((p) => !p.ref?.id).map((p) => String(p.input));
       if (bad.length) throw new Error(`引用的形状不对：${bad.join('、')}。写法为 ref://<kind>/<id>?v=<指纹>，或单独的 id。`);
-      return parsed.map(({ input, ref }) => resolveOne(typeof input === 'string' ? input : formatRef({ kind: ref!.kind ?? '', id: ref!.id, version: ref!.version }), ref!, asOf));
+      return parsed.map(({ input, ref }) => resolveOne(typeof input === 'string' ? input : ref!.kind ? formatRef({ kind: ref!.kind, id: ref!.id, version: ref!.version }) : ref!.id, ref!, asOf));
     },
     view(id, asOf) {
       const hit = byId.get(id);

@@ -34,17 +34,19 @@ Find content from the customer's own words:
 ```console
 $ resourcify entry find 'customer says the money never came back'
 via alias · 3 条
-stg_01M927WQ3ZV1WVD773AZAC76SF	cross-border-refund/Screening	Screening
-sop_01M927WQ45NDPR8JTRMDJPJRZY	cross-border-refund/Screening/01	Check that the order number, the receiving …
+stg_01M928FZN70XKTXY00SVQ00QHE	cross-border-refund/Screening	Screening
+sop_01M928FZND5X1CJ7AVGY3ZE12D	cross-border-refund/Screening/01	Check that the order number, the receiving …
 …
 ```
 
-Check an old reference (step 1 of the old Intake stage in the demo registry):
+Check an old reference. The old Intake stage has been superseded, so `entry find` no longer returns its steps; take their IDs from the change log:
 
 ```console
-$ resourcify resolve 'ref://sop-step/<old step id>'
+$ resourcify changes | grep 'added.*Intake/01'
+…	added	sop-step	sop_01M928FZN4EG13831812JXCAKH	cross-border-refund/Intake/01
+$ resourcify resolve 'ref://sop-step/sop_01M928FZN4EG13831812JXCAKH'
 [{ "state": "superseded", "title": "Check the order number against the …",
-   "supersededBy": "stg_01M927WQ3ZV1WVD773AZAC76SF", … }]
+   "supersededBy": "stg_01M928FZN70XKTXY00SVQ00QHE", … }]
 ```
 
 Ask about something the material does not cover:
@@ -54,7 +56,7 @@ $ resourcify entry find 'finance needs the month-end reconciliation rule'
 { "result": "not-covered", … }
 ```
 
-IDs differ on every run; take them from the output of `entry find`. `resourcify describe` lists what the registry holds. Command-line messages are currently in Chinese only.
+IDs differ on every run; take them from the output of `entry find` or `changes`. `resourcify describe` lists what the registry holds. Command-line messages are currently in Chinese only.
 
 ## Connect an agent
 
@@ -72,12 +74,12 @@ All three read through the same path and return the same results:
 | REST (`resourcify serve`) | Host application backends |
 | DeepSeek Harness bundle | Agents running in dsh |
 
-`--kinds` sets which resource kinds an instance can see. Put restricted content in its own kind and serve it from its own instance: an ID outside the scope returns `out-of-scope`, not `not-found`.
+`--kinds` sets which resource kinds an instance can see. Put restricted content in its own kind and serve it from its own instance: an ID whose prefix belongs to a kind that is not mounted returns `out-of-scope`, not `not-found`, and the record is not read.
 
 ## Citing resources in documents
 
 ```text
-[Check the order number](ref://sop-step/sop_01M927WQ45NDPR8JTRMDJPJRZY?v=1pqfcrs)
+[Check the order number](ref://sop-step/sop_01M928FZND5X1CJ7AVGY3ZE12D?v=1pqfcrs)
 ```
 
 - The `id` is the identity; nothing else is.
@@ -88,11 +90,13 @@ When a document is saved or shown, check all its references in one call with `re
 
 | State | Meaning |
 |---|---|
-| `current` | Current |
+| `current` | Current. `pendingSuccessor` names a successor that is recorded but not yet effective |
 | `superseded` | Replaced; `supersededBy` gives the current entry |
-| `retired` | Withdrawn with no replacement |
+| `retired` | Withdrawn or expired, with no replacement |
 | `not-found` | No such ID in this registry |
-| `out-of-scope` | Exists, but outside this instance's scope |
+| `out-of-scope` | The ID belongs to a kind this instance does not mount |
+
+A result may also carry `changed` (the content changed after it was cited) and `conflict` (it contradicts another entry; tell the reader). All fields: [protocol](docs/reference/protocol.md#引用).
 
 Whether to update a reference in the document is the author's or the agent's decision. resourcify never rewrites documents.
 

@@ -137,7 +137,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     {
       title: '引用的现状',
       description:
-        'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<fingerprint> or a bare id. Every result has one state: current, superseded (follow supersededBy; if successors is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. changed means the content differs from the fingerprint recorded when it was cited: read it again before relying on it. Malformed refs fail the whole call.',
+        'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<fingerprint> or a bare id. Every result has one state: current, superseded (follow supersededBy; if successors or cycle is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. pendingSuccessor on a current entry names a successor that is not yet effective. conflict means the entry contradicts another one: report it; winner is only the choice of the configured policy. changed means the content differs from the fingerprint recorded when it was cited: read it again before relying on it. Malformed refs fail the whole call.',
       inputSchema: { refs: z.array(z.string()).min(1).max(200).describe('引用，ref://<kind>/<id>?v=<指纹> 或单独的 id'), asOf },
     },
     async ({ refs, asOf: at }) => text((await open()).resolve(refs, at)),

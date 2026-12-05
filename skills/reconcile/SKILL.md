@@ -40,7 +40,7 @@ Report unavailable reference counts as unknown and obtain the owner's assessment
 
 For a partial correction, use `correctedBy` rather than whole-entry replacement. Include container-level actions when relevant.
 
-Keep policy resolutions labeled `resolvedBy: policy` and expose the unselected alternative. Change the label to `resolvedBy: human` only after owner review. Queue reduction is not a reason to dismiss a candidate.
+Keep policy resolutions labeled `resolvedBy: policy` and expose the unselected alternative. After owner review, record the decision as a `supersededBy` relation or retire one side; the conflict then no longer exists. Queue reduction is not a reason to dismiss a candidate.
 
 ## Apply approved resource decisions
 

@@ -72,7 +72,7 @@ export interface Companion {
   correctedBy?: string[];
   /** S2，冲突必须显式报告。未裁定时 `resolvedBy` 缺失，调用方不得自行选择。 */
   conflictsWith?: string[];
-  resolvedBy?: 'policy' | 'human';
+  resolvedBy?: 'policy';
   /** 策略选中本条时，被压下的对端。 */
   supersededByPolicy?: string[];
   /** 策略未选中本条时，选中的那一条。 */

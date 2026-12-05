@@ -189,7 +189,6 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     return json(res, 405, { code: 'METHOD_NOT_ALLOWED' });
   }
 
-  // 消费方记录了指纹之后需要能够批量核对。
   // 批量读取引用的现状：文档保存或显示时，一次核对其中全部引用。
   if (seg[0] === 'resolve' && req.method === 'POST') {
     return body(req, res, (parsed) => {
@@ -197,6 +196,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
       if (!Array.isArray(refs) || !refs.every((x) => typeof x === 'string') || (asOf !== undefined && typeof asOf !== 'string')) {
         return json(res, 400, { code: 'BAD_REQUEST', message: 'Expected { "refs": string[], "asOf"?: string }.' });
       }
+      if (asOf !== undefined && !isIsoDate(asOf)) return json(res, 400, { code: 'BAD_REQUEST', message: 'asOf must be a valid YYYY-MM-DD date.' });
       try {
         json(res, 200, { results: reg.resolve(refs, asOf) });
       } catch (e) {

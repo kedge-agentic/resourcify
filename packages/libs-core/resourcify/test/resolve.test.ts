@@ -15,6 +15,10 @@ import { initRegistry } from '../src/workspace/init.js';
 import { retire } from '../src/app/capture.js';
 import { formatRef, formatRefLink, parseRef } from '../src/domain/ref.js';
 import type { Registry } from '../src/app/query.js';
+import { MemoryStore } from '../src/store/memory.js';
+import { createContext } from '../src/app/context.js';
+import { buildClosure } from '../src/domain/companion.js';
+import type { Entry } from '../src/domain/entry.js';
 
 let root: string;
 let reg: Registry;
@@ -78,5 +82,54 @@ describe('resolve 的五种状态', () => {
     const [r] = (await openRegistry(root)).resolve([step.id]);
     expect(r).toMatchObject({ state: 'retired' });
     expect(r.supersededBy).toBeUndefined();
+  });
+});
+
+describe('resolve 与现行视图的规则一致', () => {
+  const KINDS = { step: { prefix: 'stp', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['data.text'] }, conflictPolicy: 'latest-effective' as const } };
+  const E = (id: string, key: string, validity: { from?: string; to?: string }): Entry => ({ id, key, kind: 'step', title: id, fingerprint: 'f', data: { text: id, validity } });
+  let r: Registry;
+
+  beforeAll(async () => {
+    const store = new MemoryStore(KINDS);
+    await store.entries('step').write([
+      E('stp_A', 'P/01', { from: '2024-01-01' }), E('stp_B', 'P/02', { from: '2027-01-01' }),
+      E('stp_X', 'P/03', { from: '2024-01-01', to: '2025-01-01' }),
+      E('stp_C1', 'P/04', { from: '2024-01-01' }), E('stp_C2', 'P/05', { from: '2024-06-01' }),
+    ]);
+    const rels = [
+      { from: 'stp_A', type: 'supersededBy' as const, to: 'stp_B', provenance: 'human' as const },
+      { from: 'stp_C1', type: 'conflictsWith' as const, to: 'stp_C2', provenance: 'human' as const },
+    ];
+    await store.relations.write(rels);
+    await store.closure.write(buildClosure(rels));
+    await store.marks.write({ status: { stp_A: 'retired' } });
+    r = await openRegistry(await createContext(store, { now: () => new Date('2026-12-05') }));
+  });
+
+  it('继任者尚未生效:本条仍现行，给出 pendingSuccessor;生效之后才是 superseded', () => {
+    expect(r.resolve(['stp_A'], '2026-12-05')[0]).toMatchObject({ state: 'current', pendingSuccessor: 'stp_B' });
+    expect(r.resolve(['stp_A'], '2026-12-05')[0].supersededBy).toBeUndefined();
+    expect(r.resolve(['stp_A'], '2027-02-01')[0]).toMatchObject({ state: 'superseded', supersededBy: 'stp_B' });
+  });
+
+  it('生效期已过且没有替代:retired', () => {
+    expect(r.resolve(['stp_X'], '2026-12-05')[0]).toMatchObject({ state: 'retired' });
+  });
+
+  it('冲突必须显式给出：策略选中的一方与落选的一方都带 conflict', () => {
+    const [c1, c2] = r.resolve(['stp_C1', 'stp_C2'], '2026-12-05');
+    expect(c1.conflict).toEqual({ with: ['stp_C2'], resolvedBy: 'policy', winner: 'stp_C2' });
+    expect(c2.conflict).toEqual({ with: ['stp_C1'], resolvedBy: 'policy', winner: 'stp_C2' });
+  });
+
+  it('日期写法不对时报错，不当作今天', () => {
+    expect(() => r.resolve(['stp_A'], '2026-13-01')).toThrow(/YYYY-MM-DD/);
+  });
+
+  it('不带 kind 的引用对象回显为 id，可以再次解析', () => {
+    const [x] = r.resolve([{ id: 'stp_A' }], '2026-12-05');
+    expect(x.ref).toBe('stp_A');
+    expect(parseRef(x.ref)).toEqual({ id: 'stp_A' });
   });
 });

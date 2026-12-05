@@ -34,17 +34,19 @@
 - `Reconciliation` 增加 `kept`；`reconcile` 增加第四个参数 `keep`。`Marks` 增加 `kept`。
 - `find` 与 `evaluate` 增加可选参数 `status`：按材料用词扫描时跳过已注销条目。
 - 删除未使用的导出 `PROVENANCE_VALUES`。
+- `Companion.resolvedBy` 只有 `policy` 一个取值。代码从未写入 `human`：人工裁定的方式是建立 `supersededBy` 关系或注销其中一条，裁定之后冲突不再存在。
 
 ### 引用
 
 - 文档引用资源的写法定为 `[名称](ref://<kind>/<id>?v=<指纹>)`，新增 `parseRef`、`formatRef`、`formatRefLink`。
 - 新增 `Registry.resolve`，在 CLI（`resourcify resolve`）、REST（`POST /resolve`）、MCP（`resolve`）、dsh（`resourcify_resolve`）上提供，用于一次核对一份文档中的全部引用。
+- `resolve` 与现行视图使用同一组规则：只把查询日期已生效的继任者当作取代（尚未生效时本条仍为 `current`，带 `pendingSuccessor`）；生效期已过且没有替代时为 `retired`；冲突带 `conflict`（对端、是否按策略裁定、选中者）；继任者不在挂载范围时带 `successorOutOfScope`。`asOf` 写法不对时整次调用失败。
 - `explore` skill 说明如何核对已有引用、如何在文档中写引用。
 
 ### 修正
-- `connect` 从源码仓库运行时打印本仓库构建产物的路径（MCP 用 `node <路径>`，dsh 用 `link:<路径>`）。包尚未发布到 npm，此前打印的 `npx` 命令照做会失败。
-- README 重写：先说明解决的问题与示范，再给接入方式与概念。快速上手改为从源码安装，示范命令带 `--lang`。
 
+- `connect` 从源码仓库运行时打印本仓库构建产物的路径（MCP 用 `node <路径>`，dsh 用 `link:<路径>`）。包尚未发布到 npm，此前打印的 `npx` 命令照做会失败。
+- README 重写：先说明解决的问题与示范，再给接入方式与概念。快速上手改为从源码安装，示范命令带 `--lang`。旧引用的 id 从 `resourcify changes` 中取。
 - `keep` 保留为现行条目：此后对账把它原样带入，不再判为无法配对，提交时不丢失。
 - 受阻轮次记下的 key → id 只保存新增条目，恢复时跳过已登记与已注销的 id。已注销的 id 不再带着新内容复活。
 - 文件写入改为临时文件加 rename；条目与索引目录先完整写入再切换，读者不会读到空目录。`commit` 按「变更记录（带批次标识）→ 条目 → 闭包 → 清空 minted」的顺序执行，中途失败时重新执行即可恢复，变更记录不重复。

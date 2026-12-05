@@ -34,17 +34,19 @@ resourcify demo --lang zh                          # 建一份示范注册表：
 ```console
 $ resourcify entry find '客户说钱退不回来'
 via alias · 3 条
-stg_01M927WD1ECAVWV63TRS0MD1DH	跨境退款/初审	初审
-sop_01M927WD1MKKQ9Y17PW95TW8AA	跨境退款/初审/01	核对订单号、收款账户与下单账户是否一致。
+stg_01M928FQV8CSW9AN8AGN1R1D0D	跨境退款/初审	初审
+sop_01M928FQVE0Y0PZBYW012J1NFS	跨境退款/初审/01	核对订单号、收款账户与下单账户是否一致。
 …
 ```
 
-核对一条旧引用（示范注册表中旧版「受理」阶段的第 1 步）：
+核对一条旧引用。旧版「受理」阶段已被取代，`entry find` 不再返回它的步骤，它们的 id 从变更记录中取：
 
 ```console
-$ resourcify resolve 'ref://sop-step/sop_01M927WD1B8BMMVD32RG1TZKSJ'
+$ resourcify changes | grep 'added.*受理/01'
+…	added	sop-step	sop_01M928FQV5H6X7D8W34TPSW853	跨境退款/受理/01
+$ resourcify resolve 'ref://sop-step/sop_01M928FQV5H6X7D8W34TPSW853'
 [{ "state": "superseded", "title": "核对订单号与收款账户。",
-   "supersededBy": "stg_01M927WD1ECAVWV63TRS0MD1DH", … }]
+   "supersededBy": "stg_01M928FQV8CSW9AN8AGN1R1D0D", … }]
 ```
 
 问一件材料没有覆盖的事：
@@ -55,7 +57,7 @@ $ resourcify entry find '财务为了核对口径需要月结规则'
 本库不覆盖这类问题，需要另找来源。不得转而依据模型自身的知识作答。
 ```
 
-每次生成的 id 不同，请用 `entry find` 的输出替换上面的 id。`resourcify describe` 列出注册表里有什么。
+每次生成的 id 不同，请用 `entry find` 或 `changes` 的输出替换上面的 id。`resourcify describe` 列出注册表里有什么。
 
 ## 接入 Agent
 
@@ -73,12 +75,12 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 | REST（`resourcify serve`） | 宿主应用的后端 |
 | DeepSeek Harness bundle | dsh 中的 Agent |
 
-`--kinds` 决定这个实例能看到哪几种资源。受限内容放在单独的种类里，由单独的实例提供：范围外的 id 返回 `out-of-scope`，不返回 `not-found`。
+`--kinds` 决定这个实例能看到哪几种资源。受限内容放在单独的种类里，由单独的实例提供：id 前缀属于未挂载的种类时返回 `out-of-scope`，不返回 `not-found`，也不读取那条记录。
 
 ## 在文档里引用资源
 
 ```text
-[核对订单号与收款账户](ref://sop-step/sop_01M927WD1B8BMMVD32RG1TZKSJ?v=mwet4u)
+[核对订单号、收款账户与下单账户](ref://sop-step/sop_01M928FQVE0Y0PZBYW012J1NFS?v=168p44l)
 ```
 
 - `id` 是身份，只认它。
@@ -89,11 +91,13 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 
 | 状态 | 含义 |
 |---|---|
-| `current` | 现行 |
+| `current` | 现行。继任者已登记但尚未生效时带 `pendingSuccessor` |
 | `superseded` | 已被取代，`supersededBy` 给出现行的那一条 |
-| `retired` | 已注销，没有替代 |
+| `retired` | 已注销或已过期，没有替代 |
 | `not-found` | 本注册表中没有这个 id |
-| `out-of-scope` | 存在，但不在这个实例的范围内 |
+| `out-of-scope` | id 属于这个实例没有挂载的种类 |
+
+结果还可能带 `changed`（引用之后内容改过）与 `conflict`（与另一条冲突，需要向读者说明）。完整字段见[协议](docs/reference/protocol.md#引用)。
 
 是否把文档中的引用改成新的那一条，由作者或 Agent 决定。resourcify 不改写文档。
 
