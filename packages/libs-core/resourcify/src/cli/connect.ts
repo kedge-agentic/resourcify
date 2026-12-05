@@ -40,11 +40,20 @@ export function mcpCommand(root: string, kinds: string[], bin: string | null = l
   return bin ? { command: 'node', args: [bin, ...tail] } : { command: 'npx', args: ['-y', MCP_PACKAGE, ...tail] };
 }
 
-function render(host: Host, root: string, kinds: string[]): string[] {
-  const mcp = mcpCommand(root, kinds);
+/** 按 shell 规则加引号：整体包进单引号，内部的单引号写成 '\''。 */
+export const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** 宿主接入配置的各行。mcp 与 dsh bundle 可传入，便于测试。 */
+export function renderConnect(
+  host: Host,
+  root: string,
+  kinds: string[],
+  mcp: { command: string; args: string[] } = mcpCommand(root, kinds),
+  dshBundle: string | undefined = localDshBundle(),
+): string[] {
   switch (host) {
     case 'claude-code':
-      return ['在项目目录中执行：', '', '```bash', `claude mcp add resourcify -- ${mcp.command} ${mcp.args.join(' ')}`, '```'];
+      return ['在项目目录中执行：', '', '```bash', `claude mcp add resourcify -- ${[mcp.command, ...mcp.args].map(shq).join(' ')}`, '```'];
     case 'claude-desktop':
       return [
         '把这一段并入 claude_desktop_config.json 的 mcpServers，然后重启应用：',
@@ -58,7 +67,7 @@ function render(host: Host, root: string, kinds: string[]): string[] {
         '安装 bundle：',
         '',
         '```bash',
-        `dsh plugin --profile web add ${localDshBundle() ? `link:${localDshBundle()}` : DSH_BUNDLE}`,
+        `dsh plugin --profile web add ${shq(dshBundle ? `link:${dshBundle}` : DSH_BUNDLE)}`,
         '```',
         '',
         '再在 profile 的 cordis.patch.yml 中按 id 覆盖配置行：',
@@ -67,7 +76,7 @@ function render(host: Host, root: string, kinds: string[]): string[] {
         '- id: resourcify',
         `  name: '${DSH_BUNDLE}'`,
         '  config:',
-        `    registry: ${root}`,
+        `    registry: ${JSON.stringify(root)}`,
         ...(kinds.length ? [`    kinds: [${kinds.join(', ')}]`] : []),
         '```',
       ];
@@ -79,6 +88,6 @@ export const cmdConnect: Command = async (root, a) => {
   if (!host) throw new Error(`用法：resourcify connect <${HOSTS.join('|')}>`);
   if (!isHost(host)) throw new Error(`未知的宿主 ${host}。已支持：${HOSTS.join('、')}。宿主的配置格式不归本项目控制，因此只支持验证过的这几个。`);
   const kinds = kindsFlag(a) ?? [];
-  console.log(render(host, root, kinds).join('\n'));
+  console.log(renderConnect(host, root, kinds).join('\n'));
   console.log('\n以上只是打印，没有修改任何文件。请自行应用这段配置。');
 };
