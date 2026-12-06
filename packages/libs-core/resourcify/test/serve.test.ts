@@ -12,7 +12,7 @@ const e = (id: string, key: string, kind: string, extra: Partial<Entry> = {}): E
 });
 
 const K = new Kinds({
-  'sop-stage': { prefix: 'stg', position: { segments: ['流程', '阶段'] }, fields: { steps: { description: '步骤', unit: 'sop-step', format: 'text/plain' } } },
+  'sop-stage': { prefix: 'stg', position: { segments: ['流程', '阶段'] }, fields: { steps: { description: '步骤', unit: 'sop-step', forms: [{ format: 'text/plain' }] } } },
   'sop-step': { prefix: 'sop', position: { segments: ['流程', '阶段', '步'] } },
 });
 const containerKinds = (k: string) => K.containerKinds(k);

@@ -22,6 +22,7 @@
 
 ### 破坏性变更
 
+- 字段声明的 `format`、`content` 改为 `forms: [{ format, content?, derived? }]`：一个单元可以有几种表现形式，例如图像文件与模型写的文字说明。旧写法注册时整份拒绝，并提示改法。同一种单元只能有一组 `forms`。`unitContent` 返回第一种非派生的形式；新增 `unitForms`；search/fetch 外壳的 `metadata.content` 改为 `metadata.forms`。验收 V09 按每种形式检查，派生的形式缺值只警告；新增 V10，检查派生标记与 `provenance` 是否一致、指纹是否包含派生的形式。
 - REST `POST /fingerprints` 由 `POST /resolve` 替代：请求体为 `{ refs, asOf? }`，每条引用返回五种状态之一（`current`、`superseded`、`retired`、`not-found`、`out-of-scope`），内容在引用之后改过时带 `changed`。见 [protocol.md 的「引用」](docs/reference/protocol.md#引用)。
 - REST `GET /keys/<key>` 必须带 `?kind=<kind>`，缺少时返回 400。key 只在 kind 内唯一。未命中的正文改为 `{ result, kind, key }`，范围外的 kind 返回 `out-of-scope`。新增库 API `Registry.getByKey(kind, key)`。
 - REST `GET /entries` 按 kind 再按 key 排序，`nextCursor` 改为 `<kind>/<key>`；`limit` 不合法时返回 400。

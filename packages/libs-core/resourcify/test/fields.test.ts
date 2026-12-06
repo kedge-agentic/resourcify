@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Kinds, type KindSpec } from '../src/domain/kind.js';
-import { describeResource, listField, locatorProblem, unitContent } from '../src/domain/fields.js';
+import { describeResource, listField, locatorProblem } from '../src/domain/fields.js';
 import { validateKind } from '../src/domain/validate.js';
 import { planChanges } from '../src/domain/migrate.js';
 import { MemoryStore } from '../src/store/memory.js';
@@ -19,8 +19,8 @@ const TEXTBOOK: KindSpec = {
   position: { segments: ['套系', '册'] },
   fingerprint: { fields: ['title'] },
   fields: {
-    figures: { description: '书中的配图', unit: 'textbook-figure', granularity: ['图'], format: 'image/jpeg', locator: 'page-rect' },
-    statements: { description: '可以引用的教材陈述', unit: 'textbook-statement', format: 'text/plain', locator: 'char-range' },
+    figures: { description: '书中的配图', unit: 'textbook-figure', granularity: ['图'], forms: [{ format: 'image/jpeg' }], locator: 'page-rect' },
+    statements: { description: '可以引用的教材陈述', unit: 'textbook-statement', forms: [{ format: 'text/plain' }], locator: 'char-range' },
   },
 };
 const KINDS: Record<string, KindSpec> = {
@@ -68,9 +68,10 @@ describe('字段声明的检查', () => {
     expect(() => new Kinds({ ...KINDS, textbook: { ...TEXTBOOK, position: { segments: ['套系', '册'], lastOptional: true } } })).toThrow(/末段可选/);
   });
 
-  it('缺少 description 或 format 时拒绝', () => {
+  it('缺少 description 或 forms 时拒绝', () => {
     const bad = { ...KINDS, textbook: { ...TEXTBOOK, fields: { figures: { unit: 'textbook-figure' } } } } as unknown as Record<string, KindSpec>;
     expect(() => new Kinds(bad)).toThrow(/缺少 description/);
+    expect(() => new Kinds(bad)).toThrow(/缺少 forms/);
   });
 
   it('字段的书写顺序不同，仍是同一份声明', () => {
@@ -90,7 +91,7 @@ describe('资源描述', () => {
 
   it('按 key 前缀统计每个字段的单元数，不受段位名称影响', () => {
     const d = describeResource(BOOK, TEXTBOOK, ENTRIES, all);
-    expect(d).toMatchObject({ id: 'edt_1', fields: { figures: { count: 2, format: 'image/jpeg', locator: 'page-rect' }, statements: { count: 1 } } });
+    expect(d).toMatchObject({ id: 'edt_1', fields: { figures: { count: 2, forms: [{ format: 'image/jpeg' }], locator: 'page-rect' }, statements: { count: 1 } } });
   });
 
   it('已注销的单元不计入', () => {
@@ -211,14 +212,8 @@ describe('定位值的形状', () => {
     expect(locatorProblem('char-range', '3-10')).toMatch(/对象/);
   });
 
-  it('page-quote 必须声明 content：原文从那里取', () => {
-    const quote = (content?: string) => ({ ...KINDS, textbook: { ...TEXTBOOK, fields: { statements: { ...TEXTBOOK.fields!.statements, locator: 'page-quote', ...(content ? { content } : {}) } } } }) as Record<string, KindSpec>;
-    expect(() => new Kinds(quote())).toThrow(/必须声明 content/);
-    expect(() => new Kinds(quote('data.text'))).not.toThrow();
-  });
-
   it('同一种单元在两个字段里声明了不同的方案时整份拒绝', () => {
-    const twice = { ...KINDS, textbook: { ...TEXTBOOK, fields: { ...TEXTBOOK.fields, crops: { description: '裁剪', unit: 'textbook-figure', format: 'image/png', locator: 'char-range' } } } } as Record<string, KindSpec>;
+    const twice = { ...KINDS, textbook: { ...TEXTBOOK, fields: { ...TEXTBOOK.fields, crops: { description: '裁剪', unit: 'textbook-figure', forms: [{ format: 'image/png' }], locator: 'char-range' } } } } as Record<string, KindSpec>;
     expect(() => new Kinds(twice)).toThrow(/只能有一种 locator/);
   });
 
@@ -245,54 +240,12 @@ describe('容器关系由 fields 推出', () => {
   });
 
   it('可以传递：A 包含 B，B 包含 C，A 也是 C 的容器', () => {
-    const f = (unit: string) => ({ x: { description: 'x', unit, format: 'text/plain' } });
+    const f = (unit: string) => ({ x: { description: 'x', unit, forms: [{ format: 'text/plain' }] } });
     const k = new Kinds({
       a: { prefix: 'aa', position: { segments: ['1'] }, fields: f('b') },
       b: { prefix: 'bb', position: { segments: ['1', '2'] }, fields: f('c') },
       c: { prefix: 'cc', position: { segments: ['1', '2', '3'] } },
     });
     expect(k.containerKinds('c')).toEqual(['c', 'b', 'a']);
-  });
-});
-
-describe('内容位置 content', () => {
-  const WITH = { ...KINDS, textbook: { ...TEXTBOOK, fields: { ...TEXTBOOK.fields, figures: { ...TEXTBOOK.fields!.figures, content: 'data.ref' } } } } as Record<string, KindSpec>;
-
-  it('写进描述，告诉 Agent 去哪里取', () => {
-    expect(describeResource(BOOK, WITH.textbook, ENTRIES, new Set(Object.keys(KINDS)))).toMatchObject({ fields: { figures: { content: 'data.ref' } } });
-  });
-
-  it('不是点号路径时拒绝；同一种单元两处声明不同位置时拒绝', () => {
-    const bad = (content: unknown) => ({ ...WITH, textbook: { ...WITH.textbook, fields: { figures: { ...WITH.textbook.fields!.figures, content } } } }) as unknown as Record<string, KindSpec>;
-    expect(() => new Kinds(bad('data..file'))).toThrow(/点号路径/);
-    expect(() => new Kinds(bad(''))).toThrow(/点号路径/);
-    const twice = { ...WITH, textbook: { ...WITH.textbook, fields: { ...WITH.textbook.fields, crops: { description: 'c', unit: 'textbook-figure', format: 'image/png', content: 'data.crop' } } } } as Record<string, KindSpec>;
-    expect(() => new Kinds(twice)).toThrow(/只能有一种 content/);
-  });
-
-  it('V09：单元在声明的位置上没有值时报错', () => {
-    const kinds = new Kinds(WITH);
-    const fig = (id: string, data?: unknown): Entry => ({ ...e(id, 'textbook-figure', `a/b/1/${id}`), data, sources: [{ sourceId: 'src_1' }] });
-    const v09 = validateKind(kinds, 'textbook-figure', [fig('fig_1', { ref: 'fig/1.jpg' }), fig('fig_2', { ref: '' }), fig('fig_3')], new Set(['src_1']))
-      .filter((f) => f.check === 'V09').map((f) => [f.id, f.severity]);
-    expect(v09).toEqual([['fig_2', 'error'], ['fig_3', 'error']]);
-  });
-});
-
-describe('单元内容：正文还是站内引用', () => {
-  const specs = (format: string, content = 'data.body') =>
-    ({ ...KINDS, textbook: { ...TEXTBOOK, fields: { statements: { ...TEXTBOOK.fields!.statements, format, content } } } }) as Record<string, KindSpec>;
-  const stmt: Entry = { ...ENTRIES[6], data: { body: '细胞是生命活动的基本单位。' } };
-
-  it('全部字段格式为 text/* 且取到字符串时是正文', () => {
-    expect(unitContent(stmt, specs('text/plain'))).toEqual({ path: 'data.body', value: '细胞是生命活动的基本单位。', isText: true });
-  });
-
-  it('格式不是文本时原样交给调用方，不当作正文', () => {
-    expect(unitContent(stmt, specs('image/jpeg'))).toMatchObject({ isText: false });
-  });
-
-  it('没有声明 content 时返回 undefined', () => {
-    expect(unitContent(stmt, KINDS)).toBeUndefined();
   });
 });

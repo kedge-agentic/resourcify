@@ -22,7 +22,8 @@ export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry
   if (!spec) return [{ check: 'V00', severity: 'error', message: `'${kind}' 未在 kinds.json 中声明` }];
 
   // V01，位置冲突。同一批中 key 重复说明段位不足，需补充缺少的段，不应以哈希作为补救手段。
-  const { locator: scheme, content } = unitDeclarations(kinds.toJSON()).get(kind) ?? {};
+  const { locator: scheme, forms = [] } = unitDeclarations(kinds.toJSON()).get(kind) ?? {};
+  const located = forms.filter((f) => f.content);
   const seen = new Map<string, Entry>();
   for (const e of entries) {
     const first = seen.get(e.key);
@@ -82,8 +83,25 @@ export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry
         if (p) out.push({ check: 'V08', severity: 'error', key: e.key, id: e.id, message: `sources[].locator 不符合 ${scheme}：${p}` });
       }
     }
-    // V09，内容位置。字段声明了 content 时，单元必须在那个位置上有值：描述告诉 Agent 去那里取，那里却是空的。
-    if (content && !hasContent(e, content)) out.push({ check: 'V09', severity: 'error', key: e.key, id: e.id, message: `${content} 没有值，而字段声明内容在这里` });
+    // V09，内容位置。一种形式声明了 content 时，单元必须在那个位置上有值：描述告诉 Agent 去那里取，那里却是空的。
+    // 派生的形式只警告：它可以之后补上，缺了它，原件上的形式仍然可以取用。
+    for (const f of located) {
+      if (!hasContent(e, f.content!)) out.push({ check: 'V09', severity: f.derived ? 'warn' : 'error', key: e.key, id: e.id, message: `${f.content} 没有值，而字段声明 ${f.format}${f.derived ? '（派生）' : ''} 在这里` });
+    }
+    // V10，派生标记与逐项来源一致。声明为派生、条目却标为印刷，或者反过来，二者必有一处写错，Agent 会把转述当作原文引用。
+    for (const f of located) {
+      const p = e.provenance?.[f.content!];
+      if (!p) continue;
+      const derivedP = p === 'derived' || p.startsWith('model:');
+      if (f.derived && p === 'printed') out.push({ check: 'V10', severity: 'warn', key: e.key, id: e.id, message: `${f.content} 声明为派生的形式，provenance 却是 printed` });
+      if (!f.derived && derivedP) out.push({ check: 'V10', severity: 'warn', key: e.key, id: e.id, message: `${f.content} 的 provenance 是 ${p}，字段却没有把这种形式声明为派生` });
+    }
+  }
+  // V10，指纹不含派生的形式。重新生成一段图片说明不是内容的修订，计入指纹就会误报修订。
+  for (const f of located) {
+    if (f.derived && spec.fingerprint?.fields?.includes(f.content!)) {
+      out.push({ check: 'V10', severity: 'warn', message: `指纹的输入包含派生的形式 ${f.content}：重新生成它会被当作内容修订` });
+    }
   }
   return out;
 }

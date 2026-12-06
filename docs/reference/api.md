@@ -60,9 +60,9 @@
 | 工具 | 输入 | 返回 |
 |---|---|---|
 | `search` | `{ query }` | `{ results: [{ id, title, url }] }`。空结果附加 `empty: { result: "not-covered" \| "not-found", because }` |
-| `fetch` | `{ id }` | `{ id, title, text, url, metadata }`。`metadata` 含 `kind`、`key`、`fingerprint`、`containers`、`companion`；取不到时以 `isError` 返回带类型的结果 |
+| `fetch` | `{ id }` | `{ id, title, text, url, metadata }`。`metadata` 含 `kind`、`key`、`fingerprint`、`containers`、`companion`、`forms`；取不到时以 `isError` 返回带类型的结果 |
 
-`url` 是 `ref://<kind>/<id>?v=<指纹>`，之后可以用 `resolve` 核对引用写下的那一版是否仍然现行。单元的字段声明了 `content`，且这种单元的全部字段格式都是 `text/*` 时，`text` 是该位置上的正文；否则 `text` 是条目的 JSON，文件只在 `metadata.content` 中给出站内引用，不内联字节，由宿主解析。
+`url` 是 `ref://<kind>/<id>?v=<指纹>`，之后可以用 `resolve` 核对引用写下的那一版是否仍然现行。单元的主要内容（第一种非派生、声明了 `content` 的表现形式）是 `text/*` 时，`text` 是该位置上的正文；否则 `text` 是条目的 JSON。`metadata.forms` 列出全部表现形式 `{ format, path, value, derived }`，文件只给站内引用，不内联字节，由宿主解析；`derived: true` 的形式由程序或模型产生，不作原文引用。
 
 ## DeepSeek Harness
 

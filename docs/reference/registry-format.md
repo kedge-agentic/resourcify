@@ -40,7 +40,7 @@
                  "fingerprint": { "fields": ["title"] },
                  "conflictPolicy": "latest-effective",
                  "fields": { "steps": { "description": "这一阶段的操作步骤",
-                                        "unit": "sop-step", "format": "text/plain" } } },
+                                        "unit": "sop-step", "forms": [{ "format": "text/plain" }] } } },
   "sop-step":  { "prefix": "sop", "position": { "segments": ["流程", "阶段", "步"] },
                  "fingerprint": { "fields": ["data.text"] },
                  "conflictPolicy": "latest-effective",
@@ -70,10 +70,13 @@
   "prefix": "edt", "position": { "segments": ["套系", "册"] },
   "fingerprint": { "fields": ["title"] },
   "fields": {
-    "figures":    { "description": "书中的配图", "unit": "textbook-figure",
-                    "granularity": ["图"], "format": "image/jpeg", "locator": "page-rect" },
+    "figures":    { "description": "书中的配图", "unit": "textbook-figure", "granularity": ["图"],
+                    "forms": [{ "format": "image/jpeg", "content": "data.ref" },
+                              { "format": "text/plain", "content": "description", "derived": true }],
+                    "locator": "page-rect" },
     "statements": { "description": "可以引用的教材陈述", "unit": "textbook-statement",
-                    "format": "text/plain", "locator": "page-quote", "content": "data.text" }
+                    "forms": [{ "format": "text/markdown", "content": "data.text" }],
+                    "locator": "page-quote" }
   }
 }
 ```
@@ -83,11 +86,20 @@
 | `description` | 这个字段是什么，写给 Agent 看。必填 |
 | `unit` | 字段里的单元属于哪种 kind。必填，必须已声明，不能是资源自身 |
 | `granularity` | 可以按哪几级取，例如 `["单元", "章", "节"]`。只是说明，框架不据此计算 |
-| `format` | 单元以什么形式提供：媒体类型，或实例自己约定的词。必填 |
+| `forms` | 单元可以取到的表现形式，至少一种，见下文。必填 |
 | `locator` | 单元在原件中的位置用哪种方式表示。闭表：`page-rect` / `page-quote` / `char-range` / `time-range` / `table-cell` |
-| `content` | 单元条目里哪一项存放内容本身或内容的站内引用，点号路径，例如 `data.text`、`data.ref` |
 
-**框架只说明内容在哪里，不读取也不返回字节。** 格式为文件时，`content` 指向的值是站内能解析的引用，例如相对于册目录的 `fig/7ff3.jpg`，不是 http 地址。注册表随仓库提交，而字节在不在、从哪个路径对外提供，是每个部署各自的事：写进 http 地址，注册表就绑定在一个部署上，换一个部署便全部失效。宿主按 id 或这个引用找到字节，再按自己的路由对外提供（例如为了 markdown 能直接显示图片，给出 `/api/<kind>/<id>` 这样的站内路径）；能否取到、要不要鉴权、怎么裁剪，也由宿主决定。声明了 `content` 时，验收（V09）要求每一条单元在这个位置上有值。
+**一个单元可以有几种表现形式。** 一张插图可以是裁切出的图像文件，也可以是一段描述图像的文字；一个反应式可以是排版前的 LaTeX，也可以是排版后的图像。`forms` 按顺序列出每一种，每一种写三项：
+
+| 项 | 含义 |
+|---|---|
+| `format` | 媒体类型，或实例自己约定的词。带标记的文字写明标记格式，例如 `text/markdown`，不写成 `text/plain`。必填 |
+| `content` | 单元条目里哪一项存放这种形式的内容或站内引用，点号路径，例如 `data.text`、`data.ref`。只有一种形式时可以不写；有几种形式时每一种都要写，且不能重复 |
+| `derived` | 由程序或模型从原件产生，而不是原件上的内容：模型写的图片说明、识别文字、转写、译文。可能有错，Agent 用它选择和查找，不作原文引用。默认 `false` |
+
+原件上的区域不是一种表现形式，由定位值给出。有生成源时（公式的 LaTeX、表格的单元格、流程图的源码），优先把生成源声明为一种形式，指纹也按生成源计算：渲染结果随排版程序、字体、分辨率变化，计入指纹会误报修订。取用时，主要内容是第一种非派生、声明了位置的形式（search/fetch 外壳的 `text` 即取自它）。旧写法 `format`、`content` 写在字段上的，注册时整份拒绝。
+
+**框架只说明内容在哪里，不读取也不返回字节。** 格式为文件时，`content` 指向的值是站内能解析的引用，例如相对于册目录的 `fig/7ff3.jpg`，不是 http 地址。注册表随仓库提交，而字节在不在、从哪个路径对外提供，是每个部署各自的事：写进 http 地址，注册表就绑定在一个部署上，换一个部署便全部失效。宿主按 id 或这个引用找到字节，再按自己的路由对外提供（例如为了 markdown 能直接显示图片，给出 `/api/<kind>/<id>` 这样的站内路径）；能否取到、要不要鉴权、怎么裁剪，也由宿主决定。声明了 `content` 时，验收（V09）要求每一条单元在这个位置上有值：原件上的形式缺值报错，派生的形式缺值只警告。验收（V10）还检查派生标记是否与单元逐项的 `provenance` 一致（声明为派生却标为 `printed`，或标为 `derived`、`model:*` 却没有声明为派生），以及指纹的输入是否包含派生的形式，两者都只警告。
 
 **字段的每个单元都逐条登记为条目。** 数量、`list`、定位、取代都依据登记的条目，不另设一套「只报数量」的机制。页面图像也是如此：每一页登记一条，key 为「资源 key + 页」。没有登记的单元，描述里数不到，`list` 也列不出。
 
@@ -96,7 +108,7 @@
 - 资源 kind 必须有段位，且末段不能可选。可选的末段会让「哪些 key 以它开头」有两种答案。
 - 单元 kind 的最少段数必须多于资源 kind 的段数，否则没有任何单元能归属到资源下。
 - 字段名不能包含 key 分隔符，`locator` 必须在闭表中。
-- 同一种单元只能有一种定位方案和一个内容位置。两个字段以同一种单元声明了不同的 `locator` 或 `content` 时拒绝。
+- 同一种单元只能有一种定位方案和一组表现形式。两个字段以同一种单元声明了不同的 `locator` 或 `forms` 时拒绝。
 
 **一个单元只有一个 key，key 跟随引用与浏览所依据的结构。** 有些单元同时属于两种结构：一张插图属于某一节，又印在某一页上。key 按节写（`…/U01/C02/S03/f1`），页码和矩形写进定位值；不要按页写 key、再把所属的节记在 `data` 里。按页写时，节的 key 不是插图 key 的前缀，节就列不出自己的插图，向上移动也到不了节，同一份描述里出现两种表示上级的方式。录音中的发言片段（属于议题，位于时间区间）、合同条款（属于章，印在扫描页上）同理。
 
@@ -104,7 +116,7 @@
 
 | 方案 | 形状 |
 |---|---|
-| `page-quote` | `{ "page": 正整数, "prefix"?: 非空字符串, "suffix"?: 非空字符串 }`。页面上的文字单元用它：页码加原文，前端在这一页的文字层中搜索原文并高亮。原文就是单元 `content` 位置上的文字，不另存 `exact`，因此声明 `page-quote` 的字段必须声明 `content`。同一页上有相同的文字时，附带前后几个字区分 |
+| `page-quote` | `{ "page": 正整数, "prefix"?: 非空字符串, "suffix"?: 非空字符串 }`。页面上的文字单元用它：页码加原文，前端在这一页的文字层中搜索原文并高亮。原文取自第一种非派生、声明了 `content` 的文字形式（没有时取第一种文字形式），不另存 `exact`，因此声明 `page-quote` 的字段必须有这样一种形式。原文是 `text/markdown` 等带标记的格式时，先去掉标记再搜索：页面的文字层中没有标记。同一页上有相同的文字时，附带前后几个字区分 |
 | `page-rect` | `{ "page": 正整数, "rect": [x0, y0, x1, y1] }`，或 `{ "page": 正整数, "rects": [[x0, y0, x1, y1], …] }`。页面上的非文字内容（插图、作答区域）用它，没有可靠文字层的扫描页上的文字也用它。一个矩形写 `rect`，几个不相连的部分写 `rects`，两者只给一个。坐标按页面归一化到 0 至 1，`x0 < x1`，`y0 < y1`。跨页的单元在 `sources[]` 中每页写一项 |
 | `char-range` | `{ "start": 非负整数, "end": 非负整数 }`，`start < end` |
 | `time-range` | `{ "start": 秒, "end": 秒 }`，非负数，`start < end` |

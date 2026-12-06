@@ -34,7 +34,7 @@
       "steps": {
         "description": "这一阶段的操作步骤",
         "unit": "sop-step",
-        "format": "text/plain"
+        "forms": [{ "format": "text/plain" }]
       }
     }
   },

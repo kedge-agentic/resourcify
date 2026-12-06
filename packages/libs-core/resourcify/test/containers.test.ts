@@ -12,7 +12,7 @@ import { openRegistry } from '../src/app/query.js';
 import type { Entry } from '../src/domain/entry.js';
 
 const seg = (n: number) => ({ segments: ['套系', '册', '单元', '章', '节', '序号'].slice(0, n) });
-const f = (unit: string) => ({ description: unit, unit, format: 'application/json' });
+const f = (unit: string) => ({ description: unit, unit, forms: [{ format: 'application/json' }] });
 const KINDS: Record<string, KindSpec> = {
   textbook: { prefix: 'edt', position: seg(2), fields: { units: f('textbook-unit') } },
   'textbook-unit': { prefix: 'tbu', position: seg(3), fields: { chapters: f('textbook-chapter') } },

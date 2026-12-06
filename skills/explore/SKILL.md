@@ -53,7 +53,7 @@ To learn which parts a resource offers before retrieving them, read its descript
 resourcify describe <resource-id>
 ```
 
-Each field gives its unit kind, format, locator scheme, and unit count. A field marked `out-of-scope` exists but its units are not mounted; report that instead of treating the field as empty. `not-described` means the kind declares no fields; read the entry itself.
+Each field gives its unit kind, its forms (format, where the content is, and whether it is derived), locator scheme, and unit count. Choose the form the task needs before fetching. A derived form (a model-written figure description, OCR text, a transcript) helps you choose; do not quote it as source text. A field marked `out-of-scope` exists but its units are not mounted; report that instead of treating the field as empty. `not-described` means the kind declares no fields; read the entry itself.
 
 To enumerate the units of one field, page through them, then read each needed unit with `resourcify get`:
 

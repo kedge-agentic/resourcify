@@ -65,38 +65,53 @@ export function locatorProblem(scheme: LocatorScheme, v: unknown): string | unde
   }
 }
 
-/** 每种单元 kind 声明的定位方案与内容位置。注册时已保证同一种单元各只有一个取值。 */
+/** 每种单元 kind 声明的定位方案与表现形式。注册时已保证同一种单元各只有一个取值。 */
 export interface UnitDeclaration {
   locator?: LocatorScheme;
-  content?: string;
-  /** 以这种单元为字段的全部格式。同一种单元可以出现在多个字段里，格式不必相同。 */
-  formats: string[];
+  forms: FormSpec[];
 }
 
 export function unitDeclarations(specs: Readonly<Record<string, KindSpec>>): Map<string, UnitDeclaration> {
   const out = new Map<string, UnitDeclaration>();
   for (const spec of Object.values(specs)) {
     for (const f of Object.values(spec.fields ?? {})) {
-      const d = out.get(f.unit) ?? { formats: [] };
-      if (!d.formats.includes(f.format)) d.formats.push(f.format);
+      const d = out.get(f.unit) ?? { forms: [...(f.forms ?? [])] };
       if (f.locator) d.locator = f.locator;
-      if (f.content) d.content = f.content;
       out.set(f.unit, d);
     }
   }
   return out;
 }
 
+const isTextFormat = (format: string) => format.startsWith('text/');
+
 /**
- * 一条单元的内容：声明的位置、取到的值，以及它是不是正文。
- * 只有这种单元的全部字段格式都是 `text/*`、且取到的值是字符串时才算正文；否则它是站内引用或结构，原样交给调用方。
- * 没有声明 `content` 的条目返回 undefined。
+ * `page-quote` 的原文取自哪一种形式：第一种非派生、声明了位置的文字形式；没有时取第一种声明了位置的文字形式。
+ * 带标记的格式（如 text/markdown）由使用者去掉标记之后再搜索，页面的文字层中没有标记。
  */
-export function unitContent(e: Entry, specs: Readonly<Record<string, KindSpec>>): { path: string; value: unknown; isText: boolean } | undefined {
+export function quoteForm(forms: readonly FormSpec[]): FormSpec | undefined {
+  const text = forms.filter((f) => f.content && isTextFormat(f.format));
+  return text.find((f) => !f.derived) ?? text[0];
+}
+
+/** 一条单元的一种表现形式及其取值。 */
+export interface UnitForm { format: string; path: string; value: unknown; derived: boolean }
+
+/** 一条单元声明了位置的全部表现形式，按声明顺序。没有声明的返回空数组。 */
+export function unitForms(e: Entry, specs: Readonly<Record<string, KindSpec>>): UnitForm[] {
   const d = unitDeclarations(specs).get(e.kind);
-  if (!d?.content) return undefined;
-  const value = valueAt(e, d.content);
-  return { path: d.content, value, isText: typeof value === 'string' && d.formats.every((f) => f.startsWith('text/')) };
+  return (d?.forms ?? []).filter((f) => f.content).map((f) => ({ format: f.format, path: f.content!, value: valueAt(e, f.content!), derived: !!f.derived }));
+}
+
+/**
+ * 一条单元的主要内容：第一种非派生、声明了位置的形式；全部是派生形式时取第一种。
+ * 格式为 `text/*` 且取到的值是字符串时算正文；否则它是站内引用或结构，原样交给调用方。
+ * 没有声明位置的返回 undefined。
+ */
+export function unitContent(e: Entry, specs: Readonly<Record<string, KindSpec>>): (UnitForm & { isText: boolean }) | undefined {
+  const all = unitForms(e, specs);
+  const main = all.find((f) => !f.derived) ?? all[0];
+  return main && { ...main, isText: typeof main.value === 'string' && isTextFormat(main.format) };
 }
 
 /** 单元条目在 `content` 位置上是否有值。空字符串与 null 都算没有。 */
@@ -112,16 +127,28 @@ export interface FieldSpec {
   unit: string;
   /** 可以按哪几级取，例如 ["单元", "章", "节"]。只是说明，框架不据此计算。 */
   granularity?: readonly string[];
-  /** 单元以什么形式提供：媒体类型（如 image/jpeg、text/markdown），或实例自己约定的词（如 structured）。 */
-  format: string;
-  /** 单元在原件中的位置用哪种方式表示。 */
+  /** 单元可以取到的表现形式，至少一种。同一个单元可以有几种形式，例如图像文件与文字说明。 */
+  forms: FormSpec[];
+  /** 单元在原件中的位置用哪种方式表示。原件上的区域由定位值给出，不是一种表现形式。 */
   locator?: LocatorScheme;
+}
+
+/** 一种表现形式。 */
+export interface FormSpec {
+  /** 媒体类型（如 image/jpeg、text/markdown），或实例自己约定的词（如 structured）。带标记的文字写明标记格式。 */
+  format: string;
   /**
-   * 单元条目里哪一项存放内容本身，或内容的站内引用，点号路径，例如 `data.text`、`data.ref`。
+   * 单元条目里哪一项存放这种形式的内容，或内容的站内引用，点号路径，例如 `data.text`、`data.ref`。
    * 文件写站内能解析的引用（如相对于册目录的路径），不写某个部署的 http 地址：注册表随仓库提交，
    * 比任何一个部署活得久。框架只说明位置，不读取也不返回字节；引用怎么解析、能否取到，由宿主决定。
+   * 只有一种形式时可以不写；有几种形式时每一种都要写，否则无从知道各在哪里。
    */
   content?: string;
+  /**
+   * 由程序或模型从原件产生，而不是原件上的内容，例如模型写的图片说明、识别文字、转写、译文。
+   * 派生的形式可能有错，用来选择和查找，不作原文引用；重新生成它不是内容的修订，不应计入指纹。
+   */
+  derived?: boolean;
 }
 
 /** 只看一份声明本身就能发现的问题。跨 kind 的问题见 `fieldProblems`。 */
@@ -144,14 +171,12 @@ export function ownFieldProblems(kind: string, spec: KindSpec): string[] {
     }
     if (typeof f.description !== 'string' || !f.description.trim()) out.push(`${at} 缺少 description`);
     if (typeof f.unit !== 'string' || !f.unit) out.push(`${at} 缺少 unit`);
-    if (typeof f.format !== 'string' || !f.format.trim()) out.push(`${at} 缺少 format`);
+    const legacy = f as { format?: unknown; content?: unknown };
+    if (legacy.format !== undefined || legacy.content !== undefined) out.push(`${at} 的 format、content 已改为 forms：写作 "forms": [{ "format": …, "content": … }]`);
+    else out.push(...formProblems(at, f.forms, f.locator));
     if (f.granularity !== undefined && (!Array.isArray(f.granularity) || !f.granularity.every((g) => typeof g === 'string' && g))) {
       out.push(`${at} 的 granularity 应为非空字符串的数组`);
     }
-    if (f.content !== undefined && (typeof f.content !== 'string' || !f.content.split('.').every(Boolean))) {
-      out.push(`${at} 的 content 应为点号路径，例如 data.file`);
-    }
-    if (f.locator === 'page-quote' && !f.content) out.push(`${at} 的 locator 为 page-quote 时必须声明 content：原文取自 content 位置上的文字`);
     if (f.locator !== undefined && !(LOCATOR_SCHEMES as readonly string[]).includes(f.locator)) {
       out.push(`${at} 的 locator ${JSON.stringify(f.locator)} 不在闭表中：${LOCATOR_SCHEMES.join(' / ')}`);
     }
@@ -159,12 +184,34 @@ export function ownFieldProblems(kind: string, spec: KindSpec): string[] {
   return out;
 }
 
+function formProblems(at: string, forms: unknown, locator: unknown): string[] {
+  if (!Array.isArray(forms) || !forms.length) return [`${at} 缺少 forms：至少声明一种表现形式`];
+  const out: string[] = [];
+  const paths = new Set<string>();
+  forms.forEach((f: Partial<FormSpec>, i) => {
+    const w = `${at} 的第 ${i + 1} 种形式`;
+    if (!f || typeof f !== 'object') return void out.push(`${w} 应为对象`);
+    if (typeof f.format !== 'string' || !f.format.trim()) out.push(`${w} 缺少 format`);
+    if (f.content !== undefined && (typeof f.content !== 'string' || !f.content.split('.').every(Boolean))) out.push(`${w} 的 content 应为点号路径，例如 data.ref`);
+    if (f.derived !== undefined && typeof f.derived !== 'boolean') out.push(`${w} 的 derived 应为 true 或 false`);
+    if (forms.length > 1 && !f.content) out.push(`${w} 缺少 content：有几种形式时，每一种都要说明在哪里`);
+    if (typeof f.content === 'string') {
+      if (paths.has(f.content)) out.push(`${w} 的 content '${f.content}' 与另一种形式相同`);
+      paths.add(f.content);
+    }
+  });
+  if (locator === 'page-quote' && !out.length && !quoteForm(forms as FormSpec[])) {
+    out.push(`${at} 的 locator 为 page-quote 时必须有一种声明了 content 的文字形式（text/*）：原文取自那里`);
+  }
+  return out;
+}
+
 /** 需要看到全部声明才能发现的问题：单元 kind 是否存在、是否能按 key 前缀归属。 */
 export function fieldProblems(specs: Readonly<Record<string, KindSpec>>): string[] {
   const out: string[] = [];
-  // 同一种单元只能有一种定位方案、一个内容位置：验收按它们检查单元，两种取值时无从选择。
+  // 同一种单元只能有一种定位方案、一组表现形式：验收按它们检查单元，两种取值时无从选择。
   const seen = new Map<string, { value: string; at: string }>();
-  const once = (what: 'locator' | 'content', unit: string, value: string | undefined, at: string) => {
+  const once = (what: 'locator' | 'forms', unit: string, value: string | undefined, at: string) => {
     if (!value) return;
     const prev = seen.get(`${what}\u0000${unit}`);
     if (prev && prev.value !== value) out.push(`${at} 为单元 '${unit}' 声明了 ${what} '${value}'，而 ${prev.at} 声明的是 '${prev.value}'。同一种单元只能有一种 ${what}`);
@@ -174,7 +221,7 @@ export function fieldProblems(specs: Readonly<Record<string, KindSpec>>): string
     for (const [name, f] of Object.entries(spec.fields ?? {})) {
       const at = `'${kind}' 的字段 '${name}'`;
       once('locator', f.unit, f.locator, at);
-      once('content', f.unit, f.content, at);
+      once('forms', f.unit, JSON.stringify(f.forms), at);
       const unit = specs[f.unit];
       if (!unit) {
         out.push(`${at} 的单元 '${f.unit}' 未在 kinds.json 中声明`);
@@ -233,9 +280,8 @@ export function describeResource(
       description: f.description,
       unit: f.unit,
       granularity: [...(f.granularity ?? [])],
-      format: f.format,
+      forms: f.forms.map((x) => ({ ...x })),
       ...(f.locator ? { locator: f.locator } : {}),
-      ...(f.content ? { content: f.content } : {}),
     };
     fields[name] = mounted.has(f.unit)
       ? { ...base, count: entries.filter((e) => e.kind === f.unit && e.key.startsWith(prefix) && status[e.id] !== 'retired').length }

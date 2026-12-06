@@ -16,7 +16,7 @@ import { handle } from '../src/http/server.js';
 
 const SPECS = {
   source: { prefix: 'src', position: { segments: ['体系', '文号'] } },
-  stage: { prefix: 'stg', position: { segments: ['流程', '阶段'] }, fields: { steps: { description: '步骤', unit: 'step', format: 'text/plain' } } },
+  stage: { prefix: 'stg', position: { segments: ['流程', '阶段'] }, fields: { steps: { description: '步骤', unit: 'step', forms: [{ format: 'text/plain' }] } } },
   step: { prefix: 'sop', position: { segments: ['流程', '阶段', '步'] } },
   answer: { prefix: 'ans', position: { segments: ['流程', '阶段', '步'] } },
 };
