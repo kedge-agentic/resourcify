@@ -120,7 +120,7 @@ When a document is saved or shown, check all its references in one call with `re
 | `not-found` | No such ID in this registry |
 | `out-of-scope` | The ID belongs to a kind this instance does not mount |
 
-A result may also carry `changed` (the content changed after it was cited), `inherited` (the replacement came from a container superseded as a whole, not a one-to-one match), `advisory` (a fact the entry mentions has changed, for example the person it names has left the role) and `conflict` (it contradicts another entry; tell the reader). The CLI exits with 2 when any reference is not current, has changed, or carries an advisory. All fields: [protocol](docs/reference/protocol.md#引用).
+A result may also carry `changed` (the content changed after it was cited), `inherited` (the replacement came from a container superseded as a whole, not a one-to-one match), `advisory` (a fact the entry mentions has changed, for example the person it names has left the role) and `conflict` (it contradicts another entry; tell the reader). The CLI exits with 2 when any reference needs attention: not current, changed, carrying an advisory, cited under the wrong kind, in an unresolved conflict, or not yet effective. All fields: [protocol](docs/reference/protocol.md#引用).
 
 Whether to update a reference in the document is the author's or the agent's decision. resourcify never rewrites documents.
 

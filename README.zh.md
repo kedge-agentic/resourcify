@@ -121,7 +121,7 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 | `not-found` | 本注册表中没有这个 id |
 | `out-of-scope` | id 属于这个实例没有挂载的种类 |
 
-结果还可能带 `changed`（引用之后内容改过）、`inherited`（取代来自被整体取代的容器，不是逐条对应）、`advisory`（警示：条目提及的事实已经变化，例如写到的人已经离任）与 `conflict`（与另一条冲突，需要向读者说明）。任何一条不是现行、内容改过或带警示时，CLI 以退出码 2 结束。完整字段见[协议](docs/reference/protocol.md#引用)。
+结果还可能带 `changed`（引用之后内容改过）、`inherited`（取代来自被整体取代的容器，不是逐条对应）、`advisory`（警示：条目提及的事实已经变化，例如写到的人已经离任）与 `conflict`（与另一条冲突，需要向读者说明）。任何一条需要处理时 CLI 以退出码 2 结束：不是现行、内容改过、带警示、kind 写错、冲突未裁定，或尚未生效。完整字段见[协议](docs/reference/protocol.md#引用)。
 
 是否把文档中的引用改成新的那一条，由作者或 Agent 决定。resourcify 不改写文档。
 
