@@ -13,7 +13,7 @@ Prepare evidence for the responsible owner and apply the resulting decisions wit
 resourcify reconcile --pending --kind <kind>
 ```
 
-Review unmatched records before nominations. An unmatched record existed in the previous batch but cannot be located in the new structure.
+Review unmatched records before nominations. An unmatched record existed in the previous batch but cannot be located in the new structure, or (`moved`) its position still exists but its old content now appears at another position, which suggests renumbering. `seenAt` lists those positions; it is a hint, not an identity match.
 
 Assign unmatched resource decisions to the content owner. Route fact and entity nominations to the appropriate fact owner, and advisory publication to the content owner. For external providers, use the instance's declared authority and review process.
 
@@ -32,10 +32,11 @@ Report unavailable reference counts as unknown and obtain the owner's assessment
 
 | Action | Use when |
 |---|---|
-| Replace with an entry | Evidence establishes a successor |
+| Replace with an entry | Evidence establishes a successor; for `moved`, the entry now at the `seenAt` position |
 | Replace with a container | Reorganization prevents reliable item-level matching |
 | Retire without successor | Evidence establishes withdrawal without replacement |
 | Retain as active | The owner rejects the nomination with a recorded reason |
+| Retain the position match (`keep` on `moved`) | The owner confirms the entry was revised in place, not moved |
 | Defer | Evidence or a decision is incomplete |
 
 For a partial correction, use `correctedBy` rather than whole-entry replacement. Include container-level actions when relevant.

@@ -7,11 +7,16 @@
  * | 存在 | 不同 | 已修订 | 沿用原 `id`，更新正文。引用不断裂，且「已修改」这一事实可见 |
  * | 只在新批 | 不适用 | 新增 | 生成新 `id` |
  * | 只在旧批，或同批位置冲突 | 不适用 | 无法配对 | 停止。产出对账文件，不写入 |
+ * | 存在 | 不同，且旧指纹出现在新批的另一个位置上 | 无法配对（疑似移位） | 停止。产出对账文件，不写入 |
  *
  * 第四态不能自动处理：旧记录找不到位置意味着结构发生了变化（被删除、被合并、编号重排），
  * 任何自动决定都可能使一条既有引用静默指向另一个对象，且不产生任何报错。
  *
  * 配对依据 `key` 而不是 `id`：抽取器能够计算位置，不能计算身份。`id` 是对账的结果。
+ *
+ * 编号重排时，按位置配对会把旧 `id` 交给另一段内容，指纹不同，看起来与一次修订完全相同。
+ * 旧指纹出现在新批的另一个位置上，是内容移位的迹象：这一条不按修订处理，交由人工裁定。
+ * 指纹相同只是迹象，不是身份，因此只报告，不据此自动改配。
  */
 
 /** 对账只读取这三项，不关心资源的其余部分。 */
@@ -26,11 +31,16 @@ export interface Reconcilable {
 
 export interface Discrepancy<T extends Reconcilable> {
   key: string;
-  /** `duplicate` 表示同一批中同一个 key 出现多次；`missing` 表示旧批存在而新批不存在。 */
-  reason: 'duplicate' | 'missing';
+  /**
+   * `duplicate` 表示同一批中同一个 key 出现多次；`missing` 表示旧批存在而新批不存在；
+   * `moved` 表示位置仍在、内容已变，而旧内容出现在新批的另一个位置上。
+   */
+  reason: 'duplicate' | 'missing' | 'moved';
   /** 问题出现在哪一批。`duplicate` 时它决定应先修正哪一侧。 */
   side: 'previous' | 'next';
   entries: T[];
+  /** 新批中与旧条目指纹相同、位置不同的 key。只是迹象，供裁定者对照。 */
+  seenAt?: string[];
 }
 
 export interface Reconciliation<T extends Reconcilable> {
@@ -63,6 +73,9 @@ export function reconcile<T extends Reconcilable>(previous: readonly T[], next: 
   const out: Reconciliation<T> = { unchanged: [], modified: [], added: [], kept: [], unmatched: [] };
   const nextByKey = groupByKey(next);
   const prevByKey = groupByKey(previous);
+  // 旧条目的指纹在新批的哪些其他位置出现。那个位置在旧批上已有同一指纹时不算：内容原本就在那里。
+  const seenAt = (before: T): string[] =>
+    next.filter((n) => n.key !== before.key && n.fingerprint === before.fingerprint && !(prevByKey.get(n.key) ?? []).some((p) => p.fingerprint === before.fingerprint)).map((n) => n.key);
 
   // 同批内的重复。两批都需要检查：旧批若也存在重复，直接放入 Map 会静默只保留最后一条。
   for (const [key, entries] of nextByKey) {
@@ -87,7 +100,13 @@ export function reconcile<T extends Reconcilable>(previous: readonly T[], next: 
       throw new Error(`旧批中 '${key}' 没有 id。对账依靠它沿用身份。旧产物可能是生成 id 之前的版本，需要先运行一次迁移补齐。`);
     }
     const carried = { ...after, id };
-    if (before.fingerprint === after.fingerprint) out.unchanged.push(carried);
+    if (before.fingerprint === after.fingerprint) {
+      out.unchanged.push(carried);
+      continue;
+    }
+    const moved = seenAt(before);
+    // 已裁定为 keep：人工确认按位置配对是对的，这一条是修订，不是移位。
+    if (moved.length && !keep({ ...before, id })) out.unmatched.push({ key, reason: 'moved', side: 'previous', entries: [before], seenAt: moved });
     else out.modified.push({ before: { ...before, id }, after: carried });
   }
 
@@ -97,7 +116,10 @@ export function reconcile<T extends Reconcilable>(previous: readonly T[], next: 
     const before = entries[0];
     // 已裁定为 keep：人工判断这一条仍然有效，原样带入，不再每轮重新报告。
     if (before.id && keep(before as T & { id: string })) out.kept.push(before as T & { id: string });
-    else out.unmatched.push({ key, reason: 'missing', side: 'previous', entries });
+    else {
+      const moved = seenAt(before);
+      out.unmatched.push({ key, reason: 'missing', side: 'previous', entries, ...(moved.length ? { seenAt: moved } : {}) });
+    }
   }
   return out;
 }
@@ -134,9 +156,10 @@ export function renderReport<T extends Reconcilable>(
   L.push('---', '', '## 无法配对的记录，需要逐条人工判断', '');
   L.push('旧记录找不到位置意味着结构发生了变化（被删除、被合并、编号重排）。', '自动决定会使一条既有引用静默指向另一个对象，且不产生任何报错。', '');
   for (const d of r.unmatched) {
-    const what = d.reason === 'duplicate' ? `同批位置冲突（${d.side === 'next' ? '新批' : '旧批'}）` : '旧批存在、新批不存在';
+    const what = d.reason === 'duplicate' ? `同批位置冲突（${d.side === 'next' ? '新批' : '旧批'}）` : d.reason === 'moved' ? '位置仍在、内容已变，旧内容出现在别处' : '旧批存在、新批不存在';
     L.push(`### \`${d.key}\`：${what}`, '');
     for (const e of d.entries) L.push(`- \`${e.id ?? '（未生成）'}\`  指纹 \`${e.fingerprint}\`${e.origin ? `  来源 ${e.origin}` : ''}`);
+    if (d.seenAt?.length) L.push(`- 同一指纹在新批中出现于：${d.seenAt.map((k) => `\`${k}\``).join('、')}`);
     L.push('');
   }
   return L.join('\n');

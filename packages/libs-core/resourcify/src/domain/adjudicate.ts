@@ -11,9 +11,11 @@ import { assertSupersession, buildClosure, type Closure, type Marks, type Relati
 
 export interface PendingItem {
   key: string;
-  reason: 'duplicate' | 'missing';
+  reason: 'duplicate' | 'missing' | 'moved';
   side: 'previous' | 'next';
   entries: Array<{ id?: string; fingerprint: string; origin?: string; title?: string }>;
+  /** 新批中与旧条目指纹相同、位置不同的 key。只是迹象。 */
+  seenAt?: string[];
   /** 新批中同范围的条目，供裁定者进行新旧对照。 */
   nearby: Array<{ key: string; id?: string; title?: string; state: string }>;
 }
@@ -55,6 +57,7 @@ export function toPending<T extends Reconcilable & { title?: string }>(r: Reconc
       side: d.side,
       entries: d.entries.map((e) => ({ id: e.id, fingerprint: e.fingerprint, origin: e.origin, title: e.title })),
       nearby,
+      ...(d.seenAt?.length ? { seenAt: d.seenAt } : {}),
     };
   });
 }
@@ -95,13 +98,19 @@ export function renderPending(file: PendingFile, all: readonly Entry[], relation
     if (!it.nearby.length) L.push('        （同范围没有任何条目，整节可能已被重组或删除）');
     for (const n of it.nearby) L.push(`        ${n.key}  「${n.title ?? ''}」  ${n.state}`);
     L.push('依据');
-    L.push(it.reason === 'missing' ? '        旧批存在、新批找不到位置：结构发生了变化（删除、合并、编号重排）' : `        同批位置冲突（${it.side === 'next' ? '新批' : '旧批'}）：段位不足`);
+    L.push(
+      it.reason === 'missing' ? '        旧批存在、新批找不到位置：结构发生了变化（删除、合并、编号重排）'
+        : it.reason === 'moved' ? '        位置仍在但内容已变，旧内容出现在新批的另一个位置：可能是编号重排。按位置配对会把这个 id 交给另一段内容'
+        : `        同批位置冲突（${it.side === 'next' ? '新批' : '旧批'}）：段位不足`,
+    );
+    if (it.seenAt?.length) L.push(`        同一指纹在新批中出现于：${it.seenAt.join('、')}`);
     L.push('可选动作');
-    L.push('        a) supersededBy → 指向 <新条目 id>');
+    L.push('        a) supersededBy → 指向 <新条目 id>（内容移到了别处时，指向新位置上的条目）');
     L.push('        b) supersededBy → 指向 <容器 id>（整节重组，无法逐条对应）');
-    L.push('        c) retire（废止无替代）');
-    L.push('        d) keep（判断为误报，必须填写理由）');
-    L.push('        e) skip（本轮不决定）');
+    L.push('        c) inherit（所属容器已被整体取代，随容器取得答案）');
+    L.push('        d) retire（废止且无替代）');
+    L.push(it.reason === 'moved' ? '        e) keep（确认按位置配对，这一条是修订；必须填写理由）' : '        e) keep（判断为误报，必须填写理由）');
+    L.push('        f) skip（本轮不决定）');
     L.push('```', '');
   });
   L.push('---', '', '不预选默认动作。裁定写成 JSON 后执行：`resourcify reconcile --apply <裁定文件>`', '');

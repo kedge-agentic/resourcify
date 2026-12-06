@@ -7,7 +7,7 @@
  */
 import type { KindSpec } from '../domain/kind.js';
 import { indexEntries, type Entry } from '../domain/entry.js';
-import { companionOf, containersOf, currentView, type Companion, type CompanionContext, type ContainerRef, type CurrentView } from '../domain/companion.js';
+import { companionOf, containersOf, currentView, type Companion, type CompanionContext, type ContainerRef, type CurrentView, type Validity } from '../domain/companion.js';
 import { find, type FindResult } from '../domain/findability.js';
 import { describeResource, listField, pageOf, type FieldListing, type FieldOutOfScope, type NoSuchField, type NotDescribed, type ResourceDescription } from '../domain/fields.js';
 import { currentValue, isIsoDate, visibleFacts, type Fact } from '../domain/facts.js';
@@ -91,6 +91,19 @@ export interface Registry {
  * ponytail: 注册表是文件，读取耗时为毫秒级；缓存需要回答「哪些写入使哪些缓存失效」，
  * 闭包已经以「不缓存」回答过同一个问题。
  */
+/**
+ * 挂载条目所引用的来源上记录的生效期。来源的 kind 不在挂载范围内时也读取，但只取生效期，
+ * 不把来源条目本身返回：单元是否生效取决于原件的施行日期，挂载范围只决定能取到哪些条目。
+ */
+async function readSourceValidity(ctx: Context, entries: readonly Entry[], mounted: ReadonlySet<string>): Promise<(id: string) => Validity | undefined> {
+  const ids = new Set(entries.flatMap((e) => (e.sources ?? []).map((x) => x.sourceId)));
+  const kindsToRead = new Set([...ids].map((id) => ctx.kinds.kindOf(id)).filter((k): k is string => !!k));
+  const pool = [...entries.filter((e) => ids.has(e.id))];
+  for (const k of kindsToRead) if (!mounted.has(k)) pool.push(...(await ctx.store.entries(k).read()).filter((e) => ids.has(e.id)));
+  const out = new Map(pool.map((e) => [e.id, (e.data as { validity?: Validity } | undefined)?.validity]));
+  return (id) => out.get(id);
+}
+
 export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Registry> {
   const { store, kinds } = ctx;
   assertScope(scope);
@@ -108,6 +121,7 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
   const [lists, closure, marks] = await Promise.all([Promise.all(mountedNames.map((k) => store.entries(k).read())), store.closure.read(), store.marks.read()]);
   const entries = lists.flat();
   const index = indexEntries(entries);
+  const sourceValidity = await readSourceValidity(ctx, entries, new Set(mountedNames));
   const byId = index.byId;
   const evidenceIds = new Set(entries.map((e) => e.id));
   const cctx = (kind?: string, asOf?: string): CompanionContext => ({
@@ -117,6 +131,7 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     containerKinds: (k) => kinds.containerKinds(k),
     conflictPolicy: kind ? (kinds.spec(kind)?.conflictPolicy ?? 'none') : 'none',
     asOf,
+    sourceValidity,
   });
   const inScope = (n: Nominated) => nominationInScope(n, evidenceIds);
   // 向上移动只经过声明为容器的 kind。containerKinds 总是包含 kind 本身（取代的继承需要它）；

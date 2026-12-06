@@ -72,6 +72,10 @@ export interface Companion {
   /** 在查询日期尚未生效。 */
   notYetEffective?: true;
   validity?: unknown;
+  /** `validity` 不是条目自己的，而是读自这几条来源。 */
+  validityVia?: string[];
+  /** 各来源记录的生效期不一致。不择一，也不据此判断是否生效，交由人工裁定。 */
+  validityConflict?: string[];
   /** S1，前向必达。`target` 已是闭包末端（S3），`chain` 是完整链。成环或有歧义时显式标出。 */
   supersededBy?: Supersession & { inherited?: { via: string } };
   /** 同一条目有多个直接继任者（存量数据中的错误）。不择一，全部列出，等待人工裁定。 */
@@ -190,18 +194,43 @@ export interface CompanionContext {
   conflictPolicy?: 'latest-effective' | 'none';
   /** 用于判断 `validity` 是否已过期或尚未生效。 */
   asOf?: string;
+  /**
+   * 来源条目上记录的生效期，不受挂载范围限制。单元自己没有生效期时从它的来源读取：
+   * 规程上的一个步骤在规程施行之日生效，这个日期印在规程上，不在步骤上。
+   */
+  sourceValidity?: (sourceId: string) => Validity | undefined;
 }
+
+export interface Validity { from?: string | null; to?: string | null; basis?: string | null }
 
 export const today = (): string => new Date().toISOString().slice(0, 10);
 
-const validityOf = (e: Entry | undefined) => (e?.data as { validity?: { from?: string | null; to?: string | null } } | undefined)?.validity;
+const ownValidity = (e: Entry | undefined) => (e?.data as { validity?: Validity } | undefined)?.validity;
+const dated = (v: Validity | undefined): v is Validity => !!v && (!!v.from || !!v.to);
+
+/**
+ * 条目的生效期。条目自己记录了日期时用自己的；否则读取各来源上记录的日期。
+ * 只读取记录，不推测：来源都没有日期时没有生效期；各来源的日期不一致时报告冲突，不择一。
+ */
+export function validityOf(e: Entry | undefined, ctx: Pick<CompanionContext, 'entries' | 'sourceValidity'>): { validity?: Validity; via?: string[]; conflict?: string[] } {
+  if (!e) return {};
+  const own = ownValidity(e);
+  if (dated(own)) return { validity: own };
+  const ids = [...new Set((e.sources ?? []).map((x) => x.sourceId))];
+  const hits = ids
+    .map((id) => ({ id, v: ctx.sourceValidity?.(id) ?? ownValidity(ctx.entries.byId.get(id)) }))
+    .filter((x): x is { id: string; v: Validity } => dated(x.v));
+  if (!hits.length) return own ? { validity: own } : {};
+  if (new Set(hits.map((x) => `${x.v.from ?? ''}|${x.v.to ?? ''}`)).size > 1) return { conflict: hits.map((x) => x.id) };
+  return { validity: hits[0].v, via: hits.map((x) => x.id) };
+}
 
 /**
  * `latest-effective`：在查询日期已生效的各方中取生效日期最晚的一条。任何一方缺少生效日期、
  * 对端不在范围内、或最晚日期并列时，无法按策略决定，返回 `undefined`，冲突保持未裁定。
  */
 function policyWinner(self: Entry, peers: readonly string[], ctx: CompanionContext, at: string): string | undefined {
-  const dated = [self.id, ...peers].map((id) => ({ id, from: validityOf(ctx.entries.byId.get(id))?.from ?? null }));
+  const dated = [self.id, ...peers].map((id) => ({ id, from: validityOf(ctx.entries.byId.get(id), ctx).validity?.from ?? null }));
   if (dated.some((d) => !d.from)) return undefined;
   const live = dated.filter((d) => (d.from as string) <= at).sort((a, b) => ((a.from as string) < (b.from as string) ? 1 : -1));
   if (!live.length || (live[1] && live[1].from === live[0].from)) return undefined;
@@ -242,8 +271,10 @@ function inheritedOf(entry: Entry, ctx: CompanionContext): Pick<Companion, 'supe
  */
 export function companionOf(entry: Entry, ctx: CompanionContext): Companion {
   const c: Companion = { status: ctx.marks.status?.[entry.id] ?? 'active' };
-  const validity = validityOf(entry);
+  const { validity, via, conflict } = validityOf(entry, ctx);
   if (validity) c.validity = validity;
+  if (via) c.validityVia = via;
+  if (conflict) c.validityConflict = conflict;
   const at = ctx.asOf ?? today();
 
   const sup = ctx.closure.superseded[entry.id];
