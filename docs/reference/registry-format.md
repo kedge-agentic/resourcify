@@ -102,7 +102,7 @@
 
 | 方案 | 形状 |
 |---|---|
-| `page-rect` | `{ "page": 正整数, "rect": [x0, y0, x1, y1] }`，坐标按页面归一化到 0 至 1，`x0 < x1`，`y0 < y1` |
+| `page-rect` | `{ "page": 正整数, "rect": [x0, y0, x1, y1] }`，或 `{ "page": 正整数, "rects": [[x0, y0, x1, y1], …] }`。一个矩形写 `rect`，几个矩形（例如一条陈述占了两行）写 `rects`，两者只给一个。坐标按页面归一化到 0 至 1，`x0 < x1`，`y0 < y1`。跨页的单元在 `sources[]` 中每页写一项 |
 | `char-range` | `{ "start": 非负整数, "end": 非负整数 }`，`start < end` |
 | `time-range` | `{ "start": 秒, "end": 秒 }`，非负数，`start < end` |
 | `table-cell` | `{ "row": 非负整数, "col": 非负整数, "sheet"?: 非空字符串 }` |

@@ -33,10 +33,15 @@ export function locatorProblem(scheme: LocatorScheme, v: unknown): string | unde
   if (!isObj(v)) return `应为对象`;
   switch (scheme) {
     case 'page-rect': {
-      const r = v.rect;
       if (!isInt(v.page, 1)) return 'page 应为正整数';
-      if (!Array.isArray(r) || r.length !== 4 || !r.every((x) => isNum(x, 0) && x <= 1)) return 'rect 应为 [x0, y0, x1, y1]，取值在 0 到 1 之间';
-      if (!(r[0] < r[2] && r[1] < r[3])) return 'rect 应满足 x0 < x1 且 y0 < y1';
+      // 一个矩形写 rect，几个矩形写 rects（例如一条陈述占了两行）。两者只能给一个：同时给出时无从判断以哪个为准。
+      if ((v.rect === undefined) === (v.rects === undefined)) return 'rect 与 rects 必须给出且只给出一个';
+      const all = v.rect !== undefined ? [v.rect] : v.rects;
+      if (!Array.isArray(all) || !all.length) return 'rects 应为非空数组';
+      for (const r of all) {
+        if (!Array.isArray(r) || r.length !== 4 || !r.every((x) => isNum(x, 0) && x <= 1)) return '矩形应为 [x0, y0, x1, y1]，取值在 0 到 1 之间';
+        if (!(r[0] < r[2] && r[1] < r[3])) return '矩形应满足 x0 < x1 且 y0 < y1';
+      }
       return undefined;
     }
     case 'char-range':

@@ -189,6 +189,12 @@ describe('定位值的形状', () => {
     expect(locatorProblem('page-rect', { page: 0, rect: [0, 0, 0.25, 0.485] })).toMatch(/page/);
     expect(locatorProblem('page-rect', { page: 11, rect: [0, 0, 250, 485] })).toMatch(/0 到 1/);
     expect(locatorProblem('page-rect', { page: 11, rect: [0.5, 0, 0.25, 0.4] })).toMatch(/x0 < x1/);
+    // 一条陈述占两行：几个矩形写 rects。
+    expect(locatorProblem('page-rect', { page: 36, rects: [[0.2818, 0.4095, 0.8923, 0.4279], [0.1644, 0.438, 0.7747, 0.4563]] })).toBeUndefined();
+    expect(locatorProblem('page-rect', { page: 36, rects: [] })).toMatch(/非空/);
+    expect(locatorProblem('page-rect', { page: 36, rects: [[0, 0, 1, 1], [0, 0, 2, 1]] })).toMatch(/0 到 1/);
+    expect(locatorProblem('page-rect', { page: 36, rect: [0, 0, 1, 1], rects: [[0, 0, 1, 1]] })).toMatch(/只给出一个/);
+    expect(locatorProblem('page-rect', { page: 36 })).toMatch(/只给出一个/);
     expect(locatorProblem('char-range', { start: 3, end: 10 })).toBeUndefined();
     expect(locatorProblem('char-range', { start: 10, end: 10 })).toMatch(/小于/);
     expect(locatorProblem('char-range', { start: 1.5, end: 10 })).toMatch(/整数/);
