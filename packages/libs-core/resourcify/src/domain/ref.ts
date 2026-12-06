@@ -95,6 +95,16 @@ export interface ResolvedRef {
 }
 
 /**
+ * 这条引用是否需要处理：不是现行，或者虽然现行，但内容已变、带警示、kind 写错、
+ * 冲突未裁定、尚未生效、取代链成环。`pendingSuccessor` 只是预告，不算。
+ * 命令行据此决定退出码，流水线据此决定是否通过。
+ */
+export function needsAttention(r: ResolvedRef): boolean {
+  return r.state !== 'current' || !!r.changed || !!r.advisory?.length || !!r.kindMismatch
+    || (!!r.conflict && !r.conflict.resolvedBy) || !!r.notYetEffective || !!r.cycle;
+}
+
+/**
  * 由条目、伴随信息与取代链上各条目的伴随信息得出状态。`lookup` 返回范围内的条目及其在查询日期的伴随信息，
  * 范围外返回 undefined。与 `currentView` 的选择规则一致：沿链取已生效的最后一条。
  */

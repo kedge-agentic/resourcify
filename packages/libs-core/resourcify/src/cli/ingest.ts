@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { CandidateFile } from '../domain/entry.js';
 import { runFixture, type FixtureResult } from '../domain/validate.js';
 import type { Adjudication } from '../domain/adjudicate.js';
+import { needsAttention } from '../domain/ref.js';
 import { commit, indexBuild, ingest, keystat, reconcileStaged, sourceAdd, validateStaged } from '../app/ingest.js';
 import { applyAdjudication, pendingOf } from '../app/adjudicate.js';
 import { Blocked } from '../app/context.js';
@@ -169,7 +170,7 @@ export const cmdResolve: Command = async (root, a) => {
   if (!refs.length) throw new Error('用法：resourcify resolve <ref://kind/id?v=指纹 或 id> … [--as-of <日期>]');
   const r = (await openRegistry(root)).resolve(refs, one(a, 'as-of'));
   console.log(JSON.stringify(r, null, 2));
-  return r.every((x) => x.state === 'current' && !x.changed && !x.advisory) ? 0 : 2;
+  return r.some(needsAttention) ? 2 : 0;
 };
 
 /** S4 · 现行视图。需要成串内容时由服务方组装，调用方不自行拼接。 */
