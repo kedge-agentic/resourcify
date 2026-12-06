@@ -137,7 +137,7 @@ resourcify reconcile --kind sop-step && resourcify validate --kind sop-step && r
 resourcify findability eval --baseline 基线.json      # 指标下降时退出码 2
 ```
 
-流程整体重组时，在容器这一层建立取代关系（旧阶段取代为新阶段），子项按继承规则取得答案，不逐条强行配对。
+流程整体重组时，在容器这一层建立取代关系（旧阶段取代为新阶段），子项按继承规则取得答案，不逐条强行配对。继承的前提是阶段的 kind 在 `fields` 中声明了以步骤为单元的字段；没有这项声明，阶段不是步骤的容器。
 
 ## 6. 材料中提及的事实
 

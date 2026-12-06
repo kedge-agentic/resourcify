@@ -95,6 +95,8 @@ export const ZH: Corpus = {
       position: { segments: ['流程', '阶段'] },
       fingerprint: { fields: ['title'] },
       conflictPolicy: 'latest-effective',
+      // 阶段是步骤的容器：阶段被整体取代时，步骤继承取代关系；现行视图按阶段组装步骤。
+      fields: { steps: { description: '这一阶段的操作步骤', unit: 'sop-step', format: 'text/plain' } },
     },
     'sop-step': {
       prefix: 'sop',

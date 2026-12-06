@@ -37,6 +37,7 @@
 - `find` 与 `evaluate` 增加可选参数 `status`：按材料用词扫描时跳过已注销条目。
 - 删除未使用的导出 `PROVENANCE_VALUES`。
 - `Companion.resolvedBy` 只有 `policy` 一个取值。代码从未写入 `human`：人工裁定的方式是建立 `supersededBy` 关系或注销其中一条，裁定之后冲突不再存在。
+- 容器关系改由 `fields` 推出，不再按段位名称推断：A 声明了以 B 为单元的字段，A 才是 B 的容器（可传递）。祖先继承（S3）与现行视图的直接下级（S4）随之改变。**依赖旧推断的实例必须给容器 kind 补上 `fields` 声明**，否则阶段被取代时步骤不再继承，`view` 也列不出步骤；SOP 示范与 `demo` 已经补上。`StructuralPosition.segments` 的名称此后只用于报错与文档。
 
 ### 引用
 

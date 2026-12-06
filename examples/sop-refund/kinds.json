@@ -29,7 +29,14 @@
         "title"
       ]
     },
-    "conflictPolicy": "latest-effective"
+    "conflictPolicy": "latest-effective",
+    "fields": {
+      "steps": {
+        "description": "这一阶段的操作步骤",
+        "unit": "sop-step",
+        "format": "text/plain"
+      }
+    }
   },
   "sop-step": {
     "prefix": "sop",

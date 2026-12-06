@@ -17,7 +17,7 @@ import { fieldProblems, ownFieldProblems, type FieldSpec } from './fields.js';
 export type Segment = string | number | null | undefined;
 
 export interface StructuralPosition {
-  /** 各段的名称，按顺序排列。不参与拼接；用于报错、文档，以及判断哪些 kind 互为容器（`containerKinds`）。 */
+  /** 各段的名称，按顺序排列。不参与拼接，也不参与任何关系的判断；只用于报错与文档。 */
   segments: readonly string[];
   /** 末段是否可选（例如练习册的「小问」）。 */
   lastOptional?: boolean;
@@ -136,20 +136,20 @@ export class Kinds {
   }
 
   /**
-   * 哪几种资源可以作为 `kind` 的容器：它本身，以及段位是其段位真前缀的 kind
-   * （例如段位为「流程 / 阶段」的 kind 是「流程 / 阶段 / 步」的容器）。
+   * 哪几种资源可以作为 `kind` 的容器：它本身，以及经由 `fields` 声明能到达它的 kind。
+   * A 有一个以 B 为单元的字段，A 就是 B 的容器；B 又是 C 的容器时，A 也是 C 的容器。
+   *
+   * 容器关系只来自显式声明，不从段位名称推断：按名称推断时，名称一改，继承与现行视图就静默失效。
    *
    * key 只在 kind 内唯一。祖先继承与直接下级都按「容器 kind + key」查找，因此另一种资源
    * 恰好占用了同一个 key 时，它的取代关系不会被继承，它也不会出现在容器的视图中。
    */
   containerKinds(kind: string): string[] {
-    const own = this.specs.get(kind)?.position?.segments;
     const out = [kind];
-    if (!own) return out;
-    for (const [k, s] of this.specs) {
-      const segs = s.position?.segments;
-      if (k === kind || !segs || segs.length >= own.length) continue;
-      if (segs.every((name, i) => name === own[i])) out.push(k);
+    for (let i = 0; i < out.length; i += 1) {
+      for (const [k, s] of this.specs) {
+        if (!out.includes(k) && Object.values(s.fields ?? {}).some((f) => f.unit === out[i])) out.push(k);
+      }
     }
     return out;
   }

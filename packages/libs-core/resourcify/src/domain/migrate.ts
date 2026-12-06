@@ -61,7 +61,7 @@ export function planChanges(before: KindSpec, after: KindSpec): MigrationChange[
       from: b,
       to: a,
       tier: 'safe',
-      consequence: '只是段位的名称变化。名称不参与拼接，因此没有任何 key 改变，已发出的引用不受影响。名称决定哪些 kind 互为容器（段位为真前缀者），改名后需核对现行视图与继承关系。',
+      consequence: '只是段位的名称变化。名称不参与拼接，也不参与容器关系的判断，因此没有任何 key 改变，已发出的引用、继承与现行视图都不受影响。',
     });
   }
 
@@ -127,8 +127,8 @@ export function planChanges(before: KindSpec, after: KindSpec): MigrationChange[
       to: after.fields ?? {},
       tier: 'safe',
       consequence: removed.length
-        ? `不触碰条目、id、key 与指纹。移除了字段 ${removed.join('、')}，读取资源描述的消费方此后看不到它们；单元条目本身仍可按 id 取得。`
-        : '只改变资源描述，不触碰条目、id、key 与指纹。',
+        ? `不触碰条目、id、key 与指纹。移除了字段 ${removed.join('、')}，读取资源描述的消费方此后看不到它们；单元条目本身仍可按 id 取得。容器关系由 fields 推出，被移除字段的单元不再继承这一种资源的取代关系，也不再出现在它的现行视图中。`
+        : '不触碰条目、id、key 与指纹。改变资源描述；字段的单元种类有变化时，容器关系随之变化，需核对继承与现行视图。',
     });
   }
 

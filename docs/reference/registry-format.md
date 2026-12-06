@@ -38,7 +38,9 @@
                  "asserts": ["role-holder"] },
   "sop-stage": { "prefix": "stg", "position": { "segments": ["流程", "阶段"] },
                  "fingerprint": { "fields": ["title"] },
-                 "conflictPolicy": "latest-effective" },
+                 "conflictPolicy": "latest-effective",
+                 "fields": { "steps": { "description": "这一阶段的操作步骤",
+                                        "unit": "sop-step", "format": "text/plain" } } },
   "sop-step":  { "prefix": "sop", "position": { "segments": ["流程", "阶段", "步"] },
                  "fingerprint": { "fields": ["data.text"] },
                  "conflictPolicy": "latest-effective",
@@ -103,6 +105,8 @@
 ```jsonc
 "sources": [{ "sourceId": "src_…", "locator": { "page": 11, "rect": [0, 0, 0.25, 0.485] } }]
 ```
+
+**容器关系也由 `fields` 推出。** A 有一个以 B 为单元的字段，A 就是 B 的容器；B 又是 C 的容器时，A 也是 C 的容器。祖先被整体取代时子项的继承（S3）、现行视图的直接下级（S4）都只在容器 kind 中查找。段位名称不参与这个判断：上例中 `sop-stage` 不声明 `steps`，阶段被取代时步骤就不会继承，`view` 也列不出步骤。
 
 增删或修改 `fields` 是安全的迁移：不触碰条目、id、key 与指纹。读取方式见 [CLI](cli.md) 的 `describe <资源 id>` 与 `list <资源 id> <字段>`。
 

@@ -215,3 +215,24 @@ describe('定位值的形状', () => {
     expect(v08('textbook', [{ ...BOOK, sources: [{ sourceId: 'src_1' }] }])).toEqual([]);
   });
 });
+
+describe('容器关系由 fields 推出', () => {
+  it('声明了以 B 为单元的字段，A 就是 B 的容器；段位名称不同也成立', () => {
+    expect(new Kinds(KINDS).containerKinds('textbook-figure')).toEqual(['textbook-figure', 'textbook']);
+  });
+
+  it('段位名称是前缀但没有声明字段时，不是容器', () => {
+    const k = new Kinds({ stage: { prefix: 'stg', position: { segments: ['流程', '阶段'] } }, step: { prefix: 'sop', position: { segments: ['流程', '阶段', '步'] } } });
+    expect(k.containerKinds('step')).toEqual(['step']);
+  });
+
+  it('可以传递：A 包含 B，B 包含 C，A 也是 C 的容器', () => {
+    const f = (unit: string) => ({ x: { description: 'x', unit, format: 'text/plain' } });
+    const k = new Kinds({
+      a: { prefix: 'aa', position: { segments: ['1'] }, fields: f('b') },
+      b: { prefix: 'bb', position: { segments: ['1', '2'] }, fields: f('c') },
+      c: { prefix: 'cc', position: { segments: ['1', '2', '3'] } },
+    });
+    expect(k.containerKinds('c')).toEqual(['c', 'b', 'a']);
+  });
+});
