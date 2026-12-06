@@ -75,8 +75,17 @@ export interface EntryIndex {
   at(kind: string, key: string): Entry | undefined;
 }
 
-export function indexEntries(all: readonly Entry[]): EntryIndex {
+/**
+ * 已注销的条目保留最后一次的 key。这个位置之后可以由一条新条目占用（编号重排后，旧条目被取代，
+ * 新条目落在同一位置），此时按位置查找取现行的那一条：位置回答的是「现在这里是什么」。
+ */
+export function indexEntries(all: readonly Entry[], isRetired: (id: string) => boolean = () => false): EntryIndex {
   const byId = new Map(all.map((e) => [e.id, e]));
-  const byKindKey = new Map(all.map((e) => [`${e.kind}\u0000${e.key}`, e]));
+  const byKindKey = new Map<string, Entry>();
+  for (const e of all) {
+    const k = `${e.kind}\u0000${e.key}`;
+    const hit = byKindKey.get(k);
+    if (!hit || (isRetired(hit.id) && !isRetired(e.id))) byKindKey.set(k, e);
+  }
   return { byId, at: (kind, key) => byKindKey.get(`${kind}\u0000${key}`) };
 }

@@ -251,8 +251,10 @@ async function commitLocked(ctx: Context, kind: string): Promise<CommitResult> {
     throw new Blocked(`对账结果对应的不是当前这一批 staging：上一次对账未运行，或因存在无法配对的记录而停止。不写入。请先运行 resourcify reconcile --kind ${kind}。`);
   }
   const before = await store.entries(kind).read();
-  const toWrite = withRetired(resolved.entries, before, (await store.marks.read()).status);
-  const errors = validateKind(ctx.kinds, kind, toWrite, await allIds(ctx)).filter((f) => f.severity === 'error');
+  const status = (await store.marks.read()).status ?? {};
+  const toWrite = withRetired(resolved.entries, before, status);
+  const retired = new Set(toWrite.filter((e) => status[e.id] === 'retired').map((e) => e.id));
+  const errors = validateKind(ctx.kinds, kind, toWrite, await allIds(ctx), retired).filter((f) => f.severity === 'error');
   if (errors.length) throw new Blocked(`提交验收失败：${errors.length} 项错误。\n${summarize(errors).map((row) => `${row.check}: ${row.sample}`).join('\n')}`);
 
   const batch = fingerprint(`${resolved.stagedFingerprint}|${before.map((e) => `${e.id}:${e.fingerprint}`).sort().join(',')}`);

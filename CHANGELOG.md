@@ -25,6 +25,7 @@
 - 裁定动作 `retire` 改为表示废止且无替代：记入 `marks.json` 的 `noSuccessor`，所属容器被整体取代时这一条不再继承，读取时返回 `retired`。随容器取得答案的子项改用新动作 `inherit`；没有任何一级容器被取代时 `inherit` 被拒绝。`resourcify retire` 不给替代者时同样记为废止且无替代。已有数据中没有 `noSuccessor` 标记的已注销条目，仍按容器继承。
 - 事实的区间冲突改为抛出 `FactConflict`（列出对端事实 id），消息改为中文：与更晚事实重叠的补录、同一天两项有效事实。CLI 以退出码 2 结束（此前为 1），REST `GET /kg/facts` 返回 409 `CONFLICT`（此前为 500）。
 - 警示增加 `from` 与 `fact`：查询日期早于 `from` 时伴随信息与 `resolve` 不返回这条警示，此前对任何查询日期都返回。`kg sweep` 产生的候选自动填入；`nominate --type advisory` 增加 `--from`、`--fact`，`advise` 提案的载荷同样接受这两项。已有的警示没有 `from`，行为不变。
+- 已注销的条目保留最后一次的 key，这个位置之后可以由新条目占用：提交时 V01 只在现行条目之间检查位置冲突（此前编号重排后提交必然失败）；`validateKind` 增加第五个参数 `retired`；`indexEntries` 增加第二个参数 `isRetired`，同一位置上有现行条目时按位置查找取现行的那一条。
 - 对账的无法配对增加原因 `moved`：位置仍在、指纹不同，而旧指纹出现在新批的另一个位置上（疑似编号重排）。这样的条目不再按修订处理，停止写入，交由人工裁定；`keep` 确认按位置配对，`supersededBy` 指向内容的新位置。`Discrepancy` 与 `PendingItem` 增加 `seenAt`，旧批缺失的条目同样带上同一指纹在新批中的位置。 待裁定清单在 `moved` 项的邻近条目中列出该位置上的新记录（状态为「位置相同、内容不同（待裁定）」），邻近条目按 key 排序。
 - 单元没有自己的生效期时，读取来源记录的 `validity`（protocol.md 原本就这样规定，此前没有实现）。`--as-of` 早于继任者来源的施行日期时，单元返回 `current` 与 `pendingSuccessor`，此前返回 `superseded`。来源的 kind 不在挂载范围内时也读取生效期。伴随信息增加 `validityVia` 与 `validityConflict`；`CompanionContext` 增加 `sourceValidity`；导出 `validityOf`。
 - `resolve` 的结果增加 `inherited: { via }`（经由容器继承的取代）与 `advisory`（警示）。带警示时 CLI `resolve` 以退出码 2 结束。

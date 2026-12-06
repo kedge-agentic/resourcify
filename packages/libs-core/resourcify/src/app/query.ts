@@ -120,7 +120,7 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
 
   const [lists, closure, marks] = await Promise.all([Promise.all(mountedNames.map((k) => store.entries(k).read())), store.closure.read(), store.marks.read()]);
   const entries = lists.flat();
-  const index = indexEntries(entries);
+  const index = indexEntries(entries, (id) => marks.status?.[id] === 'retired');
   const sourceValidity = await readSourceValidity(ctx, entries, new Set(mountedNames));
   const byId = index.byId;
   const evidenceIds = new Set(entries.map((e) => e.id));

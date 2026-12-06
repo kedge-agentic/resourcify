@@ -16,7 +16,11 @@ export interface Finding {
   message: string;
 }
 
-export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry[], knownIds: ReadonlySet<string>): Finding[] {
+/**
+ * `retired` 是已注销、随写入留档的条目。它们保留最后一次的 key，不参与 V01：
+ * 位置只在现行条目之间唯一，编号重排后新条目可以落在旧条目留下的位置上。
+ */
+export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry[], knownIds: ReadonlySet<string>, retired: ReadonlySet<string> = new Set()): Finding[] {
   const out: Finding[] = [];
   const spec = kinds.spec(kind);
   if (!spec) return [{ check: 'V00', severity: 'error', message: `'${kind}' 未在 kinds.json 中声明` }];
@@ -26,6 +30,7 @@ export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry
   const located = forms.filter((f) => f.content);
   const seen = new Map<string, Entry>();
   for (const e of entries) {
+    if (retired.has(e.id)) continue;
     const first = seen.get(e.key);
     if (first) out.push({ check: 'V01', severity: 'error', key: e.key, id: e.id, message: `位置冲突：与 ${first.id} 同位置。段位不足，需补充缺少的段。` });
     else seen.set(e.key, e);
