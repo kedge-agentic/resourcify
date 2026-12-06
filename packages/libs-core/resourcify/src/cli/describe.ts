@@ -1,6 +1,8 @@
 /** 注册表自述的渲染。结构由 `app/describe.ts` 计算，这一层只负责呈现。 */
 import { describe as describeRegistry, type Description } from '../app/describe.js';
-import { openContext } from '../open.js';
+import type { NotDescribed, ResourceDescription } from '../domain/fields.js';
+import type { Unreachable } from '../app/query.js';
+import { openContext, openRegistry } from '../open.js';
 import { all, kindsFlag, one, type Command } from './args.js';
 
 const fp = (f: Description['kinds'][number]['fingerprint']): string =>
@@ -19,6 +21,7 @@ function render(d: Description): string {
     L.push(`  条目 ${k.entries} 条   索引 ${k.indexFiles} 个文件   冲突策略 ${k.conflictPolicy}`);
     if (k.asserts.length) L.push(`  设立事实：${k.asserts.join('、')}`);
     if (k.mentions.length) L.push(`  参与反查：${k.mentions.join('、')}`);
+    if (k.fields.length) L.push(`  字段：${k.fields.join('、')}（每条条目是一个资源，用 resourcify describe <id> 查看）`);
   }
 
   L.push('', `关系：${d.relations.total} 条（取代 ${d.relations.supersededBy} · 更正 ${d.relations.correctedBy} · 冲突 ${d.relations.conflictsWith}）`);
@@ -41,7 +44,32 @@ function render(d: Description): string {
   return L.join('\n');
 }
 
+function renderResource(d: ResourceDescription): string {
+  const L: string[] = [`${d.title}`, `  ${d.kind}  ${d.id}  ${d.key}`, ''];
+  for (const [name, f] of Object.entries(d.fields)) {
+    const n = 'count' in f ? `${f.count} 个单元` : '单元种类不在挂载范围内';
+    L.push(`${name}\t${f.description}`);
+    L.push(`  单元 ${f.unit}   ${n}   格式 ${f.format}${f.granularity.length ? `   粒度 ${f.granularity.join(' / ')}` : ''}${f.locator ? `   定位 ${f.locator}` : ''}`);
+  }
+  return L.join('\n');
+}
+
+/** `describe <id>`：一个资源的描述。取不到或该 kind 没有声明字段时退出码 2，输出带类型的结果。 */
+async function describeOne(root: string, id: string, a: Parameters<Command>[1]): Promise<number> {
+  const kinds = kindsFlag(a);
+  const r: ResourceDescription | NotDescribed | Unreachable = (await openRegistry(root, kinds ? { kinds } : {})).describe(id);
+  const json = one(a, 'json') !== undefined || a.flags.has('json');
+  if ('result' in r) {
+    console.log(JSON.stringify(r, null, 2));
+    if (r.result === 'not-described') console.log(`${r.kind} 没有在 kinds.json 中声明 fields，这条条目不是被描述的资源。用 resourcify get ${r.id} 取得条目本身。`);
+    return 2;
+  }
+  console.log(json ? JSON.stringify(r, null, 2) : renderResource(r));
+  return 0;
+}
+
 export const cmdDescribe: Command = async (root, a) => {
+  if (a._[1]) return describeOne(root, a._[1], a);
   const kinds = kindsFlag(a);
   const d = await describeRegistry(await openContext(root), kinds ? { kinds } : {});
   console.log(one(a, 'json') !== undefined || a.flags.has('json') ? JSON.stringify(d, null, 2) : render(d));

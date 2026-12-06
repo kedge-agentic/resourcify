@@ -119,6 +119,19 @@ export function planChanges(before: KindSpec, after: KindSpec): MigrationChange[
     }
   }
 
+  if (!same(before.fields ?? {}, after.fields ?? {})) {
+    const removed = Object.keys(before.fields ?? {}).filter((k) => !(k in (after.fields ?? {})));
+    out.push({
+      field: 'fields',
+      from: before.fields ?? {},
+      to: after.fields ?? {},
+      tier: 'safe',
+      consequence: removed.length
+        ? `不触碰条目、id、key 与指纹。移除了字段 ${removed.join('、')}，读取资源描述的消费方此后看不到它们；单元条目本身仍可按 id 取得。`
+        : '只改变资源描述，不触碰条目、id、key 与指纹。',
+    });
+  }
+
   return out;
 }
 

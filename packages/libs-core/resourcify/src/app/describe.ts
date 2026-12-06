@@ -23,6 +23,8 @@ export interface KindReport {
   conflictPolicy: 'latest-effective' | 'none';
   asserts: string[];
   mentions: string[];
+  /** 声明了哪些字段。非空时，这种 kind 的每条条目都是一个被描述的资源，用 `describe <id>` 查看。 */
+  fields: string[];
   entries: number;
   indexFiles: number;
 }
@@ -75,6 +77,7 @@ export async function describe(ctx: Context, scope: Scope = {}): Promise<Descrip
         conflictPolicy: spec.conflictPolicy ?? 'none',
         asserts: spec.asserts ? [...spec.asserts] : [],
         mentions: spec.mentions ? [...spec.mentions] : [],
+        fields: Object.keys(spec.fields ?? {}),
         entries: reg.entries.filter((e) => e.kind === kind).length,
         indexFiles: files?.length ?? 0,
       };

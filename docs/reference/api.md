@@ -20,6 +20,7 @@
 | `GET /changes?since=` | `{ changes: Change[] }`，只含挂载范围内的 kind |
 | `GET /kg/facts?subject=&attribute=&asOf=` | 同时给出 `subject` 与 `attribute` 时返回一条事实或 404；否则返回 `{ facts }`，只含证据在范围内的事实 |
 | `GET /describe` | 注册表自述。只含挂载范围内的结构 |
+| `GET /describe/<id>` | 资源描述 `{ id, key, kind, title, fields }`；`not-described`、`not-found`、`out-of-scope` 时 404，正文为带类型的结果 |
 | `GET /audit` | 定期审计：积压了哪些需要决定的事 |
 | `GET /inbox` | `{ count, items }`，未归档材料。只代表「零派生产物」，不是完整性检查 |
 | `GET /proposals` | `{ proposals }`，未决提案 |
@@ -44,7 +45,7 @@
 | 工具 | `view` `{ containerId, asOf? }` | 现行视图 |
 | 工具 | `resolve` `{ refs, asOf? }` | 每条引用的现状，同 `POST /resolve` |
 | 工具 | `current-value` `{ subject, attribute, asOf? }` | 事实现行值或 `{ result: "not-found" }` |
-| 工具 | `describe` | 注册表自述，遵守挂载范围 |
+| 工具 | `describe` `{ id? }` | 给出 `id` 时返回资源描述，同 `GET /describe/<id>`；否则返回注册表自述。遵守挂载范围 |
 | 工具 | `audit` | 定期审计 |
 | 工具 | `inbox` | 未归档材料 |
 | 工具 | `proposals` `{ id? }` | 未决提案，或其中一份 |
@@ -62,7 +63,7 @@
 | `resourcify_resolve` | `refs[]`, `asOf?` | 每条引用的现状，同 `POST /resolve` |
 | `resourcify_current_value` | `subject`, `attribute`, `asOf?` | 事实现行值或 `not-found` |
 | `resourcify_nominate` | `nominations[]` | `{ accepted, queued }`；候选不合法或不在范围内时报错 |
-| `resourcify_describe` | 无 | 注册表自述，遵守挂载范围 |
+| `resourcify_describe` | `id?` | 给出 `id` 时返回资源描述；否则返回注册表自述。遵守挂载范围 |
 | `resourcify_audit` | 无 | 定期审计 |
 | `resourcify_inbox` | 无 | 未归档材料 |
 | `resourcify_proposals` | `id?` | 未决提案，或其中一份 |

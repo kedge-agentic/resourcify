@@ -140,6 +140,11 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   }
   // 自述与未归档清单走同一条读取路径，因此挂载范围同样生效：范围之外的结构不出现在这里。
   if (seg.length === 1 && seg[0] === 'describe') return json(res, 200, await describeRegistry(ctx, scope));
+  // 一个资源的描述。该 kind 没有声明 fields 时 404 并带类型：它不是一个被描述的资源，不是不存在。
+  if (seg.length === 2 && seg[0] === 'describe') {
+    const r = reg.describe(seg[1]);
+    return 'result' in r ? json(res, 404, r) : json(res, 200, r);
+  }
   if (seg.length === 1 && seg[0] === 'audit') return json(res, 200, await audit(ctx, scope));
   if (seg.length === 1 && seg[0] === 'inbox') {
     const list = await unfiled(ctx, scope);

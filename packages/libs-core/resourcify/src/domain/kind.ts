@@ -11,6 +11,7 @@
  * 判定规则不在本文件中。「某处是否构成一条边界」由实例决定，本文件只负责生成 id、拼接位置、
  * 以及回答内容是否发生变化。
  */
+import { fieldProblems, ownFieldProblems, type FieldSpec } from './fields.js';
 
 /** 段的取值。`null` 或 `undefined` 表示这一段在该资源上没有值，编码为空字符串。 */
 export type Segment = string | number | null | undefined;
@@ -49,6 +50,11 @@ export interface KindSpec {
   asserts?: readonly string[];
   /** §12.10，哪些资源参与事实变更的反查。该范围由人工设定：设定过窄会漏报，设定过宽会扫描全库。 */
   mentions?: readonly string[];
+  /**
+   * 这类资源有哪些字段可以取到（见 `fields.ts`）。声明了，这种 kind 的每一条条目就是一个被描述的资源。
+   * 其他实现只认 `prefix` 与 `position`，多出的字段被忽略，因此增加它不影响三份实现的一致性。
+   */
+  fields?: Readonly<Record<string, FieldSpec>>;
 }
 
 export const KEY_SEPARATOR = '/';
@@ -72,6 +78,8 @@ function normalizeSpec(s: KindSpec) {
     conflictPolicy: s.conflictPolicy ?? 'none',
     asserts: s.asserts ? [...s.asserts] : null,
     mentions: s.mentions ? [...s.mentions] : null,
+    // 字段按名称排序：同一份声明只是键的书写顺序不同，不算两份声明。
+    fields: s.fields ? Object.keys(s.fields).sort().map((k) => [k, s.fields![k]]) : null,
   };
 }
 
@@ -81,6 +89,9 @@ export class Kinds {
 
   constructor(specs: Record<string, KindSpec> = {}) {
     for (const [kind, spec] of Object.entries(specs)) this.register(kind, spec);
+    // 字段指向的单元 kind 要等全部声明注册完才能检查。声明不成立时整份拒绝，不静默丢掉那个字段。
+    const problems = fieldProblems(this.toJSON());
+    if (problems.length) throw new Error(`kinds.json 的字段声明不成立：\n- ${problems.join('\n- ')}`);
   }
 
   /** 注册一种资源。同一份声明重复注册是幂等的；声明不同则抛出错误，因为两份不同的声明是两个互相独立的依据来源。 */
@@ -92,6 +103,8 @@ export class Kinds {
     if (spec.position && spec.position.segments.length === 0) {
       throw new Error(`'${kind}' 声明了段位但没有段。没有段位的 kind 不应提供 position。`);
     }
+    const own = ownFieldProblems(kind, spec);
+    if (own.length) throw new Error(own.join('；'));
     const existing = this.specs.get(kind);
     if (existing) {
       if (JSON.stringify(normalizeSpec(existing)) === JSON.stringify(normalizeSpec(spec))) return this;

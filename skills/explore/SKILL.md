@@ -47,6 +47,14 @@ resourcify get <resource-id>
 
 Process both `entry` and `companion`.
 
+To learn which parts a resource offers before retrieving them, read its description:
+
+```bash
+resourcify describe <resource-id>
+```
+
+Each field gives its unit kind, format, locator scheme, and unit count. A field marked `out-of-scope` exists but its units are not mounted; report that instead of treating the field as empty. `not-described` means the kind declares no fields; read the entry itself.
+
 | Returned state | Required handling |
 |---|---|
 | `supersededBy` | Read the returned terminal target when needed; do not reconstruct the forward chain |

@@ -161,12 +161,13 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
   server.registerTool(
     'describe',
     {
-      title: '注册表自述',
+      title: '注册表自述与资源描述',
       description:
-        'What this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule and entry count, relation counts, fact-store state including which kinds may assert facts and which are swept for mentions, the entry layer, the coverage declaration, queue depths and unfiled material. Ask this first on an unfamiliar registry. Respects the mounted scope.',
-      inputSchema: {},
+        'Without id: what this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule, declared fields and entry count, relation counts, fact-store state including which kinds may assert facts and which are swept for mentions, the entry layer, the coverage declaration, queue depths and unfiled material. Ask this first on an unfamiliar registry. '
+        + 'With id: the description of one resource (for example a textbook): each field it offers, with its description, unit kind, granularity, format, locator scheme and unit count. Units of a field are entries of the unit kind whose key starts with the resource key. A field whose unit kind is outside the mounted scope is marked out-of-scope instead of counted. A kind without declared fields returns not-described. Respects the mounted scope.',
+      inputSchema: { id: z.string().optional().describe('资源的 id；省略时返回注册表自述') },
     },
-    async () => text(await describeRegistry(await openCtx(), scope)),
+    async ({ id }) => text(id ? (await open()).describe(id) : await describeRegistry(await openCtx(), scope)),
   );
 
   server.registerTool(

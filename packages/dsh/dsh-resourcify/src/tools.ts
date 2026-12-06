@@ -163,11 +163,13 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     name: 'resourcify_describe',
     description:
       'What this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule and entry count, relation counts, fact-store state including which kinds may assert and which are swept, the entry layer, the coverage declaration, queue depths and unfiled material. '
-      + 'Ask this first when the registry is unfamiliar, rather than guessing from search results. Respects the mount scope: kinds outside it do not appear.',
-    parameters: {},
+      + 'Ask this first when the registry is unfamiliar, rather than guessing from search results. Respects the mount scope: kinds outside it do not appear. '
+      + 'Pass id to describe one resource instead (for example a textbook): each field it offers, with description, unit kind, granularity, format, locator scheme and unit count. '
+      + 'A field whose unit kind is outside the mount scope is marked out-of-scope instead of counted; a kind without declared fields returns not-described.',
+    parameters: { id: { type: 'string', description: 'A resource id; omit for the registry description' } },
     output: OUTPUT,
-    async execute() {
-      return json(await describeRegistry(await openCtx(), scope));
+    async execute(args) {
+      return json(args.id ? (await open()).describe(args.id) : await describeRegistry(await openCtx(), scope));
     },
   }));
 

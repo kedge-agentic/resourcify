@@ -9,6 +9,7 @@ import type { KindSpec } from '../domain/kind.js';
 import { indexEntries, type Entry } from '../domain/entry.js';
 import { companionOf, currentView, type Companion, type CompanionContext, type CurrentView } from '../domain/companion.js';
 import { find, type FindResult } from '../domain/findability.js';
+import { describeResource, type NotDescribed, type ResourceDescription } from '../domain/fields.js';
 import { currentValue, isIsoDate, visibleFacts, type Fact } from '../domain/facts.js';
 import { nominationInScope, sortNominations, type Change, type Nominated } from '../domain/support.js';
 import { parseRef, formatRef, refStateOf, type Ref, type ResolvedRef } from '../domain/ref.js';
@@ -55,6 +56,11 @@ export interface Registry {
   resolve(refs: readonly (string | Ref)[], asOf?: string): ResolvedRef[];
   /** S4 · 现行视图。 */
   view(id: string, asOf?: string): CurrentView | Unreachable;
+  /**
+   * 资源描述：这个资源有哪些字段、各有多少单元、以什么形式提供。
+   * 该 kind 没有声明 fields 时返回 `not-described`；字段的单元 kind 不在挂载范围内时，该字段标为 `out-of-scope` 而不给数量。
+   */
+  describe(id: string): ResourceDescription | NotDescribed | Unreachable;
   /** 入口层 · 从任务的用词出发。空结果区分 not-covered 与 not-found（S5）。 */
   find(purpose: string, opts?: { log?: boolean }): Promise<FindResult>;
   /** 索引文件。范围外的 kind 返回 `null`，与列表共用同一个范围判断。 */
@@ -149,6 +155,11 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     view(id, asOf) {
       const hit = byId.get(id);
       return hit ? currentView(hit, entries, cctx(hit.kind, asOf)) : outOfScope(id);
+    },
+    describe(id) {
+      const hit = byId.get(id);
+      if (!hit) return outOfScope(id);
+      return describeResource(hit, declared[hit.kind], entries, new Set(mountedNames), marks.status);
     },
     async find(purpose, opts = {}) {
       const [layer, coverage] = await Promise.all([store.layer.read(), store.coverage.read()]);

@@ -32,7 +32,9 @@ const USAGE = `resourcify <命令>
   registry list | registry use <名称或路径>  列出已知的注册表 / 切换当前激活的一份
   demo [--lang zh|en] [--name <名称>] [--reset]
                                             创建一份带内容的示范注册表，独立于其他注册表
-  describe [--kinds a,b] [--json]           自述：结构、关系、事实库、入口层、覆盖声明与队列
+  describe [<资源 id>] [--kinds a,b] [--json]
+                                            自述：结构、关系、事实库、入口层、覆盖声明与队列。
+                                            给出 id 时描述这个资源：有哪些字段、各有多少单元、什么格式
   add --segment <值> … (--text <正文> | --file <路径>) [--kind note] [--title <标题>] [--source-kind source]
                                             人工写入一条：先登记不可变的原件，再派生出条目
   retire <id> [--superseded-by <id>] [--basis <理由>]

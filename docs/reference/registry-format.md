@@ -55,8 +55,42 @@
 | `conflictPolicy` | `latest-effective` 或 `none`；未声明时为 `none` |
 | `asserts` | 该 kind 能设立哪些事实属性；未声明时没有设立权 |
 | `mentions` | 该 kind 参与哪些事实属性的反查 |
+| `fields` | 资源描述：这一种条目可以取到哪些字段。字段名 → 字段声明，见下文 |
 
-同一份声明重复注册幂等；同名 kind 使用不同声明时报错。
+同一份声明重复注册幂等；同名 kind 使用不同声明时报错。`fields` 的书写顺序不影响是否为同一份声明。
+
+### 资源描述 `fields`
+
+一种 kind 声明了 `fields`，它的每一条条目就是一个可以被描述的资源。例如一册教材有配图、陈述两个字段：
+
+```jsonc
+"textbook": {
+  "prefix": "edt", "position": { "segments": ["套系", "册"] },
+  "fingerprint": { "fields": ["title"] },
+  "fields": {
+    "figures":    { "description": "书中的配图", "unit": "textbook-figure",
+                    "granularity": ["图"], "format": "image/jpeg", "locator": "page-rect" },
+    "statements": { "description": "可以引用的教材陈述", "unit": "textbook-statement",
+                    "format": "text/plain", "locator": "char-range" }
+  }
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `description` | 这个字段是什么，写给 Agent 看。必填 |
+| `unit` | 字段里的单元属于哪种 kind。必填，必须已声明，不能是资源自身 |
+| `granularity` | 可以按哪几级取，例如 `["单元", "章", "节"]`。只是说明，框架不据此计算 |
+| `format` | 单元以什么形式提供：媒体类型，或实例自己约定的词。必填 |
+| `locator` | 单元在原件中的位置用哪种方式表示。闭表：`page-rect` / `char-range` / `time-range` / `table-cell` |
+
+**单元按 key 前缀归属到资源。** 单元条目的 key 以「资源 key + 分隔符」开头，就属于这个资源。归属只比较 key 的取值，不看段位名称，因此单元 kind 的段位可以与资源用不同的名称。由此得出三条注册时的检查，任何一条不成立，整份 kinds.json 拒绝加载：
+
+- 资源 kind 必须有段位，且末段不能可选。可选的末段会让「哪些 key 以它开头」有两种答案。
+- 单元 kind 的最少段数必须多于资源 kind 的段数，否则没有任何单元能归属到资源下。
+- 字段名不能包含 key 分隔符，`locator` 必须在闭表中。
+
+增删或修改 `fields` 是安全的迁移：不触碰条目、id、key 与指纹。读取方式见 [CLI](cli.md) 的 `describe <资源 id>`。
 
 ## 候选文件
 
