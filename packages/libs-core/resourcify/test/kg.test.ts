@@ -54,8 +54,8 @@ describe('事实带有时效（§10.3.1）', () => {
     expect(assertFact(kg, old).fact.id).toBe(original.id);
     expect(assertFact(kg, next).fact.id).toBe(successor.id);
     expect(kg.facts).toHaveLength(2);
-    expect(() => assertFact(kg, { ...old, from: '2025-01-01' })).toThrow(/adjudication/);
-    expect(() => assertFact(kg, { ...next, from: '2026-02-30' })).toThrow(/interval/);
+    expect(() => assertFact(kg, { ...old, from: '2025-01-01' })).toThrow(/裁定/);
+    expect(() => assertFact(kg, { ...next, from: '2026-02-30' })).toThrow(/有效期/);
     expect(kg.facts).toHaveLength(2);
   });
 

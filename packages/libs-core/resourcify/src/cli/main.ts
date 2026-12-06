@@ -10,6 +10,7 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Blocked } from '../app/context.js';
+import { FactConflict } from '../domain/facts.js';
 import { parse, type Args, type Command } from './args.js';
 import { cmdCommit, cmdGet, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
 import { cmdEntry, cmdFindability } from './findability.js';
@@ -210,7 +211,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     return (await cmd(root, a)) ?? 0;
   } catch (e) {
-    if (e instanceof Blocked) {
+    if (e instanceof Blocked || e instanceof FactConflict) {
       console.error(e.message);
       return 2;
     }

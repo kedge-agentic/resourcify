@@ -52,6 +52,8 @@ Submit a single proposal carrying every change at once, through the `propose` to
 | A record mentions the old value | `advise` | No. An agent's advisory always waits for review |
 | A name resolved to an entity | `link-entity` | No. Entity resolution is confirmed only by a person |
 
+An `advise` payload carries `id`, `text`, `evidence`, `from` (the date the fact changed) and `fact` (the fact id). Without `from`, the advisory is returned for every query date, including dates when the record was still correct.
+
 Record `base` on every item: the fingerprint the item was written against, or the current value it assumed. Without it, a proposal written against one version of a record silently overwrites an edit somebody made in between, and every other check still passes.
 
 Set `dependsOn` where an item needs an earlier one, such as a fact that cites the capture from step 1.

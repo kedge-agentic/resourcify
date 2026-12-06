@@ -76,7 +76,7 @@ async function sweepLocked(ctx: Context, subject: string, attribute: string): Pr
   const queue = [
     ...(await ctx.store.factQueue.read()),
     ...hits.map((h) => ({
-      n: { type: 'advisory' as const, id: h.entry.id, text: `本条提及的「${h.name}」已于 ${fact.from} 变更，${subject}现行为 ${fact.value}，证据 ${fact.evidence}` },
+      n: { type: 'advisory' as const, id: h.entry.id, text: `本条提及的「${h.name}」已于 ${fact.from} 变更，${subject}现行为 ${fact.value}，证据 ${fact.evidence}`, from: fact.from, fact: fact.id },
       basis: `正文含「${h.name}」；${subject}·${attribute} 在 ${fact.from} 变为 ${fact.value}`,
       provenance: 'derived' as const,
       evidence: fact.evidence,
@@ -129,7 +129,7 @@ async function applyFactDecisionsLocked(ctx: Context, adj: FactDecisions): Promi
     const n = item.n;
     if (n.type === 'advisory') {
       // 经人工裁定后，provenance 提升为 human。警示的精度要求高于召回。
-      marks.advisory.push({ id: n.id, text: n.text, provenance: 'human', evidence: item.evidence, at: at.slice(0, 10) });
+      marks.advisory.push({ id: n.id, text: n.text, provenance: 'human', evidence: item.evidence, at: at.slice(0, 10), ...(n.from ? { from: n.from } : {}), ...(n.fact ? { fact: n.fact } : {}) });
     } else if (n.type === 'fact') {
       assertFact(kg, { subject: n.subject, attribute: n.attribute, value: n.value, from: n.from, to: n.to ?? null, evidence: item.evidence, provenance: 'human' });
     } else {

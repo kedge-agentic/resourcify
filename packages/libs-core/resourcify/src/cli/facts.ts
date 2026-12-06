@@ -71,7 +71,11 @@ function parseFactNomination(a: Args): FactNomination {
   const type = need(a, 'type') as FactNomination['type'];
   if (type === 'fact') return { type, subject: need(a, 'subject'), attribute: need(a, 'attribute'), value: need(a, 'value'), from: need(a, 'from'), to: one(a, 'to') ?? null };
   if (type === 'entity-link') return { type, name: need(a, 'name'), entityId: need(a, 'entity-id') };
-  if (type === 'advisory') return { type, id: need(a, 'id'), text: need(a, 'text') };
+  if (type === 'advisory') {
+    const from = one(a, 'from');
+    const fact = one(a, 'fact');
+    return { type, id: need(a, 'id'), text: need(a, 'text'), ...(from ? { from } : {}), ...(fact ? { fact } : {}) };
+  }
   throw new Error('候选类型必须为 fact、entity-link 或 advisory');
 }
 

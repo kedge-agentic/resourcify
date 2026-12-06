@@ -35,7 +35,15 @@ export interface Advisory {
   text: string;
   provenance: Provenance;
   evidence?: string;
+  /** 裁定或写入的时刻。 */
   at?: string;
+  /**
+   * 警示从哪一天起成立，通常是所依据的事实生效之日。查询日期早于它时不返回：
+   * 那时材料上写的仍然是对的。缺少时视为一直成立。
+   */
+  from?: string;
+  /** 所依据的事实 id。事实之后被取代或撤回时，据此找到受影响的警示。 */
+  fact?: string;
 }
 
 /** `retired` 且有出向关系表示被取代；`retired` 且无出向关系表示废止无替代。不新增状态取值。 */
@@ -298,7 +306,7 @@ export function companionOf(entry: Entry, ctx: CompanionContext): Companion {
     }
   }
 
-  const adv = (ctx.marks.advisory ?? []).filter((a) => a.id === entry.id);
+  const adv = (ctx.marks.advisory ?? []).filter((a) => a.id === entry.id && (!a.from || a.from <= at));
   if (adv.length) c.advisory = adv;
 
   if (validity?.from && validity.from > at) c.notYetEffective = true;

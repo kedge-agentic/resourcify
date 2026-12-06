@@ -15,7 +15,7 @@
 import type { Entry } from '../domain/entry.js';
 import { isProvenance, type Provenance } from '../domain/entry.js';
 import { assertSupersession, buildClosure, type Advisory, type RelationType, type Status } from '../domain/companion.js';
-import { currentValue } from '../domain/facts.js';
+import { currentValue, isIsoDate } from '../domain/facts.js';
 import { relationDigest, type ChangeMode, type ProposalItem } from '../domain/proposal.js';
 import { buildLayer, type Nomination } from '../domain/findability.js';
 import type { KindSpec } from '../domain/kind.js';
@@ -287,6 +287,8 @@ async function applyAdvise(ctx: Context, p: Record<string, unknown>): Promise<Ap
     provenance: isProvenance(p.provenance) ? (p.provenance as Provenance) : 'model:per-item',
     ...(pick(p, 'evidence') ? { evidence: pick(p, 'evidence') as string } : {}),
     at: ctx.now().toISOString(),
+    ...(isIsoDate(pick(p, 'from')) ? { from: pick(p, 'from') as string } : {}),
+    ...(pick(p, 'fact') ? { fact: pick(p, 'fact') as string } : {}),
   };
   await ctx.store.marks.write({ ...marks, advisory: [...list, adv] });
   return { ids: [id] };

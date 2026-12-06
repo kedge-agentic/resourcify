@@ -119,7 +119,8 @@
   "ambiguousSuccessors": ["sop_…", "sop_…"],   // 多个直接继任者，未经裁定
   "correctedBy": ["sop_…"],
   "conflictsWith": ["sop_…"], "resolvedBy": "policy", "supersededByPolicy": ["sop_…"], "policyWinner": "sop_…",
-  "advisory": [{ "id": "sop_…", "text": "…", "provenance": "human", "evidence": "src_…", "at": "2026-07-01" }],
+  "advisory": [{ "id": "sop_…", "text": "…", "provenance": "human", "evidence": "src_…", "at": "2026-12-07",
+                  "from": "2026-07-01", "fact": "fact_…" }],   // 查询日期早于 from 时不返回
   "notYetEffective": true,            // 查询日期早于 validity.from
   "retiredWithoutSuccessor": true }    // 已失效且没有出边
 ```

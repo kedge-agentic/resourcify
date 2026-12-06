@@ -44,6 +44,17 @@ export interface Kg {
 
 export const emptyKg = (): Kg => ({ facts: [], entities: [] });
 
+/**
+ * 事实的区间冲突：需要事实负责人裁定，不是程序错误。适配器据此返回「需要人工处理」
+ * （CLI 退出码 2，REST 409），不得当作内部错误，也不得从中任选一项。
+ */
+export class FactConflict extends Error {
+  constructor(message: string, readonly facts: readonly string[] = []) {
+    super(message);
+    this.name = 'FactConflict';
+  }
+}
+
 export function isIsoDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -57,14 +68,19 @@ export function isIsoDate(value: unknown): value is string {
 export function assertFact(kg: Kg, f: Omit<Fact, 'id' | 'status'>, opts: MintOptions = {}): { fact: Fact; retired: Fact[] } {
   const texts = [f.subject, f.attribute, f.value, f.evidence].every((v) => typeof v === 'string' && v.trim());
   if (!texts || !isProvenance(f.provenance) || !isIsoDate(f.from) || (f.to !== null && (!isIsoDate(f.to) || f.to <= f.from))) {
-    throw new Error('Fact requires evidence and a valid nonempty date interval [from, to).');
+    throw new Error('事实需要证据，以及一个非空的有效期 [from, to)，日期写作 YYYY-MM-DD。');
   }
   const related = kg.facts.filter((x) => x.subject === f.subject && x.attribute === f.attribute);
   const duplicate = related.find((x) => x.from === f.from && (x.assertedTo === undefined ? x.to : x.assertedTo) === f.to && x.value === f.value && x.evidence === f.evidence);
   if (duplicate) return { fact: duplicate, retired: [] };
   // 历史补录与更晚的断言重叠时需要人工裁定；重放旧材料不得压过更新的断言。
-  if (related.some((x) => x.from >= f.from && (f.to === null || x.from < f.to))) {
-    throw new Error('Fact interval overlaps an assertion with the same or a later start date; adjudication required.');
+  const later = related.filter((x) => x.from >= f.from && (f.to === null || x.from < f.to));
+  if (later.length) {
+    throw new FactConflict(
+      `${f.subject}·${f.attribute} 的有效期与起点相同或更晚的事实重叠（${later.map((x) => `${x.id} = ${x.value}，自 ${x.from}`).join('；')}）。` +
+        '历史补录不得压过更新的记录，需要事实负责人裁定；补录时可以给出截止日 --to。',
+      later.map((x) => x.id),
+    );
   }
   const fact: Fact = { ...f, assertedTo: f.to, id: `fact_${ulid(opts)}`, status: 'active' };
   const retired = kg.facts.filter((x) => x.status === 'active' && x.subject === f.subject && x.attribute === f.attribute && (x.to === null || x.to > f.from));
@@ -85,9 +101,9 @@ export function isLiveAt(fact: Pick<Fact, 'from' | 'to'>, at: string): boolean {
 
 export function currentValue(kg: Kg, subject: string, attribute: string, asOf?: string, evidenceIds?: ReadonlySet<string>): Fact | null {
   const at = asOf ?? new Date().toISOString().slice(0, 10);
-  if (!isIsoDate(at)) throw new Error('Expected asOf in YYYY-MM-DD format.');
+  if (!isIsoDate(at)) throw new Error(`日期的写法不对：${at}。应为 YYYY-MM-DD。`);
   const matches = kg.facts.filter((f) => f.subject === subject && f.attribute === attribute && isLiveAt(f, at));
-  if (matches.length > 1) throw new Error('Conflicting fact intervals; adjudication required.');
+  if (matches.length > 1) throw new FactConflict(`${subject}·${attribute} 在 ${at} 有 ${matches.length} 项有效的事实（${matches.map((x) => x.id).join('、')}），不从中任选一项，需要事实负责人裁定。`, matches.map((x) => x.id));
   const fact = matches[0];
   // 先解析时间线，再检查权限：一条不可见的继任事实不得使旧取值重新生效。
   if (!fact || (evidenceIds && !evidenceIds.has(fact.evidence))) return null;

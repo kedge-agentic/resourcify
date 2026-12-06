@@ -37,7 +37,7 @@ export function diffEntries(before: readonly Entry[], after: readonly Entry[], a
 export type FactNomination =
   | { type: 'fact'; subject: string; attribute: string; value: string; from: string; to?: string | null }
   | { type: 'entity-link'; name: string; entityId: string }
-  | { type: 'advisory'; id: string; text: string };
+  | { type: 'advisory'; id: string; text: string; from?: string; fact?: string };
 
 export interface Nominated {
   n: FactNomination;
@@ -57,7 +57,7 @@ export function isNomination(value: unknown): value is Omit<Nominated, 'at'> {
   if (!text(item.basis) || !text(item.evidence) || !isProvenance(item.provenance)) return false;
   if (!item.n || typeof item.n !== 'object') return false;
   const n = item.n as Record<string, unknown>;
-  if (n.type === 'advisory') return text(n.id) && text(n.text);
+  if (n.type === 'advisory') return text(n.id) && text(n.text) && (n.from === undefined || isIsoDate(n.from)) && (n.fact === undefined || text(n.fact));
   if (n.type === 'entity-link') return text(n.name) && text(n.entityId);
   if (n.type === 'fact') {
     return text(n.subject) && text(n.attribute) && text(n.value) && isIsoDate(n.from) && (n.to === undefined || n.to === null || (isIsoDate(n.to) && n.to > n.from));

@@ -8,7 +8,7 @@
  * 会引导调用方沿指针逐跳查询，而 S3 正是为避免这一点而设立。
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { isIsoDate } from '../domain/facts.js';
+import { FactConflict, isIsoDate } from '../domain/facts.js';
 import { isNomination, nominationInScope } from '../domain/support.js';
 import { compareKey } from '../domain/entry.js';
 import type { Registry, Scope } from '../app/query.js';
@@ -132,7 +132,14 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     const subject = q('subject');
     const attribute = q('attribute');
     if (subject && attribute) {
-      const f = await reg.currentValue(subject, attribute, q('asOf') ?? undefined);
+      let f: Awaited<ReturnType<typeof reg.currentValue>>;
+      try {
+        f = await reg.currentValue(subject, attribute, q('asOf') ?? undefined);
+      } catch (e) {
+        // 区间冲突需要人工裁定，以明确的类型返回，不当作内部错误。
+        if (e instanceof FactConflict) return json(res, 409, { code: 'CONFLICT', message: e.message, facts: e.facts });
+        throw e;
+      }
       // 查询不到时返回 404 而不是空对象：空对象会被理解为「已经核对过，没有变更」。
       return f ? json(res, 200, f) : json(res, 404, { result: 'not-found', subject, attribute, note: '事实库的覆盖不完整属于正常情况，查询不到不等于事实未发生变更。' });
     }
