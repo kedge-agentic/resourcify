@@ -73,7 +73,7 @@
     "figures":    { "description": "书中的配图", "unit": "textbook-figure",
                     "granularity": ["图"], "format": "image/jpeg", "locator": "page-rect" },
     "statements": { "description": "可以引用的教材陈述", "unit": "textbook-statement",
-                    "format": "text/plain", "locator": "char-range" }
+                    "format": "text/plain", "locator": "page-quote", "content": "data.text" }
   }
 }
 ```
@@ -84,7 +84,7 @@
 | `unit` | 字段里的单元属于哪种 kind。必填，必须已声明，不能是资源自身 |
 | `granularity` | 可以按哪几级取，例如 `["单元", "章", "节"]`。只是说明，框架不据此计算 |
 | `format` | 单元以什么形式提供：媒体类型，或实例自己约定的词。必填 |
-| `locator` | 单元在原件中的位置用哪种方式表示。闭表：`page-rect` / `char-range` / `time-range` / `table-cell` |
+| `locator` | 单元在原件中的位置用哪种方式表示。闭表：`page-rect` / `page-quote` / `char-range` / `time-range` / `table-cell` |
 | `content` | 单元条目里哪一项存放内容本身或内容的站内引用，点号路径，例如 `data.text`、`data.ref` |
 
 **框架只说明内容在哪里，不读取也不返回字节。** 格式为文件时，`content` 指向的值是站内能解析的引用，例如相对于册目录的 `fig/7ff3.jpg`，不是 http 地址。注册表随仓库提交，而字节在不在、从哪个路径对外提供，是每个部署各自的事：写进 http 地址，注册表就绑定在一个部署上，换一个部署便全部失效。宿主按 id 或这个引用找到字节，再按自己的路由对外提供（例如为了 markdown 能直接显示图片，给出 `/api/<kind>/<id>` 这样的站内路径）；能否取到、要不要鉴权、怎么裁剪，也由宿主决定。声明了 `content` 时，验收（V09）要求每一条单元在这个位置上有值。
@@ -102,13 +102,17 @@
 
 | 方案 | 形状 |
 |---|---|
-| `page-rect` | `{ "page": 正整数, "rect": [x0, y0, x1, y1] }`，或 `{ "page": 正整数, "rects": [[x0, y0, x1, y1], …] }`。一个矩形写 `rect`，几个矩形（例如一条陈述占了两行）写 `rects`，两者只给一个。坐标按页面归一化到 0 至 1，`x0 < x1`，`y0 < y1`。跨页的单元在 `sources[]` 中每页写一项 |
+| `page-quote` | `{ "page": 正整数, "prefix"?: 非空字符串, "suffix"?: 非空字符串 }`。页面上的文字单元用它：页码加原文，前端在这一页的文字层中搜索原文并高亮。原文就是单元 `content` 位置上的文字，不另存 `exact`，因此声明 `page-quote` 的字段必须声明 `content`。同一页上有相同的文字时，附带前后几个字区分 |
+| `page-rect` | `{ "page": 正整数, "rect": [x0, y0, x1, y1] }`，或 `{ "page": 正整数, "rects": [[x0, y0, x1, y1], …] }`。页面上的非文字内容（插图、作答区域）用它，没有可靠文字层的扫描页上的文字也用它。一个矩形写 `rect`，几个不相连的部分写 `rects`，两者只给一个。坐标按页面归一化到 0 至 1，`x0 < x1`，`y0 < y1`。跨页的单元在 `sources[]` 中每页写一项 |
 | `char-range` | `{ "start": 非负整数, "end": 非负整数 }`，`start < end` |
 | `time-range` | `{ "start": 秒, "end": 秒 }`，非负数，`start < end` |
 | `table-cell` | `{ "row": 非负整数, "col": 非负整数, "sheet"?: 非空字符串 }` |
 
 ```jsonc
+// 插图
 "sources": [{ "sourceId": "src_…", "locator": { "page": 11, "rect": [0, 0, 0.25, 0.485] } }]
+// 陈述：原文取自 data.text
+"sources": [{ "sourceId": "src_…", "locator": { "page": 36 } }]
 ```
 
 **容器关系也由 `fields` 推出。** A 有一个以 B 为单元的字段，A 就是 B 的容器；B 又是 C 的容器时，A 也是 C 的容器。祖先被整体取代时子项的继承（S3）、现行视图的直接下级（S4）都只在容器 kind 中查找。段位名称不参与这个判断：上例中 `sop-stage` 不声明 `steps`，阶段被取代时步骤就不会继承，`view` 也列不出步骤。

@@ -195,6 +195,12 @@ describe('定位值的形状', () => {
     expect(locatorProblem('page-rect', { page: 36, rects: [[0, 0, 1, 1], [0, 0, 2, 1]] })).toMatch(/0 到 1/);
     expect(locatorProblem('page-rect', { page: 36, rect: [0, 0, 1, 1], rects: [[0, 0, 1, 1]] })).toMatch(/只给出一个/);
     expect(locatorProblem('page-rect', { page: 36 })).toMatch(/只给出一个/);
+    // 文字单元：页码加原文，原文取自 content；重复文字附带前后几个字。
+    expect(locatorProblem('page-quote', { page: 36 })).toBeUndefined();
+    expect(locatorProblem('page-quote', { page: 36, prefix: '主要观点是：', suffix: '能够产生新细胞' })).toBeUndefined();
+    expect(locatorProblem('page-quote', { page: 36, exact: '细胞学说……' })).toMatch(/content/);
+    expect(locatorProblem('page-quote', { page: 36, prefix: '' })).toMatch(/prefix/);
+    expect(locatorProblem('page-quote', { page: 0 })).toMatch(/page/);
     expect(locatorProblem('char-range', { start: 3, end: 10 })).toBeUndefined();
     expect(locatorProblem('char-range', { start: 10, end: 10 })).toMatch(/小于/);
     expect(locatorProblem('char-range', { start: 1.5, end: 10 })).toMatch(/整数/);
@@ -203,6 +209,12 @@ describe('定位值的形状', () => {
     expect(locatorProblem('table-cell', { row: 0, col: 3, sheet: '附表1' })).toBeUndefined();
     expect(locatorProblem('table-cell', { row: 0, col: 3, sheet: '' })).toMatch(/sheet/);
     expect(locatorProblem('char-range', '3-10')).toMatch(/对象/);
+  });
+
+  it('page-quote 必须声明 content：原文从那里取', () => {
+    const quote = (content?: string) => ({ ...KINDS, textbook: { ...TEXTBOOK, fields: { statements: { ...TEXTBOOK.fields!.statements, locator: 'page-quote', ...(content ? { content } : {}) } } } }) as Record<string, KindSpec>;
+    expect(() => new Kinds(quote())).toThrow(/必须声明 content/);
+    expect(() => new Kinds(quote('data.text'))).not.toThrow();
   });
 
   it('同一种单元在两个字段里声明了不同的方案时整份拒绝', () => {

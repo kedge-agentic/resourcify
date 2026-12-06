@@ -43,7 +43,7 @@
 
 - `kinds.json` 的 kind 可以声明 `fields`：这一种条目有哪些字段可以取到，每个字段的单元 kind、说明、格式、粒度标签、定位方案（闭表）与内容位置。单元按 key 前缀归属到资源，只比较 key 的取值。见 [registry-format.md](docs/reference/registry-format.md#资源描述-fields)。
 - `describe <资源 id>` 给出资源描述；`list <资源 id> <字段>` 分页列出字段下的单元。CLI、REST、MCP、dsh 同时提供。取不到时返回 `not-described`、`no-such-field`、`not-found`、`out-of-scope` 之一。
-- 单元的定位值写在 `sources[].locator`。验收增加 V08（定位值形状）与 V09（`content` 位置上有值）。`page-rect` 可以写一个矩形 `rect`，也可以写几个矩形 `rects`。
+- 单元的定位值写在 `sources[].locator`。验收增加 V08（定位值形状）与 V09（`content` 位置上有值）。`page-rect` 可以写一个矩形 `rect`，也可以写几个矩形 `rects`。页面上的文字单元用 `page-quote`：页码加原文，原文取自 `content`，前端搜索并高亮，不记录坐标。
 - 字段的单元必须逐条登记；没有「只报数量」的字段。
 - `resourcify-mcp --shell search-fetch` 只暴露 `search` 与 `fetch`，供只接受这两个工具的客户端接入。
 

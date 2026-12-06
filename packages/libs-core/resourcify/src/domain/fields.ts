@@ -18,7 +18,7 @@ import type { Status } from './companion.js';
  * 单元在原件中的位置用哪种方式表示。闭表，与 concepts.md 的 L3 规则一致：
  * 定位器不包含任何一次渲染或一次导出的参数。
  */
-export const LOCATOR_SCHEMES = ['page-rect', 'char-range', 'time-range', 'table-cell'] as const;
+export const LOCATOR_SCHEMES = ['page-rect', 'page-quote', 'char-range', 'time-range', 'table-cell'] as const;
 export type LocatorScheme = (typeof LOCATOR_SCHEMES)[number];
 
 const isInt = (v: unknown, min: number): v is number => Number.isInteger(v) && (v as number) >= min;
@@ -44,6 +44,15 @@ export function locatorProblem(scheme: LocatorScheme, v: unknown): string | unde
       }
       return undefined;
     }
+    case 'page-quote':
+      // 文字单元：页码加原文。原文就是单元 content 位置上的文字，不另存一份，免得两处不一致；
+      // 同一页上有重复文字时，附带前后几个字区分。页面内的位置由前端在文字层中搜索得到。
+      if (!isInt(v.page, 1)) return 'page 应为正整数';
+      if (v.exact !== undefined) return '不写 exact：原文取自字段声明的 content';
+      for (const k of ['prefix', 'suffix'] as const) {
+        if (v[k] !== undefined && (typeof v[k] !== 'string' || !v[k])) return `${k} 应为非空字符串`;
+      }
+      return undefined;
     case 'char-range':
       if (!isInt(v.start, 0) || !isInt(v.end, 0)) return 'start、end 应为非负整数';
       return v.start < v.end ? undefined : 'start 应小于 end';
@@ -142,6 +151,7 @@ export function ownFieldProblems(kind: string, spec: KindSpec): string[] {
     if (f.content !== undefined && (typeof f.content !== 'string' || !f.content.split('.').every(Boolean))) {
       out.push(`${at} 的 content 应为点号路径，例如 data.file`);
     }
+    if (f.locator === 'page-quote' && !f.content) out.push(`${at} 的 locator 为 page-quote 时必须声明 content：原文取自 content 位置上的文字`);
     if (f.locator !== undefined && !(LOCATOR_SCHEMES as readonly string[]).includes(f.locator)) {
       out.push(`${at} 的 locator ${JSON.stringify(f.locator)} 不在闭表中：${LOCATOR_SCHEMES.join(' / ')}`);
     }
