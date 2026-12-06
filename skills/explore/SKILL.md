@@ -88,7 +88,7 @@ When a document already cites resources, check all its references in one call be
 resourcify resolve 'ref://<kind>/<id>?v=<fingerprint>' …
 ```
 
-Handle each result by its `state`. `superseded`: read the `supersededBy` target; when `successors` is given instead, report it and do not choose one. `retired`: state that no replacement exists. `changed`: the content differs from the cited fingerprint; read it again. `kindMismatch`: report the wrong kind in the reference. Whether to replace a reference in the document is the author's decision.
+Handle each result by its `state`. `superseded`: read the `supersededBy` target; when `successors` is given instead, report it and do not choose one. `retired`: state that no replacement exists. `changed`: the content differs from the cited fingerprint; read it again. `kindMismatch`: report the wrong kind in the reference. `inherited.via`: say that the cited entry was not replaced one-to-one; its container was replaced as a whole. `advisory`: the entry is current, but something outside the material changed (for example a person it names); report it to the author. Whether to replace a reference in the document is the author's decision.
 
 ## Verify external conclusions when required
 

@@ -163,13 +163,13 @@ export const cmdGet: Command = async (root, a) => {
   return 'result' in r ? 2 : 0;
 };
 
-/** 批量读取引用的现状。全部现行时退出码 0，有任何一条不是现行时退出码 2，供脚本检查文档中的引用。 */
+/** 批量读取引用的现状。全部现行、未改过且没有警示时退出码 0，否则退出码 2，供脚本检查文档中的引用。 */
 export const cmdResolve: Command = async (root, a) => {
   const refs = a._.slice(1);
   if (!refs.length) throw new Error('用法：resourcify resolve <ref://kind/id?v=指纹 或 id> … [--as-of <日期>]');
   const r = (await openRegistry(root)).resolve(refs, one(a, 'as-of'));
   console.log(JSON.stringify(r, null, 2));
-  return r.every((x) => x.state === 'current' && !x.changed) ? 0 : 2;
+  return r.every((x) => x.state === 'current' && !x.changed && !x.advisory) ? 0 : 2;
 };
 
 /** S4 · 现行视图。需要成串内容时由服务方组装，调用方不自行拼接。 */

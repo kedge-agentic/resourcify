@@ -208,8 +208,8 @@ export const EN: Corpus = {
           kind: 'sop-step',
           by: 'customer-service content owner',
           decisions: [
-            { key: 'cross-border-refund/Intake/01', action: 'retire', reason: 'The parent stage Intake was replaced wholesale by Screening. Children inherit the answer; no per-step relation is recorded.' },
-            { key: 'cross-border-refund/Intake/02', action: 'retire', reason: 'The parent stage Intake was replaced wholesale by Screening. Children inherit the answer; no per-step relation is recorded.' },
+            { key: 'cross-border-refund/Intake/01', action: 'inherit', reason: 'The parent stage Intake was replaced wholesale by Screening. Children inherit the answer; no per-step relation is recorded.' },
+            { key: 'cross-border-refund/Intake/02', action: 'inherit', reason: 'The parent stage Intake was replaced wholesale by Screening. Children inherit the answer; no per-step relation is recorded.' },
             { key: 'cross-border-refund/Intake/03', action: 'retire', reason: 'Ticket creation moved into the business system and the new procedure has no corresponding step, so this one is withdrawn with no successor.' },
           ],
         },

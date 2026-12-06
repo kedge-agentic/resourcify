@@ -50,6 +50,12 @@ export interface Marks {
    */
   /** 裁定为 keep 的条目。`staging` 是裁定时那一批的 staging 指纹，keep 只对这一批有效。 */
   kept?: Record<string, { reason: string; by?: string; at?: string; staging?: string }>;
+  /**
+   * 明确裁定为「废止且无替代」的条目。它的容器即使被整体取代，它也不继承这一取代：
+   * 负责人已经说明这一条没有去向，继承会把它指向一个并不承担它的单元。
+   * 没有这一标记的已注销条目，仍按容器继承（S3）。
+   */
+  noSuccessor?: Record<string, { reason?: string; by?: string; at?: string }>;
 }
 
 /** 取代链。`cycle` 表示链成环；`ambiguous` 表示链在某一处有多个继任者，在那里停下。两者都需要人工裁定。 */
@@ -244,7 +250,7 @@ export function companionOf(entry: Entry, ctx: CompanionContext): Companion {
   const amb = ctx.closure.ambiguous[entry.id];
   if (sup) c.supersededBy = { ...sup };
   else if (amb) c.ambiguousSuccessors = [...amb];
-  else Object.assign(c, inheritedOf(entry, ctx));
+  else if (!ctx.marks.noSuccessor?.[entry.id]) Object.assign(c, inheritedOf(entry, ctx));
 
   const cor = ctx.closure.corrected[entry.id];
   if (cor?.length) c.correctedBy = cor;

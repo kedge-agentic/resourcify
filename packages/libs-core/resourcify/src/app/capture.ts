@@ -205,7 +205,11 @@ async function retireLocked(ctx: Context, input: RetireInput): Promise<RetireRes
 
   const marks = await store.marks.read();
   const status: Record<string, Status> = { ...(marks.status ?? {}), [input.id]: 'retired' };
-  await store.marks.write({ ...marks, status });
+  // 不给替代者即为废止且无替代：记下这一点，容器被取代时它也不继承（S3 的例外）。
+  const noSuccessor = { ...(marks.noSuccessor ?? {}) };
+  if (input.supersededBy) delete noSuccessor[input.id];
+  else noSuccessor[input.id] = { ...(input.basis ? { reason: input.basis } : {}), at: stamp(ctx) };
+  await store.marks.write({ ...marks, status, noSuccessor });
 
   // 去重后追加：注销本身是幂等的（重复设置同一个状态没有影响），关系却不是。
   // 崩溃后重试时重复追加会让同一条取代关系出现两次，而闭包看不出区别。

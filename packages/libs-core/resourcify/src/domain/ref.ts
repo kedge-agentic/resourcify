@@ -1,4 +1,4 @@
-import type { Companion } from './companion.js';
+import type { Advisory, Companion } from './companion.js';
 import type { Entry } from './entry.js';
 
 /**
@@ -81,6 +81,13 @@ export interface ResolvedRef {
   cycle?: true;
   /** 与其他条目冲突。`resolvedBy: policy` 时 `winner` 是按策略选中的那一条；没有 `resolvedBy` 时未裁定，不得自行选择。 */
   conflict?: { with: string[]; resolvedBy?: 'policy'; winner?: string };
+  /** `supersededBy` 不是逐条对应，而是经由所属容器 `via` 的整体取代继承而来。 */
+  inherited?: { via: string };
+  /**
+   * 警示：材料之外的变化，例如条目提及的人员已经变更。内容与状态都没有变，引用仍需复核。
+   * 与状态互不排斥。
+   */
+  advisory?: Advisory[];
   /** 引用写的 kind 与 id 实际所属的 kind 不同。值为实际的 kind。 */
   kindMismatch?: string;
   /** 本条在查询日期尚未生效。 */
@@ -96,7 +103,7 @@ export function refStateOf(
   c: Companion,
   lookup: (id: string) => { entry: Entry; companion: Companion } | undefined,
 ): ResolvedRef {
-  const out: ResolvedRef = { ...base };
+  const out: ResolvedRef = { ...base, ...(c.advisory?.length ? { advisory: c.advisory } : {}) };
   if (c.conflictsWith?.length) {
     const winner = c.policyWinner ?? (c.supersededByPolicy ? base.id : undefined);
     out.conflict = { with: c.conflictsWith, ...(c.resolvedBy ? { resolvedBy: c.resolvedBy } : {}), ...(winner ? { winner } : {}) };
@@ -117,7 +124,7 @@ export function refStateOf(
     if (!chosen) return { ...out, state: 'current', pendingSuccessor: s.chain[0] };
     const target = lookup(chosen)!;
     if (target.companion.retiredWithoutSuccessor) return { ...out, state: 'retired' };
-    return { ...out, state: 'superseded', supersededBy: chosen };
+    return { ...out, state: 'superseded', supersededBy: chosen, ...(s.inherited ? { inherited: { via: s.inherited.via } } : {}) };
   }
   return c.retiredWithoutSuccessor || c.status === 'retired' ? { ...out, state: 'retired' } : out;
 }

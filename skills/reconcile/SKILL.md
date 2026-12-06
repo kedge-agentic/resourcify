@@ -51,7 +51,8 @@ resourcify reconcile --apply <decision-file>
 Record the reviewer, timestamp, evidence, and action for each item.
 
 - Replacement retires the old entry and adds the appropriate outgoing relationship.
-- Withdrawal without replacement retires the entry without a successor.
+- Withdrawal without replacement (`retire`) retires the entry without a successor. It does not inherit a container's replacement; reading it returns `retired`.
+- When a container is replaced as a whole and its children cannot be matched one by one, decide the children with `inherit`: they are retired and answer through the container. Apply the container decision first; `inherit` is rejected when no container above the entry has been replaced.
 - Retired entries retain their last key, fingerprint, and source references.
 - IDs are never reused.
 - Unmatched records are not automatically classified as additions.

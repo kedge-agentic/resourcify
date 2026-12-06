@@ -102,13 +102,13 @@ r reconcile --apply "$REG/裁定-步.json"
 h "两条 skip 的记录仍未裁定，commit 必须拒绝：对账未通过时不得写入"
 set +e; r reconcile --kind sop-step >/dev/null 2>&1; r commit --kind sop-step; echo "  退出码 $?"; set -e
 
-h "裁定其余两条（阶段已建立取代关系，子项按继承取得答案，因此这两条 retire）"
+h "裁定其余两条（阶段已建立取代关系，子项按继承取得答案，因此这两条 inherit；retire 表示废止且无替代，不继承）"
 cat > "$REG/裁定-步2.json" <<J
 { "kind": "sop-step", "by": "客服内容负责人",
   "decisions": [
-    { "key": "跨境退款/受理/01", "action": "retire",
+    { "key": "跨境退款/受理/01", "action": "inherit",
       "reason": "所属阶段「受理」已被「初审」整体取代，子项按继承取得答案，不逐条建立关系" },
-    { "key": "跨境退款/受理/02", "action": "retire",
+    { "key": "跨境退款/受理/02", "action": "inherit",
       "reason": "同上" }
   ] }
 J

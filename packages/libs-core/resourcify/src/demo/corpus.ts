@@ -60,7 +60,7 @@ export interface ExtractSpec {
 /** 预先录好的一条裁定。目标条目由 key 指定，运行时解析为 id。 */
 export interface DecisionSpec {
   key: string;
-  action: 'supersededBy' | 'correctedBy' | 'retire' | 'keep' | 'skip';
+  action: 'supersededBy' | 'correctedBy' | 'retire' | 'inherit' | 'keep' | 'skip';
   targetKey?: string;
   provenance?: Provenance;
   basis?: string;

@@ -47,8 +47,8 @@
 | `state` | 含义 | 附带字段 |
 |---|---|---|
 | `current` | 现行 | `title`、`fingerprint`；继任者尚未生效时带 `pendingSuccessor` |
-| `superseded` | 已被取代，包括经所属容器继承的取代。只取查询日期已生效的继任者 | `supersededBy`（已生效的最后一个继任者）；有多个继任者时为 `successors`，不择一；取代链成环时为 `cycle`；继任者不在挂载范围时带 `successorOutOfScope` |
-| `retired` | 已注销，或生效期已过，且没有已生效的替代 | |
+| `superseded` | 已被取代，包括经所属容器继承的取代。只取查询日期已生效的继任者 | `supersededBy`（已生效的最后一个继任者）；经由容器继承时带 `inherited: { via }`，`via` 是被整体取代的那一级容器；有多个继任者时为 `successors`，不择一；取代链成环时为 `cycle`；继任者不在挂载范围时带 `successorOutOfScope` |
+| `retired` | 已注销，或生效期已过，且没有已生效的替代。裁定为废止且无替代的条目（`marks.json` 的 `noSuccessor`）不继承容器的取代，也落在这里 | |
 | `not-found` | 本注册表中没有这个 id | |
 | `out-of-scope` | id 的前缀属于已声明的 kind，但该 kind 不在当前挂载范围。服务端不读取范围外的数据，因此不确认这条记录是否存在 | `kind` |
 
@@ -58,6 +58,7 @@
 |---|---|
 | `changed` | 引用中的 `v` 与当前指纹不同，内容在引用之后改过 |
 | `kindMismatch` | 引用中的 `kind` 与 id 实际所属的 kind 不同 |
+| `advisory` | 警示：材料之外的变化，例如条目提及的人员已经变更。内容与状态都没有变，引用仍需复核 |
 | `notYetEffective` | 条目本身在查询日期尚未生效 |
 | `conflict` | 与其他条目冲突：`with` 列出对端；`resolvedBy: "policy"` 时 `winner` 是按 `conflictPolicy` 选中的一条；没有 `resolvedBy` 时冲突未裁定，调用方不得自行选择 |
 

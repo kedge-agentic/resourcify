@@ -92,7 +92,8 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
       'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<fingerprint> or a bare id. '
       + 'Every result has one state: current, superseded (follow supersededBy; if successors or cycle is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. '
       + '`pendingSuccessor` on a current entry names a successor that is not yet effective. `conflict` means the entry contradicts another one: report it; `winner` is only the choice of the configured policy. '
-      + '`changed` means the content differs from the fingerprint recorded when it was cited: read it again before relying on it.',
+      + '`changed` means the content differs from the fingerprint recorded when it was cited: read it again before relying on it. '
+      + '`inherited.via` means the entry was not replaced one-to-one: its container was replaced as a whole. `advisory` reports a change outside the material, such as a person it names: the entry is still current, but tell the author.',
     parameters: {
       refs: { type: 'array', required: true, description: 'ref://<kind>/<id>?v=<fingerprint> or bare ids.', items: { type: 'string' } },
       asOf: { type: 'string', description: 'YYYY-MM-DD; defaults to today.' },

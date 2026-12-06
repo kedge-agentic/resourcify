@@ -5,6 +5,7 @@
  * 都可能使一条既有引用静默指向另一个对象，且不产生任何报错。因此这里不存在「自动处理剩余部分」的选项。
  */
 import type { Entry } from './entry.js';
+import { KEY_SEPARATOR } from './kind.js';
 import type { Reconcilable, Reconciliation } from './reconcile.js';
 import { assertSupersession, buildClosure, type Closure, type Marks, type Relation } from './companion.js';
 
@@ -112,7 +113,11 @@ export function renderPending(file: PendingFile, all: readonly Entry[], relation
 
 export interface Decision {
   key: string;
-  action: 'supersededBy' | 'correctedBy' | 'retire' | 'keep' | 'skip';
+  /**
+   * `retire`：废止且无替代，容器被取代时也不继承。`inherit`：注销并随所属容器的取代取得答案，
+   * 用于容器被整体取代、子项无法逐条对应的情况；要求某一级容器在裁定之后已被取代。
+   */
+  action: 'supersededBy' | 'correctedBy' | 'retire' | 'inherit' | 'keep' | 'skip';
   /** 旧批内位置冲突时，同一个 key 下有多条已登记的条目，必须指明裁定的是哪一条。 */
   id?: string;
   target?: string;
@@ -159,6 +164,7 @@ export function decide(
   const rels = [...relations];
   const status = { ...(marks.status ?? {}) };
   const kept = { ...(marks.kept ?? {}) };
+  const noSuccessor = { ...(marks.noSuccessor ?? {}) };
   const log: unknown[] = [];
   let applied = 0;
   let skipped = 0;
@@ -181,11 +187,13 @@ export function decide(
       log.push({ key: d.key, id, action: 'keep', reason: d.reason });
       continue;
     }
-    if (d.action === 'retire') {
+    if (d.action === 'retire' || d.action === 'inherit') {
       status[id] = 'retired';
       delete kept[id];
+      if (d.action === 'retire') noSuccessor[id] = { ...(d.reason ? { reason: d.reason } : {}), by: adj.by, ...(at ? { at } : {}) };
+      else delete noSuccessor[id];
       applied += 1;
-      log.push({ key: d.key, id, action: 'retire' });
+      log.push({ key: d.key, id, action: d.action, ...(d.reason ? { reason: d.reason } : {}) });
       continue;
     }
     if (!d.target) throw new Error(`'${d.key}' 选择了 ${d.action} 但未提供 --target。`);
@@ -196,6 +204,7 @@ export function decide(
     if (d.action === 'supersededBy') {
       status[id] = 'retired';
       delete kept[id];
+      delete noSuccessor[id];
     }
     applied += 1;
     log.push({ key: d.key, id, action: d.action, target: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
@@ -212,8 +221,20 @@ export function decide(
     }
   }
 
+  // inherit 只在某一级容器已被取代时成立，否则这一条就成了没有去向、也没有说明的注销。
+  // 同一 key 前缀上的条目都算：容器 kind 的判断在读取时进行，这里只确认取代确实存在。
+  const superseded = new Set(rels.filter((r) => r.type === 'supersededBy').map((r) => r.from));
+  for (const d of adj.decisions) {
+    if (d.action !== 'inherit') continue;
+    const parts = d.key.split(KEY_SEPARATOR);
+    const ancestors = parts.slice(1).map((_, i) => parts.slice(0, parts.length - 1 - i).join(KEY_SEPARATOR));
+    if (!all.some((e) => ancestors.includes(e.key) && superseded.has(e.id))) {
+      throw new Error(`'${d.key}' 选择了 inherit，但它的任何一级容器都没有被取代。先在容器上建立取代关系，或改为 retire（废止且无替代）。`);
+    }
+  }
+
   const rest = pending.items.filter((i) => !adj.decisions.some((d) => d.key === i.key && d.action !== 'skip'));
-  return { relations: rels, marks: { ...marks, status, kept }, closure: buildClosure(rels), rest, log, applied, skipped };
+  return { relations: rels, marks: { ...marks, status, kept, noSuccessor }, closure: buildClosure(rels), rest, log, applied, skipped };
 }
 
 /**
