@@ -41,6 +41,8 @@ export interface Discrepancy<T extends Reconcilable> {
   entries: T[];
   /** 新批中与旧条目指纹相同、位置不同的 key。只是迹象，供裁定者对照。 */
   seenAt?: string[];
+  /** `moved` 时，新批在同一位置上的记录。裁定者需要看到这个位置上现在是什么。 */
+  after?: T;
 }
 
 export interface Reconciliation<T extends Reconcilable> {
@@ -106,7 +108,7 @@ export function reconcile<T extends Reconcilable>(previous: readonly T[], next: 
     }
     const moved = seenAt(before);
     // 已裁定为 keep：人工确认按位置配对是对的，这一条是修订，不是移位。
-    if (moved.length && !keep({ ...before, id })) out.unmatched.push({ key, reason: 'moved', side: 'previous', entries: [before], seenAt: moved });
+    if (moved.length && !keep({ ...before, id })) out.unmatched.push({ key, reason: 'moved', side: 'previous', entries: [before], seenAt: moved, after });
     else out.modified.push({ before: { ...before, id }, after: carried });
   }
 

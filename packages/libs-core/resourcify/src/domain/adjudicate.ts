@@ -38,7 +38,10 @@ export function toPending<T extends Reconcilable & { title?: string }>(r: Reconc
   for (const x of r.unchanged) state.set(x.key, '未变');
   for (const m of r.modified) state.set(m.after.key, '已修订');
   for (const x of r.added) state.set(x.key, '新增');
-  const next = [...r.unchanged, ...r.modified.map((m) => m.after), ...r.added] as readonly T[];
+  // moved 的条目不在以上三组中，但它所在的位置上仍有一条新记录，裁定者必须能看到它。
+  const movedAfter = r.unmatched.flatMap((d) => (d.reason === 'moved' && d.after ? [d.after] : []));
+  for (const x of movedAfter) state.set(x.key, '位置相同、内容不同（待裁定）');
+  const next = [...r.unchanged, ...r.modified.map((m) => m.after), ...r.added, ...movedAfter].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)) as readonly T[];
   return r.unmatched.map((d) => {
     // 直接同级没有任何条目时向上退一层再查找。「整页只有这一幅图」正是最需要看到邻页的情况。
     const segs = d.key.split('/');
@@ -47,7 +50,7 @@ export function toPending<T extends Reconcilable & { title?: string }>(r: Reconc
       const scope = segs.slice(0, segs.length - up).join('/');
       if (!scope) break;
       nearby = next
-        .filter((n) => n.key !== d.key && n.key.startsWith(`${scope}/`))
+        .filter((n) => (n.key !== d.key || d.reason === 'moved') && n.key.startsWith(`${scope}/`))
         .slice(0, 8)
         .map((n) => ({ key: n.key, id: n.id, title: n.title, state: state.get(n.key) ?? '?' }));
     }

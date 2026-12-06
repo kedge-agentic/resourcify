@@ -91,6 +91,15 @@ describe('对账：旧内容出现在另一个位置', () => {
     expect(r.unmatched.map((d) => [d.key, d.reason, d.seenAt])).toEqual([['p/01', 'moved', ['p/02']], ['p/02', 'moved', ['p/03']]]);
   });
 
+  it('待裁定清单列出移位位置上现在的新记录', () => {
+    const items = toPending(reconcile(prev, next, mint));
+    expect(items[0].nearby.map((x) => [x.key, x.state])).toEqual([
+      ['p/01', '位置相同、内容不同（待裁定）'],
+      ['p/02', '位置相同、内容不同（待裁定）'],
+      ['p/03', '新增'],
+    ]);
+  });
+
   it('keep 之后按位置配对，作为修订处理', () => {
     const r = reconcile(prev, next, mint, (b) => b.id === 'id_1' || b.id === 'id_2');
     expect(r.modified.map((m) => m.after.id)).toEqual(['id_1', 'id_2']);
