@@ -89,8 +89,22 @@
 - 资源 kind 必须有段位，且末段不能可选。可选的末段会让「哪些 key 以它开头」有两种答案。
 - 单元 kind 的最少段数必须多于资源 kind 的段数，否则没有任何单元能归属到资源下。
 - 字段名不能包含 key 分隔符，`locator` 必须在闭表中。
+- 同一种单元只能有一种定位方案。两个字段以同一种单元声明了不同的 `locator` 时拒绝。
 
-增删或修改 `fields` 是安全的迁移：不触碰条目、id、key 与指纹。读取方式见 [CLI](cli.md) 的 `describe <资源 id>`。
+**定位值写在单元条目的 `sources[]` 里**，与它所指的那一份原件放在一起；不写在 `data` 里，因为原件条目的 `data.locator` 记录的是获取方式。一个单元来自两份原件时，各有各的位置。验收（V08）按方案检查形状：
+
+| 方案 | 形状 |
+|---|---|
+| `page-rect` | `{ "page": 正整数, "rect": [x0, y0, x1, y1] }`，坐标按页面归一化到 0 至 1，`x0 < x1`，`y0 < y1` |
+| `char-range` | `{ "start": 非负整数, "end": 非负整数 }`，`start < end` |
+| `time-range` | `{ "start": 秒, "end": 秒 }`，非负数，`start < end` |
+| `table-cell` | `{ "row": 非负整数, "col": 非负整数, "sheet"?: 非空字符串 }` |
+
+```jsonc
+"sources": [{ "sourceId": "src_…", "locator": { "page": 11, "rect": [0, 0, 0.25, 0.485] } }]
+```
+
+增删或修改 `fields` 是安全的迁移：不触碰条目、id、key 与指纹。读取方式见 [CLI](cli.md) 的 `describe <资源 id>` 与 `list <资源 id> <字段>`。
 
 ## 候选文件
 

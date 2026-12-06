@@ -153,5 +153,6 @@
 | V05 | 缺少 `sources[].sourceId` |
 | V06 | `provenance` 取值不在闭表中；缺少 `provenance` 时给出警告 |
 | V07 | `sourceId` 没有对应的已登记原件 |
+| V08 | 某个字段为这一种单元声明了 `locator` 时，`sources[].locator` 不符合方案的形状；全部 `sources[]` 都没有 `locator` 时给出警告 |
 
 每种 kind 附带两侧样本：`pass/` 必须通过，`fail/` 必须报错并指明违反的规则。

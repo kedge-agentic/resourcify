@@ -145,6 +145,17 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     const r = reg.describe(seg[1]);
     return 'result' in r ? json(res, 404, r) : json(res, 200, r);
   }
+  // 一个字段下的单元。分页参数不合法时 400，不悄悄换成默认值。
+  if (seg.length === 3 && seg[0] === 'describe') {
+    const num = (k: string) => (q(k) === null ? undefined : Number(q(k)));
+    let r;
+    try {
+      r = reg.list(seg[1], seg[2], { offset: num('offset'), limit: num('limit') });
+    } catch (e) {
+      return json(res, 400, { code: 'BAD_REQUEST', message: (e as Error).message });
+    }
+    return 'result' in r ? json(res, 404, r) : json(res, 200, r);
+  }
   if (seg.length === 1 && seg[0] === 'audit') return json(res, 200, await audit(ctx, scope));
   if (seg.length === 1 && seg[0] === 'inbox') {
     const list = await unfiled(ctx, scope);

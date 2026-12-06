@@ -1,6 +1,6 @@
 /** 注册表自述的渲染。结构由 `app/describe.ts` 计算，这一层只负责呈现。 */
 import { describe as describeRegistry, type Description } from '../app/describe.js';
-import type { NotDescribed, ResourceDescription } from '../domain/fields.js';
+import type { FieldListing, NotDescribed, ResourceDescription } from '../domain/fields.js';
 import type { Unreachable } from '../app/query.js';
 import { openContext, openRegistry } from '../open.js';
 import { all, kindsFlag, one, type Command } from './args.js';
@@ -73,4 +73,31 @@ export const cmdDescribe: Command = async (root, a) => {
   const kinds = kindsFlag(a);
   const d = await describeRegistry(await openContext(root), kinds ? { kinds } : {});
   console.log(one(a, 'json') !== undefined || a.flags.has('json') ? JSON.stringify(d, null, 2) : render(d));
+};
+
+const intFlag = (a: Parameters<Command>[1], name: string): number | undefined => {
+  const v = one(a, name);
+  return v === undefined ? undefined : Number(v);
+};
+
+/** `list <资源 id> <字段>`：字段下的单元，只含 id、key、标题。取不到时退出码 2，输出带类型的结果。 */
+export const cmdList: Command = async (root, a) => {
+  const [, id, field] = a._;
+  if (!id || !field) throw new Error('用法：resourcify list <资源 id> <字段> [--offset n] [--limit n]。字段名见 resourcify describe <资源 id>');
+  const kinds = kindsFlag(a);
+  const r = (await openRegistry(root, kinds ? { kinds } : {})).list(id, field, { offset: intFlag(a, 'offset'), limit: intFlag(a, 'limit') });
+  if ('result' in r) {
+    console.log(JSON.stringify(r, null, 2));
+    return 2;
+  }
+  if (a.flags.has('json')) {
+    console.log(JSON.stringify(r, null, 2));
+    return 0;
+  }
+  const l: FieldListing = r;
+  const L = [`${l.field}（${l.unit}）  第 ${l.total ? l.offset + 1 : 0}–${l.offset + l.items.length} 个，共 ${l.total} 个`];
+  for (const x of l.items) L.push(`${x.id}\t${x.key}\t${x.title}`);
+  if (l.offset + l.items.length < l.total) L.push(`还有更多：--offset ${l.offset + l.items.length}`);
+  console.log(L.join('\n'));
+  return 0;
 };

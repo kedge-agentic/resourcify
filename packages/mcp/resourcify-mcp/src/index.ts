@@ -20,6 +20,7 @@
  * `find` 与 `view` 无法用 resource 表达：前者的输入是一句任务原话，后者需要 `asOf`。
  * `current-value` 查询本地事实库。`describe` 与 `inbox` 回答「这里面有什么」与「哪些材料还没处理」，
  * 客户端连上一份陌生的注册表时第一件事应当是问它，而不是从检索结果里猜。
+ * `describe` 给出 id 时描述一个资源有哪些字段；`list` 列出某个字段下的单元，只含身份，正文经资源模板取得。
  * `proposals` 与 `propose` 是变更的唯一入口。不增加 `relations`：前向指针与闭包末端已经随每一次
  * 返回给出，单独的关系接口会引导调用方沿指针逐跳查询。
  *
@@ -168,6 +169,23 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
       inputSchema: { id: z.string().optional().describe('资源的 id；省略时返回注册表自述') },
     },
     async ({ id }) => text(id ? (await open()).describe(id) : await describeRegistry(await openCtx(), scope)),
+  );
+
+  server.registerTool(
+    'list',
+    {
+      title: '列出字段下的单元',
+      description:
+        'Units of one field of a resource, sorted by key: id, key and title only, no body. Read field names from describe with id first; fetch a unit with resource://{kind}/{id}. '
+        + 'total equals the count in the description. An unknown field returns no-such-field with the declared field names; a field whose unit kind is outside the mounted scope returns out-of-scope. Respects the mounted scope.',
+      inputSchema: {
+        id: z.string().describe('资源的 id'),
+        field: z.string().describe('字段名，取自 describe 的 fields'),
+        offset: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(500).optional().describe('默认 50'),
+      },
+    },
+    async ({ id, field, offset, limit }) => text((await open()).list(id, field, { offset, limit })),
   );
 
   server.registerTool(

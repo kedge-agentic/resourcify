@@ -42,6 +42,7 @@ export const TOOL_NAMES = [
   'resourcify_current_value',
   'resourcify_nominate',
   'resourcify_describe',
+  'resourcify_list',
   'resourcify_inbox',
   'resourcify_proposals',
   'resourcify_propose',
@@ -170,6 +171,23 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     output: OUTPUT,
     async execute(args) {
       return json(args.id ? (await open()).describe(args.id) : await describeRegistry(await openCtx(), scope));
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_list',
+    description:
+      'Units of one field of a resource, sorted by key: id, key and title only, no body. Read field names from resourcify_describe with id first; fetch a unit with resourcify_get. '
+      + 'total equals the count in the description. An unknown field returns no-such-field with the declared field names; a field whose unit kind is outside the mount scope returns out-of-scope.',
+    parameters: {
+      id: { type: 'string', required: true, description: 'The resource id.' },
+      field: { type: 'string', required: true, description: 'A field name from resourcify_describe.' },
+      offset: { type: 'integer', description: 'Defaults to 0.' },
+      limit: { type: 'integer', description: 'Defaults to 50, at most 500.' },
+    },
+    output: OUTPUT,
+    async execute(args) {
+      return json((await open()).list(args.id, args.field, { offset: args.offset, limit: args.limit }));
     },
   }));
 

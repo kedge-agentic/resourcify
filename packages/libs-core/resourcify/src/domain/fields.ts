@@ -11,7 +11,7 @@
  * 字段名、说明、格式都由实例决定。框架只规定一个字段要说明哪几项，并检查声明本身是否成立。
  */
 import { KEY_SEPARATOR, type KindSpec } from './kind.js';
-import type { Entry } from './entry.js';
+import { compareKey, type Entry } from './entry.js';
 import type { Status } from './companion.js';
 
 /**
@@ -20,6 +20,43 @@ import type { Status } from './companion.js';
  */
 export const LOCATOR_SCHEMES = ['page-rect', 'char-range', 'time-range', 'table-cell'] as const;
 export type LocatorScheme = (typeof LOCATOR_SCHEMES)[number];
+
+const isInt = (v: unknown, min: number): v is number => Number.isInteger(v) && (v as number) >= min;
+const isNum = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min;
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * 一个定位值是否符合它的方案。返回问题描述，成立时返回 undefined。
+ * 定位值写在条目 `sources[]` 的每一项里：位置是相对于那一份原件而言的。
+ */
+export function locatorProblem(scheme: LocatorScheme, v: unknown): string | undefined {
+  if (!isObj(v)) return `应为对象`;
+  switch (scheme) {
+    case 'page-rect': {
+      const r = v.rect;
+      if (!isInt(v.page, 1)) return 'page 应为正整数';
+      if (!Array.isArray(r) || r.length !== 4 || !r.every((x) => isNum(x, 0) && x <= 1)) return 'rect 应为 [x0, y0, x1, y1]，取值在 0 到 1 之间';
+      if (!(r[0] < r[2] && r[1] < r[3])) return 'rect 应满足 x0 < x1 且 y0 < y1';
+      return undefined;
+    }
+    case 'char-range':
+      if (!isInt(v.start, 0) || !isInt(v.end, 0)) return 'start、end 应为非负整数';
+      return v.start < v.end ? undefined : 'start 应小于 end';
+    case 'time-range':
+      if (!isNum(v.start, 0) || !isNum(v.end, 0)) return 'start、end 应为非负的秒数';
+      return v.start < v.end ? undefined : 'start 应小于 end';
+    case 'table-cell':
+      if (!isInt(v.row, 0) || !isInt(v.col, 0)) return 'row、col 应为非负整数';
+      return v.sheet === undefined || (typeof v.sheet === 'string' && v.sheet) ? undefined : 'sheet 应为非空字符串';
+  }
+}
+
+/** 每种单元 kind 声明的定位方案。注册时已保证同一种单元只有一种方案。 */
+export function unitLocators(specs: Readonly<Record<string, KindSpec>>): Map<string, LocatorScheme> {
+  const out = new Map<string, LocatorScheme>();
+  for (const spec of Object.values(specs)) for (const f of Object.values(spec.fields ?? {})) if (f.locator) out.set(f.unit, f.locator);
+  return out;
+}
 
 export interface FieldSpec {
   /** 这个字段是什么，写给 Agent 看。 */
@@ -68,9 +105,16 @@ export function ownFieldProblems(kind: string, spec: KindSpec): string[] {
 /** 需要看到全部声明才能发现的问题：单元 kind 是否存在、是否能按 key 前缀归属。 */
 export function fieldProblems(specs: Readonly<Record<string, KindSpec>>): string[] {
   const out: string[] = [];
+  // 同一种单元只能有一种定位方案：验收按方案检查单元的定位值，两种方案时无从选择。
+  const schemes = new Map<string, { scheme: LocatorScheme; at: string }>();
   for (const [kind, spec] of Object.entries(specs)) {
     for (const [name, f] of Object.entries(spec.fields ?? {})) {
       const at = `'${kind}' 的字段 '${name}'`;
+      if (f.locator) {
+        const prev = schemes.get(f.unit);
+        if (prev && prev.scheme !== f.locator) out.push(`${at} 为单元 '${f.unit}' 声明了 locator '${f.locator}'，而 ${prev.at} 声明的是 '${prev.scheme}'。同一种单元只能有一种定位方案`);
+        else schemes.set(f.unit, { scheme: f.locator, at });
+      }
       const unit = specs[f.unit];
       if (!unit) {
         out.push(`${at} 的单元 '${f.unit}' 未在 kinds.json 中声明`);
@@ -137,4 +181,72 @@ export function describeResource(
       : { ...base, result: 'out-of-scope' };
   }
   return { id: resource.id, key: resource.key, kind: resource.kind, title: resource.title, fields };
+}
+
+/** 列出一个字段时，字段名不在声明中。附上已声明的字段，调用方据此改正，而不是当作空结果。 */
+export interface NoSuchField {
+  result: 'no-such-field';
+  id: string;
+  field: string;
+  fields: string[];
+}
+
+/** 字段已声明，但它的单元 kind 不在挂载范围内。 */
+export interface FieldOutOfScope {
+  result: 'out-of-scope';
+  id: string;
+  field: string;
+  kind: string;
+}
+
+/** 字段下的一页单元。只给出身份与位置，不含正文：正文按 id 另行取得。 */
+export interface FieldListing {
+  id: string;
+  field: string;
+  unit: string;
+  total: number;
+  offset: number;
+  items: { id: string; key: string; title: string }[];
+}
+
+export const DEFAULT_PAGE = 50;
+export const MAX_PAGE = 500;
+
+/** 分页参数不合法时报错，不悄悄改成默认值：调用方以为取到了第二页，实际拿到的是第一页。 */
+export function pageOf(offset?: number, limit?: number): { offset: number; limit: number } {
+  const o = offset ?? 0;
+  const l = limit ?? DEFAULT_PAGE;
+  if (!Number.isInteger(o) || o < 0) throw new Error(`offset 应为非负整数：${offset}`);
+  if (!Number.isInteger(l) || l < 1 || l > MAX_PAGE) throw new Error(`limit 应为 1 到 ${MAX_PAGE} 之间的整数：${limit}`);
+  return { offset: o, limit: l };
+}
+
+/**
+ * 列出一个资源某个字段下的单元，按 key 排序。归属规则与 `describeResource` 相同，
+ * 因此 `total` 与描述中的 `count` 一致。
+ */
+export function listField(
+  resource: Entry,
+  spec: KindSpec,
+  field: string,
+  entries: readonly Entry[],
+  mounted: ReadonlySet<string>,
+  status: Readonly<Record<string, Status>> = {},
+  page: { offset?: number; limit?: number } = {},
+): FieldListing | NotDescribed | NoSuchField | FieldOutOfScope {
+  const { offset, limit } = pageOf(page.offset, page.limit);
+  if (!spec.fields || !Object.keys(spec.fields).length) return { result: 'not-described', id: resource.id, kind: resource.kind };
+  const f = Object.hasOwn(spec.fields, field) ? spec.fields[field] : undefined;
+  if (!f) return { result: 'no-such-field', id: resource.id, field, fields: Object.keys(spec.fields) };
+  if (!mounted.has(f.unit)) return { result: 'out-of-scope', id: resource.id, field, kind: f.unit };
+  const prefix = `${resource.key}${KEY_SEPARATOR}`;
+  const all = entries.filter((e) => e.kind === f.unit && e.key.startsWith(prefix) && status[e.id] !== 'retired').sort(compareKey);
+  return {
+    id: resource.id,
+    field,
+    unit: f.unit,
+    total: all.length,
+    offset,
+    items: all.slice(offset, offset + limit).map((e) => ({ id: e.id, key: e.key, title: e.title })),
+  };
 }

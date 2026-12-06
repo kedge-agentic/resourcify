@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Kinds, type KindSpec } from '../src/domain/kind.js';
-import { describeResource } from '../src/domain/fields.js';
+import { describeResource, listField, locatorProblem } from '../src/domain/fields.js';
+import { validateKind } from '../src/domain/validate.js';
 import { planChanges } from '../src/domain/migrate.js';
 import { MemoryStore } from '../src/store/memory.js';
 import { createContext } from '../src/app/context.js';
@@ -123,5 +124,94 @@ describe('读取路径上的资源描述', () => {
   it('范围外的资源 id 返回 out-of-scope，不存在的返回 not-found', async () => {
     expect((await registry(['textbook-figure'])).describe('edt_1')).toEqual({ result: 'out-of-scope', id: 'edt_1', kind: 'textbook' });
     expect((await registry()).describe('edt_404')).toEqual({ result: 'not-found', id: 'edt_404' });
+  });
+});
+
+describe('列出字段下的单元', () => {
+  const all = new Set(Object.keys(KINDS));
+
+  it('按 key 排序，只含 id、key、标题；total 与描述中的数量一致', () => {
+    const r = listField(BOOK, TEXTBOOK, 'figures', ENTRIES, all);
+    expect(r).toEqual({
+      id: 'edt_1', field: 'figures', unit: 'textbook-figure', total: 2, offset: 0,
+      items: [
+        { id: 'fig_1', key: '初中_生物人教/生物七上/011/f1', title: '初中_生物人教/生物七上/011/f1' },
+        { id: 'fig_2', key: '初中_生物人教/生物七上/011/f2', title: '初中_生物人教/生物七上/011/f2' },
+      ],
+    });
+  });
+
+  it('分页', () => {
+    expect(listField(BOOK, TEXTBOOK, 'figures', ENTRIES, all, {}, { offset: 1, limit: 1 })).toMatchObject({ total: 2, offset: 1, items: [{ id: 'fig_2' }] });
+  });
+
+  it('分页参数不合法时报错，不换成默认值', () => {
+    expect(() => listField(BOOK, TEXTBOOK, 'figures', ENTRIES, all, {}, { limit: 0 })).toThrow(/limit/);
+    expect(() => listField(BOOK, TEXTBOOK, 'figures', ENTRIES, all, {}, { offset: -1 })).toThrow(/offset/);
+    expect(() => listField(BOOK, TEXTBOOK, 'figures', ENTRIES, all, {}, { limit: Number.NaN })).toThrow(/limit/);
+  });
+
+  it('已注销的单元不列出', () => {
+    expect(listField(BOOK, TEXTBOOK, 'figures', ENTRIES, all, { fig_1: 'retired' })).toMatchObject({ total: 1, items: [{ id: 'fig_2' }] });
+  });
+
+  it('字段名不在声明中时返回 no-such-field，附上已声明的字段', () => {
+    expect(listField(BOOK, TEXTBOOK, 'pages', ENTRIES, all)).toEqual({ result: 'no-such-field', id: 'edt_1', field: 'pages', fields: ['figures', 'statements'] });
+    // 原型链上的名字不是字段。
+    expect(listField(BOOK, TEXTBOOK, 'toString', ENTRIES, all)).toMatchObject({ result: 'no-such-field' });
+  });
+
+  it('单元 kind 不在挂载范围内时返回 out-of-scope', () => {
+    expect(listField(BOOK, TEXTBOOK, 'figures', ENTRIES, new Set(['textbook']))).toEqual({ result: 'out-of-scope', id: 'edt_1', field: 'figures', kind: 'textbook-figure' });
+  });
+
+  it('没有声明 fields 的 kind 返回 not-described', () => {
+    expect(listField(ENTRIES[2], KINDS['textbook-figure'], 'x', ENTRIES, all)).toEqual({ result: 'not-described', id: 'fig_1', kind: 'textbook-figure' });
+  });
+});
+
+describe('读取路径上的字段列表', () => {
+  it('list(id, field) 与 describe 走同一个范围判断', async () => {
+    const store = new MemoryStore(KINDS);
+    const ctx = await createContext(store);
+    for (const k of Object.keys(KINDS)) await store.entries(k).write(ENTRIES.filter((x) => x.kind === k));
+    const reg = await openRegistry(ctx, { kinds: ['textbook', 'textbook-statement'] });
+    expect(reg.list('edt_1', 'statements')).toMatchObject({ total: 1, items: [{ id: 'tst_1' }] });
+    expect(reg.list('edt_1', 'figures')).toMatchObject({ result: 'out-of-scope', kind: 'textbook-figure' });
+    expect(reg.list('fig_1', 'figures')).toEqual({ result: 'out-of-scope', id: 'fig_1', kind: 'textbook-figure' });
+    expect(() => reg.list('edt_404', 'figures', { limit: 9999 })).toThrow(/limit/);
+  });
+});
+
+describe('定位值的形状', () => {
+  it('每种方案的合法与不合法形状', () => {
+    expect(locatorProblem('page-rect', { page: 11, rect: [0, 0, 0.25, 0.485] })).toBeUndefined();
+    expect(locatorProblem('page-rect', { page: 0, rect: [0, 0, 0.25, 0.485] })).toMatch(/page/);
+    expect(locatorProblem('page-rect', { page: 11, rect: [0, 0, 250, 485] })).toMatch(/0 到 1/);
+    expect(locatorProblem('page-rect', { page: 11, rect: [0.5, 0, 0.25, 0.4] })).toMatch(/x0 < x1/);
+    expect(locatorProblem('char-range', { start: 3, end: 10 })).toBeUndefined();
+    expect(locatorProblem('char-range', { start: 10, end: 10 })).toMatch(/小于/);
+    expect(locatorProblem('char-range', { start: 1.5, end: 10 })).toMatch(/整数/);
+    expect(locatorProblem('time-range', { start: 1.5, end: 9.25 })).toBeUndefined();
+    expect(locatorProblem('time-range', { start: -1, end: 2 })).toMatch(/秒/);
+    expect(locatorProblem('table-cell', { row: 0, col: 3, sheet: '附表1' })).toBeUndefined();
+    expect(locatorProblem('table-cell', { row: 0, col: 3, sheet: '' })).toMatch(/sheet/);
+    expect(locatorProblem('char-range', '3-10')).toMatch(/对象/);
+  });
+
+  it('同一种单元在两个字段里声明了不同的方案时整份拒绝', () => {
+    const twice = { ...KINDS, textbook: { ...TEXTBOOK, fields: { ...TEXTBOOK.fields, crops: { description: '裁剪', unit: 'textbook-figure', format: 'image/png', locator: 'char-range' } } } } as Record<string, KindSpec>;
+    expect(() => new Kinds(twice)).toThrow(/只能有一种定位方案/);
+  });
+
+  it('V08：形状错误报 error，缺失报 warn，没有声明方案的单元不检查', () => {
+    const kinds = new Kinds(KINDS);
+    const fig = (id: string, locator?: unknown): Entry => ({ ...e(id, 'textbook-figure', `a/b/1/${id}`), sources: [{ sourceId: 'src_1', ...(locator === undefined ? {} : { locator }) }] });
+    const v08 = (kind: string, xs: Entry[]) => validateKind(kinds, kind, xs, new Set(['src_1'])).filter((f) => f.check === 'V08').map((f) => [f.id, f.severity]);
+    expect(v08('textbook-figure', [fig('fig_1', { page: 1, rect: [0, 0, 1, 1] }), fig('fig_2', { page: 1, rect: [0, 0, 2, 1] }), fig('fig_3')])).toEqual([
+      ['fig_2', 'error'],
+      ['fig_3', 'warn'],
+    ]);
+    expect(v08('textbook', [{ ...BOOK, sources: [{ sourceId: 'src_1' }] }])).toEqual([]);
   });
 });

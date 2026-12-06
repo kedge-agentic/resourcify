@@ -33,7 +33,7 @@ For an existing document identifier, compare original-byte fingerprints. Reuse a
 resourcify ingest --kind <kind> --from <candidate.json> --source <source-id> --extractor-version <version>
 ```
 
-The candidate file follows `{kind, extractorVersion, records:[{segments, title, data, sources, provenance}]}`. The framework generates keys, fingerprints, and IDs. Confirm that each source reference resolves to a registered source and is consistent with the supplied source ID.
+The candidate file follows `{kind, extractorVersion, records:[{segments, title, data, sources, provenance}]}`. The framework generates keys, fingerprints, and IDs. Confirm that each source reference resolves to a registered source and is consistent with the supplied source ID. When the kind is the unit of a field with a `locator` scheme, write each location as `sources[].locator` in that scheme's shape; validation reports a wrong shape as an error and a missing location as a warning.
 
 Use a fresh, dedicated output directory for each extraction batch, or clear only validated generated artifacts owned by the extractor. Prevent stale output from being included in a new batch.
 

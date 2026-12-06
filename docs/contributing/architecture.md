@@ -20,7 +20,7 @@ packages/libs-core/resourcify/src/
     entry.ts       Entry · Candidate · provenance 闭表 · compareKey · indexEntries（按 kind + key 查找）
     reconcile.ts   对账四态
     companion.ts   关系、闭包、伴随信息、现行视图；已注销条目的保留与索引排除
-    validate.ts    验收 V01 至 V07 与两侧样本
+    validate.ts    验收 V01 至 V08 与两侧样本
     adjudicate.ts  待裁定队列的呈现与裁定
     findability.ts 入口层：find、三项指标、未命中聚类
     facts.ts       事实：时效与证据，旧事实注销并建立取代关系

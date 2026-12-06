@@ -6,6 +6,7 @@
  */
 import { type Kinds } from './kind.js';
 import { isProvenance, type Entry } from './entry.js';
+import { locatorProblem, unitLocators } from './fields.js';
 
 export interface Finding {
   check: string;
@@ -21,6 +22,7 @@ export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry
   if (!spec) return [{ check: 'V00', severity: 'error', message: `'${kind}' 未在 kinds.json 中声明` }];
 
   // V01，位置冲突。同一批中 key 重复说明段位不足，需补充缺少的段，不应以哈希作为补救手段。
+  const scheme = unitLocators(kinds.toJSON()).get(kind);
   const seen = new Map<string, Entry>();
   for (const e of entries) {
     const first = seen.get(e.key);
@@ -69,6 +71,16 @@ export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry
     // V07，sourceId 指向一条已登记的原件。
     for (const sid of sids) {
       if (!knownIds.has(sid)) out.push({ check: 'V07', severity: 'error', key: e.key, id: e.id, message: `sourceId '${sid}' 没有对应的已登记条目，原件没有身份也没有字节指纹` });
+    }
+    // V08，定位值。某个字段为这一种单元声明了 locator 时，按方案检查 sources[].locator 的形状。
+    // 缺失只警告：有的单元确实找不到位置；形状错误一律报错，下游会按错误的坐标去裁剪或跳转。
+    if (scheme) {
+      const located = (e.sources ?? []).filter((s) => s.locator !== undefined);
+      if (!located.length) out.push({ check: 'V08', severity: 'warn', key: e.key, id: e.id, message: `没有 sources[].locator，无法回到原件中的位置（方案 ${scheme}）` });
+      for (const s of located) {
+        const p = locatorProblem(scheme, s.locator);
+        if (p) out.push({ check: 'V08', severity: 'error', key: e.key, id: e.id, message: `sources[].locator 不符合 ${scheme}：${p}` });
+      }
     }
   }
   return out;

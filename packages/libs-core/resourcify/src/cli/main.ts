@@ -15,7 +15,7 @@ import { cmdCommit, cmdGet, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cm
 import { cmdEntry, cmdFindability } from './findability.js';
 import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
 import { cmdServe } from './serve.js';
-import { cmdDescribe } from './describe.js';
+import { cmdDescribe, cmdList } from './describe.js';
 import { cmdDemo, cmdInit, cmdRegistry } from './workspace.js';
 import { cmdAdd, cmdRetire } from './capture.js';
 import { cmdProposals } from './proposal.js';
@@ -35,6 +35,8 @@ const USAGE = `resourcify <命令>
   describe [<资源 id>] [--kinds a,b] [--json]
                                             自述：结构、关系、事实库、入口层、覆盖声明与队列。
                                             给出 id 时描述这个资源：有哪些字段、各有多少单元、什么格式
+  list <资源 id> <字段> [--offset n] [--limit n] [--kinds a,b] [--json]
+                                            列出资源某个字段下的单元：id、key、标题，按 key 排序，不含正文
   add --segment <值> … (--text <正文> | --file <路径>) [--kind note] [--title <标题>] [--source-kind source]
                                             人工写入一条：先登记不可变的原件，再派生出条目
   retire <id> [--superseded-by <id>] [--basis <理由>]
@@ -102,6 +104,7 @@ export const COMMANDS = [
   'registry use',
   'demo',
   'describe',
+  'list',
   'add',
   'retire',
   'proposals',
@@ -142,6 +145,7 @@ const TABLE: Record<string, Command> = {
   registry: cmdRegistry,
   demo: cmdDemo,
   describe: cmdDescribe,
+  list: cmdList,
   add: cmdAdd,
   retire: cmdRetire,
   proposals: cmdProposals,

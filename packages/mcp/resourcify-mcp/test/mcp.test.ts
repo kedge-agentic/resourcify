@@ -125,7 +125,7 @@ describe('工具', () => {
     // 不提供 relations：S1 与 S3 已将前向指针与闭包末端放进每一次返回，
     // 单独的关系接口只会引导调用方沿指针逐跳查询。
     const t = await client.listTools();
-    expect(t.tools.map((x) => x.name).sort()).toEqual(['audit', 'current-value', 'describe', 'find', 'inbox', 'proposals', 'propose', 'resolve', 'view']);
+    expect(t.tools.map((x) => x.name).sort()).toEqual(['audit', 'current-value', 'describe', 'find', 'inbox', 'list', 'proposals', 'propose', 'resolve', 'view']);
   });
 
   it('自述回答「这里面有什么」，并遵守挂载范围', async () => {
