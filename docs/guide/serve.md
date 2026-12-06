@@ -64,7 +64,7 @@ dsh 的 MCP 客户端只桥接工具，不呈现 `resource://` 与 `index://` �
 import { openRegistry } from '@kedge-agentic/resourcify';
 
 const reg = await openRegistry('/srv/registry', { kinds: ['sop-stage', 'sop-step'] });
-reg.get(id);                                   // { entry, companion } | { result: 'not-found' | 'out-of-scope' }
+reg.get(id);                                   // { entry, companion, containers } | { result: 'not-found' | 'out-of-scope' }
 reg.view(containerId, '2026-09-15');
 await reg.find(purpose, { log: true });
 await reg.currentValue(subject, attribute);

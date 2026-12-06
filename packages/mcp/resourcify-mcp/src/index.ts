@@ -97,6 +97,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
       title: '资源正文与伴随信息',
       description:
         `Read a discovered resource ID with its companion metadata: validity, supersession, corrections, conflicts, and advisories. ` +
+        `containers lists the enclosing resources, nearest first; read one of them to move up. ` +
         `Resource retrieval does not complete scenario-required external verification. Mounted kinds: ${mounted.join(', ')}.`,
       mimeType: 'application/json',
     },

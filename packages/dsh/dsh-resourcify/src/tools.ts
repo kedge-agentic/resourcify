@@ -77,7 +77,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
   ctx.tools.register(defineTool({
     name: 'resourcify_get',
     description:
-      'Read one resource by id together with its companion: status, validity, supersededBy (already the end of the chain), correctedBy, conflictsWith, advisory. '
+      'Read one resource by id together with its companion: status, validity, supersededBy (already the end of the chain), correctedBy, conflictsWith, advisory. containers lists the enclosing resources, nearest first: get one of them to move up, describe/list to move down. '
       + 'Act on the companion before the text. `out-of-scope` means the id exists but not in this mount scope; `not-found` means it does not exist.',
     parameters: { id: { type: 'string', required: true, description: 'A resource id such as sop_01M1...' } },
     output: OUTPUT,

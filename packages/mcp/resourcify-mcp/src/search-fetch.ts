@@ -50,7 +50,7 @@ export async function createSearchFetchServer(opts: McpOptions): Promise<McpServ
     {
       title: '取得资源',
       description:
-        'Fetch one resource by id. text is the content when the resource is text, otherwise a JSON rendering of the entry; metadata carries kind, key, fingerprint and the companion information (supersession, corrections, conflicts, validity). '
+        'Fetch one resource by id. text is the content when the resource is text, otherwise a JSON rendering of the entry; metadata carries kind, key, fingerprint, containers (the enclosing resources, nearest first; fetch one to move up) and the companion information (supersession, corrections, conflicts, validity). '
         + 'When metadata.companion says the resource is superseded or retired, say so and fetch the successor instead of quoting it as current. A file is never inlined: metadata.content gives its in-site reference, which the host resolves.',
       inputSchema: { id: z.string().describe('search 结果中的 id') },
     },
@@ -58,7 +58,7 @@ export async function createSearchFetchServer(opts: McpOptions): Promise<McpServ
       const r = (await open()).get(id);
       // I5：「不存在」与「不在当前范围内」是两种结果，前者引导补充内容，后者引导去找正确的实例。
       if ('result' in r) throw new McpError(ErrorCode.InvalidParams, JSON.stringify(r), r);
-      const { entry, companion } = r;
+      const { entry, companion, containers } = r;
       const c = unitContent(entry, await specs());
       return text({
         id: entry.id,
@@ -70,6 +70,7 @@ export async function createSearchFetchServer(opts: McpOptions): Promise<McpServ
           key: entry.key,
           fingerprint: entry.fingerprint,
           companion,
+          containers,
           ...(c && !c.isText ? { content: { path: c.path, value: c.value } } : {}),
         },
       });

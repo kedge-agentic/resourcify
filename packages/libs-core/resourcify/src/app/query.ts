@@ -7,7 +7,7 @@
  */
 import type { KindSpec } from '../domain/kind.js';
 import { indexEntries, type Entry } from '../domain/entry.js';
-import { companionOf, currentView, type Companion, type CompanionContext, type CurrentView } from '../domain/companion.js';
+import { companionOf, containersOf, currentView, type Companion, type CompanionContext, type ContainerRef, type CurrentView } from '../domain/companion.js';
 import { find, type FindResult } from '../domain/findability.js';
 import { describeResource, listField, pageOf, type FieldListing, type FieldOutOfScope, type NoSuchField, type NotDescribed, type ResourceDescription } from '../domain/fields.js';
 import { currentValue, isIsoDate, visibleFacts, type Fact } from '../domain/facts.js';
@@ -38,6 +38,8 @@ export function assertScope(scope: Scope = {}): void {
   if (scope.kinds && scope.kinds.length === 0) throw new Error('挂载范围为空：--kinds 给出了参数，但没有任何 kind。不指定 --kinds 表示挂载全部。');
 }
 
+export interface Found { entry: Entry; companion: Companion; containers: ContainerRef[] }
+
 export interface Registry {
   root: string;
   entries: Entry[];
@@ -45,10 +47,13 @@ export interface Registry {
   mounted: Record<string, KindSpec>;
   /** 范围内的全部 id。事实与候选的可见性依据它判断。 */
   evidenceIds: ReadonlySet<string>;
-  /** I4 · 条目与伴随信息在同一个返回中。取不到时返回带类型的空结果，不返回 null。 */
-  get(id: string): { entry: Entry; companion: Companion } | Unreachable;
+  /**
+   * I4 · 条目与伴随信息在同一个返回中。取不到时返回带类型的空结果，不返回 null。
+   * `containers` 是各级容器，由近及远，供调用方向上移动；容器 kind 由 fields 声明得出。
+   */
+  get(id: string): Found | Unreachable;
   /** 按位置取得。key 只在 kind 内唯一，因此必须给出 kind。 */
-  getByKey(kind: string, key: string): { entry: Entry; companion: Companion } | UnreachableKey;
+  getByKey(kind: string, key: string): Found | UnreachableKey;
   /**
    * 批量读取引用的现状(`ref://kind/id?v=` 或单独的 id)。每条给出五种状态之一，见 `domain/ref.ts`。
    * 形状不对的引用整批拒绝并列出，不按「不存在」回答：写错的引用与被删除的资源是两件事。
@@ -114,6 +119,14 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     asOf,
   });
   const inScope = (n: Nominated) => nominationInScope(n, evidenceIds);
+  // 向上移动只经过声明为容器的 kind。containerKinds 总是包含 kind 本身（取代的继承需要它）；
+  // 导航时只有该 kind 经由 fields 能到达自身，才把同 kind 的上级算作容器。
+  const navKinds = (k: string) => {
+    const all = kinds.containerKinds(k);
+    const nests = Object.values(declared[k]?.fields ?? {}).some((f) => all.includes(f.unit));
+    return nests ? all : all.filter((x) => x !== k);
+  };
+  const found = (e: Entry): Found => ({ entry: e, companion: companionOf(e, cctx(e.kind)), containers: containersOf(e, index, navKinds(e.kind)) });
 
   const resolveOne = (text: string, ref: Ref, asOf?: string): ResolvedRef => {
     const hit = byId.get(ref.id);
@@ -143,12 +156,12 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     get(id) {
       const hit = byId.get(id);
       // 无类型的空结果会使 Agent 转而依据模型自身的知识作答，且不声明这一点。
-      return hit ? { entry: hit, companion: companionOf(hit, cctx(hit.kind)) } : outOfScope(id);
+      return hit ? found(hit) : outOfScope(id);
     },
     getByKey(kind, key) {
       if (declared[kind] && !(kind in mounted)) return { result: 'out-of-scope', kind, key };
       const hit = index.at(kind, key);
-      return hit ? { entry: hit, companion: companionOf(hit, cctx(hit.kind)) } : { result: 'not-found', kind, key };
+      return hit ? found(hit) : { result: 'not-found', kind, key };
     },
     resolve(refs, asOf) {
       if (asOf !== undefined && !isIsoDate(asOf)) throw new Error(`日期的写法不对：${asOf}。应为 YYYY-MM-DD。`);

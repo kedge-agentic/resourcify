@@ -9,8 +9,8 @@
 | 接口 | 返回 |
 |---|---|
 | `GET /kinds` | `{ root, mounted: { [kind]: KindSpec }, count }` |
-| `GET /entries/<id>` | `{ entry, companion }`；未命中时 404，正文为 `{ result: "not-found" }` 或 `{ result: "out-of-scope", kind }` |
-| `GET /keys/<key>?kind=<kind>` | `{ entry, companion }`，按位置查询。`kind` 必填，缺少时 400：key 只在 kind 内唯一。未命中时 404，正文为 `{ result: "not-found", kind, key }`；`kind` 已声明但不在挂载范围内时为 `{ result: "out-of-scope", kind, key }` |
+| `GET /entries/<id>` | `{ entry, companion, containers }`。`containers` 是各级容器 `{ kind, id, key, title }`，由近及远，只含 fields 声明的容器 kind，挂载范围外的不列出。未命中时 404，正文为 `{ result: "not-found" }` 或 `{ result: "out-of-scope", kind }` |
+| `GET /keys/<key>?kind=<kind>` | `{ entry, companion, containers }`，按位置查询。`kind` 必填，缺少时 400：key 只在 kind 内唯一。未命中时 404，正文为 `{ result: "not-found", kind, key }`；`kind` 已声明但不在挂载范围内时为 `{ result: "out-of-scope", kind, key }` |
 | `GET /entries?kind=&keyPrefix=&limit=&cursor=` | `{ entries: [{ id, key, kind, title, fingerprint }], nextCursor }`，按 kind 再按 key 排序；`nextCursor` 形如 `<kind>/<key>`；`limit` 为正整数，上限 1000，不合法时 400 |
 | `GET /containers/<id>/view?asOf=` | 现行视图 `{ container, asOf, items, removed }` |
 | `GET /find?q=` | 命中时 200，返回 `{ via, candidates }`；`not-covered` 时 400，正文 `{ code: "NOT_COVERED", result, because }`；`not-found` 时 404，正文含 `empty` |
@@ -60,7 +60,7 @@
 | 工具 | 输入 | 返回 |
 |---|---|---|
 | `search` | `{ query }` | `{ results: [{ id, title, url }] }`。空结果附加 `empty: { result: "not-covered" \| "not-found", because }` |
-| `fetch` | `{ id }` | `{ id, title, text, url, metadata }`。`metadata` 含 `kind`、`key`、`fingerprint`、`companion`；取不到时以 `isError` 返回带类型的结果 |
+| `fetch` | `{ id }` | `{ id, title, text, url, metadata }`。`metadata` 含 `kind`、`key`、`fingerprint`、`containers`、`companion`；取不到时以 `isError` 返回带类型的结果 |
 
 `url` 是 `ref://<kind>/<id>?v=<指纹>`，之后可以用 `resolve` 核对引用写下的那一版是否仍然现行。单元的字段声明了 `content`，且这种单元的全部字段格式都是 `text/*` 时，`text` 是该位置上的正文；否则 `text` 是条目的 JSON，文件只在 `metadata.content` 中给出站内引用，不内联字节，由宿主解析。
 
@@ -94,8 +94,8 @@ const reg = await openRegistry(root, { kinds });
 reg.entries                                   // 挂载范围内的全部条目
 reg.mounted                                   // { [kind]: KindSpec }
 reg.evidenceIds                               // 范围内的 id 集合
-reg.get(id)                                   // { entry, companion } | Unreachable
-reg.getByKey(kind, key)                       // { entry, companion } | UnreachableKey；key 只在 kind 内唯一
+reg.get(id)                                   // { entry, companion, containers } | Unreachable；containers 由近及远
+reg.getByKey(kind, key)                       // { entry, companion, containers } | UnreachableKey；key 只在 kind 内唯一
 reg.view(id, asOf?)                           // CurrentView | Unreachable
 await reg.find(purpose, { log })              // FindResult；log 为 true 时记录未命中
 await reg.indexFiles(kind)                    // string[] | null（范围外）

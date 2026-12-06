@@ -16,7 +16,7 @@ resourcify serve --registry /srv/registry --kinds sop-stage,sop-step
 import { openRegistry } from '@kedge-agentic/resourcify';
 
 const reg = await openRegistry('/srv/registry', { kinds: ['sop-stage', 'sop-step'] });
-reg.get(id);                          // { entry, companion } | { result: 'not-found' | 'out-of-scope' }
+reg.get(id);                          // { entry, companion, containers } | { result: 'not-found' | 'out-of-scope' }
 await reg.find('客户说钱退不回来');
 ```
 

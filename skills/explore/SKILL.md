@@ -45,7 +45,7 @@ Stop the current narrowing operation when a relevant ID is available, the curren
 resourcify get <resource-id>
 ```
 
-Process both `entry` and `companion`.
+Process both `entry` and `companion`. `containers` lists the resources that enclose the entry, nearest first; to move up (from a statement to its section, then its chapter), `get` one of those ids instead of searching again.
 
 To learn which parts a resource offers before retrieving them, read its description:
 

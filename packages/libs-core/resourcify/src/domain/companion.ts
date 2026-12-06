@@ -202,6 +202,20 @@ function policyWinner(self: Entry, peers: readonly string[], ctx: CompanionConte
   return live[0].id;
 }
 
+/** 一级容器的摘要。 */
+export interface ContainerRef { kind: string; id: string; key: string; title: string }
+
+/**
+ * 条目的各级容器，由近及远。Agent 据此向上移动：从一条陈述到它所在的节，再到章。
+ * 只在 `kinds` 中按「kind + key」查找，`kinds` 由调用方从 fields 声明得出；
+ * 不在挂载范围内的容器不在 `entries` 中，因此不列出。同一层有多个命中时全部列出，不择一。
+ */
+export function containersOf(entry: Entry, entries: EntryIndex, kinds: readonly string[]): ContainerRef[] {
+  return ancestorKeys(entry.key).flatMap((ak) =>
+    kinds.map((k) => entries.at(k, ak)).filter((a): a is Entry => !!a).map((a) => ({ kind: a.kind, id: a.id, key: a.key, title: a.title })),
+  );
+}
+
 /** 祖先被整体取代时的继承（S3 第二段）。只在容器 kind 中查找；同一层有多个候选时不择一。 */
 function inheritedOf(entry: Entry, ctx: CompanionContext): Pick<Companion, 'supersededBy' | 'ambiguousSuccessors'> | undefined {
   for (const ak of ancestorKeys(entry.key)) {
