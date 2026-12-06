@@ -2,7 +2,9 @@
 
 English | [中文](README.zh.md)
 
-resourcify turns existing material, such as procedures, SOPs, textbooks and manuals, into resources that AI agents can cite reliably. When the material is revised, references already issued stay valid and lead to the current content.
+resourcify turns existing material, such as procedures, SOPs, textbooks and manuals, into resources that AI agents can navigate and cite reliably. Each resource describes what it offers: which fields, how many units in each, in which forms, and where every unit sits in the original. An agent reads the description, takes only the units it needs, and moves up to the containing section or across to its neighbours. When the material is revised, references already issued stay valid and lead to the current content.
+
+Retrieval of text chunks is one projection of this model: a resource with a single field. A `search` + `fetch` shell is included for clients that accept only those two tools.
 
 Developer preview · not yet published to npm, install from source · Apache-2.0 · Node.js 20.19 or later · the core package has no runtime dependencies
 
@@ -34,19 +36,41 @@ Find content from the customer's own words:
 ```console
 $ resourcify entry find 'customer says the money never came back'
 via alias · 3 条
-stg_01M928FZN70XKTXY00SVQ00QHE	cross-border-refund/Screening	Screening
-sop_01M928FZND5X1CJ7AVGY3ZE12D	cross-border-refund/Screening/01	Check that the order number, the receiving …
+stg_01M968ADJNMM6E3N9DRZE7PYY6	cross-border-refund/Screening	Screening
+sop_01M968ADJWMDWJM1S36GMFTV1N	cross-border-refund/Screening/01	Check that the order number, the receivi…
 …
 ```
+
+Ask a resource what it offers, then list one field. Neither call returns any body text:
+
+```console
+$ resourcify describe stg_01M968ADJNMM6E3N9DRZE7PYY6
+Screening
+  sop-stage  stg_01M968ADJNMM6E3N9DRZE7PYY6  cross-border-refund/Screening
+
+steps	The operating steps of this stage
+  单元 sop-step   2 个单元   形式 text/plain
+$ resourcify list stg_01M968ADJNMM6E3N9DRZE7PYY6 steps
+sop_01M968ADJWMDWJM1S36GMFTV1N	cross-border-refund/Screening/01	Check that the order number, the receivi
+sop_01M968ADJW5PXTCHQ7WZ4GR72R	cross-border-refund/Screening/02	Confirm the request falls inside the ret
+```
+
+`resourcify get <id>` returns one unit with its containers, nearest first, so an agent can move back up to the stage.
 
 Check an old reference. The old Intake stage has been superseded, so `entry find` no longer returns its steps; take their IDs from the change log:
 
 ```console
 $ resourcify changes | grep 'added.*Intake/01'
-…	added	sop-step	sop_01M928FZN4EG13831812JXCAKH	cross-border-refund/Intake/01
-$ resourcify resolve 'ref://sop-step/sop_01M928FZN4EG13831812JXCAKH'
-[{ "state": "superseded", "title": "Check the order number against the …",
-   "supersededBy": "stg_01M928FZN70XKTXY00SVQ00QHE", … }]
+…	added	sop-step	sop_01M968ADJG0EG56NB3M63Q7FD4	cross-border-refund/Intake/01
+$ resourcify resolve 'ref://sop-step/sop_01M968ADJG0EG56NB3M63Q7FD4'
+[{ "state": "superseded", "title": "Check the order number against the recei",
+   "supersededBy": "stg_01M968ADJNMM6E3N9DRZE7PYY6",
+   "inherited": { "via": "stg_01M968ADJCCDXCBSKX03XCPFGB" }, … }]
+```
+
+The step was not matched one to one. Its stage, Intake, was superseded as a whole by Screening, and `inherited` says so.
+
+```console
 ```
 
 Ask about something the material does not cover:
@@ -70,7 +94,7 @@ All three read through the same path and return the same results:
 
 | Facade | For |
 |---|---|
-| MCP (`resourcify-mcp`) | Claude Code, Claude Desktop and other MCP clients. Tools: `find`, `view`, `resolve`, `current-value` and others |
+| MCP (`resourcify-mcp`) | Claude Code, Claude Desktop and other MCP clients. Tools: `describe`, `list`, `find`, `view`, `resolve`, `current-value` and others; units are read as `resource://{kind}/{id}`. `--shell search-fetch` exposes only `search` and `fetch` |
 | REST (`resourcify serve`) | Host application backends |
 | DeepSeek Harness bundle | Agents running in dsh |
 
@@ -79,7 +103,7 @@ All three read through the same path and return the same results:
 ## Citing resources in documents
 
 ```text
-[Check the order number](ref://sop-step/sop_01M928FZND5X1CJ7AVGY3ZE12D?v=1pqfcrs)
+[Check the order number](ref://sop-step/sop_01M968ADJWMDWJM1S36GMFTV1N?v=1pqfcrs)
 ```
 
 - The `id` is the identity; nothing else is.
@@ -96,7 +120,7 @@ When a document is saved or shown, check all its references in one call with `re
 | `not-found` | No such ID in this registry |
 | `out-of-scope` | The ID belongs to a kind this instance does not mount |
 
-A result may also carry `changed` (the content changed after it was cited) and `conflict` (it contradicts another entry; tell the reader). All fields: [protocol](docs/reference/protocol.md#引用).
+A result may also carry `changed` (the content changed after it was cited), `inherited` (the replacement came from a container superseded as a whole, not a one-to-one match), `advisory` (a fact the entry mentions has changed, for example the person it names has left the role) and `conflict` (it contradicts another entry; tell the reader). The CLI exits with 2 when any reference is not current, has changed, or carries an advisory. All fields: [protocol](docs/reference/protocol.md#引用).
 
 Whether to update a reference in the document is the author's or the agent's decision. resourcify never rewrites documents.
 
@@ -105,12 +129,16 @@ Whether to update a reference in the document is the author's or the agent's dec
 | Term | Meaning |
 |---|---|
 | Resource | Content that others cite by ID: a step, a lesson, a curriculum standard. It comes from a source document and is read-only for consumers |
-| Kind | A class of resources, such as `sop-step`. A kind declares the segments of its position and which fields count as content |
+| Kind | A class of resources, such as `sop-step`. A kind declares the segments of its position and the fields it offers |
+| Field | A part of a resource that can be listed and fetched, such as the steps of a stage or the figures of a textbook. It names its unit kind, its forms and how units are located in the original |
+| Form | One representation of a unit, such as an image file or a model-written caption of it. Forms derived from the original are marked `derived` |
+| Container | A resource whose field holds another kind: a stage contains steps, a chapter contains sections. Replacing a container passes to its units unless a unit was withdrawn explicitly |
 | `id` | The identity, such as `sop_01M927…`. Minted once, never reused, carries no business meaning |
 | `key` | The position in the material, such as `cross-border-refund/Screening/01`. Re-extraction pairs new and old entries by it |
 | Fingerprint | A digest of the content. It answers "has the content changed", not "is this the same entry" |
 | Reconcile | Pairs a new extraction with the registry by `key`: unchanged, revised, new, or unmatched. Unmatched entries stop the process for a human decision |
-| Companion | The current state returned with every entry: superseded or not, validity period, conflicts, advisories |
+| Companion | The current state returned with every entry: superseded or not, validity period (taken from the source when the unit has none of its own), conflicts, advisories |
+| Fact | A value outside the material that changes over time, such as who holds a role. Kept in a fact store with its validity and evidence, never written back into the material |
 | Current view | The children of a container (a stage, a chapter) that apply on a given date, assembled by the service so the agent never mixes old and new steps |
 
 Full definitions: [concepts](docs/reference/concepts.md). Design reasons: [rationale](docs/rationale.md). Most documentation is in Chinese.

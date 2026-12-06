@@ -128,8 +128,11 @@ resourcify source add --kind source --locator 规程-2026.md --segment 客服规
 { "kind": "sop-step", "by": "内容负责人",
   "decisions": [
     { "key": "跨境退款/受理/01", "action": "supersededBy", "target": "sop_…", "provenance": "human", "basis": "…" },
+    { "key": "跨境退款/受理/02", "action": "inherit", "reason": "所属阶段已被整体取代，不逐条对应" },
     { "key": "跨境退款/受理/03", "action": "retire", "reason": "新规程中没有对应的步骤" } ] }
 ```
+
+`retire` 表示废止且无替代，所属阶段即使被整体取代，这一条也不继承；`inherit` 表示随所属阶段的取代取得答案，要求某一级容器已被取代。对账判为 `moved` 的条目（位置仍在，旧内容出现在新批的另一个位置上，常见于编号重排），确认是原地修订时用 `keep` 并写明理由，内容确实移到了别处时用 `supersededBy` 指向新位置上的条目。
 
 ```bash
 resourcify reconcile --apply 裁定.json

@@ -21,7 +21,10 @@ resourcify 注册表的标准 MCP 服务，stdio 传输。提供索引发现、�
 |---|---|---|
 | 资源 | `index://<kind>/<路径>.tsv` | 按 key 分层的只读索引，第一列为资源 id；在资源列表中枚举 |
 | 资源模板 | `resource://{kind}/{id}` | 资源正文与伴随信息；kind 与条目不符时报错 |
+| 工具 | `describe` | 不给 id 时是注册表自述；给出 id 时是这个资源的描述：每个字段的单元种类、表现形式（`forms`）、定位方式与单元数量 |
+| 工具 | `list` | 列出资源某个字段下的单元：id、key、标题，不含正文 |
 | 工具 | `find` | 场景入口、别名及索引匹配；区分 `not-covered` 与 `not-found` |
+| 工具 | `resolve` | 一次核对文档中的全部引用：五种状态之一，另带 `changed`、`inherited`、`advisory`、`conflict` |
 | 工具 | `view` | 按当前关系组装容器视图，并按日期过滤有效性 |
 | 工具 | `current-value` | 指定日期的本地事实；不调用远程提供方 |
 

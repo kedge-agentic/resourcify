@@ -2,7 +2,9 @@
 
 [English](README.md) | 中文
 
-resourcify 把规程、SOP、教材、手册这类已有材料转换成 AI Agent 能可靠引用的资源。材料改版以后，已发出的引用仍然有效，并且指向现行内容。
+resourcify 把规程、SOP、教材、手册这类已有材料转换成 AI Agent 能浏览、能可靠引用的资源。每个资源描述自己提供什么：有哪些字段，每个字段有多少单元、以什么形式提供，每个单元在原件上的位置。Agent 先读描述，只取需要的单元，再向上回到所在的章节，或者横向移到相邻的单元。材料改版以后，已发出的引用仍然有效，并且指向现行内容。
+
+检索文本片段是这一模型的一种投影，即只有一个字段的资源。仓库附带一个 `search` + `fetch` 外壳，供只接受这两个工具的客户端使用。
 
 开发者预览版 · 尚未发布到 npm，从源码安装 · Apache-2.0 · Node.js 20.19 及以上 · 核心包没有运行时依赖
 
@@ -34,19 +36,41 @@ resourcify demo --lang zh                          # 建一份示范注册表：
 ```console
 $ resourcify entry find '客户说钱退不回来'
 via alias · 3 条
-stg_01M928FQV8CSW9AN8AGN1R1D0D	跨境退款/初审	初审
-sop_01M928FQVE0Y0PZBYW012J1NFS	跨境退款/初审/01	核对订单号、收款账户与下单账户是否一致。
+stg_01M968BA1E4ASEW5M3W7V4K3MF	跨境退款/初审	初审
+sop_01M968BA1P2J34NXSJR6XW3VN9	跨境退款/初审/01	核对订单号、收款账户与下单账户是否一致。
 …
 ```
+
+查看一个资源提供什么，再列出其中一个字段。两次调用都不返回正文：
+
+```console
+$ resourcify describe stg_01M968BA1E4ASEW5M3W7V4K3MF
+初审
+  sop-stage  stg_01M968BA1E4ASEW5M3W7V4K3MF  跨境退款/初审
+
+steps	这一阶段的操作步骤
+  单元 sop-step   2 个单元   形式 text/plain
+$ resourcify list stg_01M968BA1E4ASEW5M3W7V4K3MF steps
+sop_01M968BA1P2J34NXSJR6XW3VN9	跨境退款/初审/01	核对订单号、收款账户与下单账户是否一致。
+sop_01M968BA1PKGA2JPBDTKRSH7ES	跨境退款/初审/02	确认是否在可退期内（自签收日起 15 日
+```
+
+`resourcify get <id>` 返回一个单元，并由近及远附带它的各级容器，Agent 据此回到所在的阶段。
 
 核对一条旧引用。旧版「受理」阶段已被取代，`entry find` 不再返回它的步骤，它们的 id 从变更记录中取：
 
 ```console
 $ resourcify changes | grep 'added.*受理/01'
-…	added	sop-step	sop_01M928FQV5H6X7D8W34TPSW853	跨境退款/受理/01
-$ resourcify resolve 'ref://sop-step/sop_01M928FQV5H6X7D8W34TPSW853'
+…	added	sop-step	sop_01M968BA1AWGVP85F1BETZ5FAG	跨境退款/受理/01
+$ resourcify resolve 'ref://sop-step/sop_01M968BA1AWGVP85F1BETZ5FAG'
 [{ "state": "superseded", "title": "核对订单号与收款账户。",
-   "supersededBy": "stg_01M928FQV8CSW9AN8AGN1R1D0D", … }]
+   "supersededBy": "stg_01M968BA1E4ASEW5M3W7V4K3MF",
+   "inherited": { "via": "stg_01M968BA16KHCAC4WNBMM6HPHE" }, … }]
+```
+
+这一步没有逐条对应的新步骤。它所属的「受理」阶段被「初审」整体取代，`inherited` 标明了这一点。
+
+```console
 ```
 
 问一件材料没有覆盖的事：
@@ -71,7 +95,7 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 
 | 门面 | 用途 |
 |---|---|
-| MCP（`resourcify-mcp`） | Claude Code、Claude Desktop 等 MCP 客户端。工具：`find`、`view`、`resolve`、`current-value` 等 |
+| MCP（`resourcify-mcp`） | Claude Code、Claude Desktop 等 MCP 客户端。工具：`describe`、`list`、`find`、`view`、`resolve`、`current-value` 等；单元按 `resource://{kind}/{id}` 读取。加上 `--shell search-fetch` 时只暴露 `search` 与 `fetch` |
 | REST（`resourcify serve`） | 宿主应用的后端 |
 | DeepSeek Harness bundle | dsh 中的 Agent |
 
@@ -80,7 +104,7 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 ## 在文档里引用资源
 
 ```text
-[核对订单号、收款账户与下单账户](ref://sop-step/sop_01M928FQVE0Y0PZBYW012J1NFS?v=168p44l)
+[核对订单号、收款账户与下单账户](ref://sop-step/sop_01M968BA1P2J34NXSJR6XW3VN9?v=168p44l)
 ```
 
 - `id` 是身份，只认它。
@@ -97,7 +121,7 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 | `not-found` | 本注册表中没有这个 id |
 | `out-of-scope` | id 属于这个实例没有挂载的种类 |
 
-结果还可能带 `changed`（引用之后内容改过）与 `conflict`（与另一条冲突，需要向读者说明）。完整字段见[协议](docs/reference/protocol.md#引用)。
+结果还可能带 `changed`（引用之后内容改过）、`inherited`（取代来自被整体取代的容器，不是逐条对应）、`advisory`（警示：条目提及的事实已经变化，例如写到的人已经离任）与 `conflict`（与另一条冲突，需要向读者说明）。任何一条不是现行、内容改过或带警示时，CLI 以退出码 2 结束。完整字段见[协议](docs/reference/protocol.md#引用)。
 
 是否把文档中的引用改成新的那一条，由作者或 Agent 决定。resourcify 不改写文档。
 
@@ -106,12 +130,16 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 | 名称 | 含义 |
 |---|---|
 | 资源 | 一条可以被外部按 id 引用的内容：一个步骤、一节课、一条课标。它来自某份原件，对使用方只读 |
-| 种类（kind） | 一类资源，例如 `sop-step`。种类声明位置由哪几段组成、哪些字段算作内容 |
+| 种类（kind） | 一类资源，例如 `sop-step`。种类声明位置由哪几段组成、提供哪些字段 |
+| 字段 | 资源中可以列出和取用的一部分，例如阶段的步骤、教材的插图。字段写明单元的种类、表现形式，以及单元在原件上如何定位 |
+| 表现形式 | 单元的一种表示，例如图像文件，或模型为它写的文字说明。由原件派生的形式标记为 `derived` |
+| 容器 | 字段中包含另一种资源的资源：阶段包含步骤，章包含节。容器被取代时，下级单元随之继承，明确裁定为废止的单元除外 |
 | `id` | 身份，例如 `sop_01M927…`。生成一次，永不复用，不含业务信息 |
 | `key` | 在材料中的位置，例如 `跨境退款/初审/01`。重新抽取时用它把新旧条目配对 |
 | 指纹 | 内容的摘要。只回答「内容改过没有」，不回答「是不是同一条」 |
 | 对账 | 新一批抽取结果与注册表按 `key` 配对，分为没变、改过、新增、对不上四类。有对不上的条目时停止，等人裁定 |
-| 伴随信息 | 随条目一起返回的现行状态：是否被取代、生效期、冲突、警示 |
+| 伴随信息 | 随条目一起返回的现行状态：是否被取代、生效期（单元自己没有时取自原件）、冲突、警示 |
+| 事实 | 材料之外随时间变化的值，例如谁担任某一职务。记录在事实库中，带有效期与证据，不写回材料 |
 | 现行视图 | 一个容器（阶段、章节）在某一天应当照做的子项序列，由服务方组装，Agent 不自己拼接新旧步骤 |
 
 完整定义见[概念](docs/reference/concepts.md)，设计理由见[设计理由](docs/rationale.md)。
