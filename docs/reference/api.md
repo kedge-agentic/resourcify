@@ -53,6 +53,17 @@
 | 工具 | `proposals` `{ id? }` | 未决提案，或其中一份 |
 | 工具 | `propose` `{ items, prompt? }` | 提交变更提案。可自动接受的项立即应用 |
 
+### search / fetch 外壳
+
+`resourcify-mcp --registry <目录> [--kinds a,b] --shell search-fetch` 只暴露两个工具，供只接受这两个工具的客户端接入（例如 OpenAI deep research 的连接器）。它不是另一条读取路径：`search` 是 `find`，`fetch` 是 `get`，挂载范围照常生效。
+
+| 工具 | 输入 | 返回 |
+|---|---|---|
+| `search` | `{ query }` | `{ results: [{ id, title, url }] }`。空结果附加 `empty: { result: "not-covered" \| "not-found", because }` |
+| `fetch` | `{ id }` | `{ id, title, text, url, metadata }`。`metadata` 含 `kind`、`key`、`fingerprint`、`companion`；取不到时以 `isError` 返回带类型的结果 |
+
+`url` 是 `ref://<kind>/<id>?v=<指纹>`，之后可以用 `resolve` 核对引用写下的那一版是否仍然现行。单元的字段声明了 `content`，且这种单元的全部字段格式都是 `text/*` 时，`text` 是该位置上的正文；否则 `text` 是条目的 JSON，文件只在 `metadata.content` 中给出站内引用，不内联字节，由宿主解析。
+
 ## DeepSeek Harness
 
 `@kedge-agentic/dsh-resourcify` 注册十二个工具：

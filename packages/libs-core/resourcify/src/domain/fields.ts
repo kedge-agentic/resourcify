@@ -10,7 +10,7 @@
  *
  * 字段名、说明、格式都由实例决定。框架只规定一个字段要说明哪几项，并检查声明本身是否成立。
  */
-import { KEY_SEPARATOR, type KindSpec } from './kind.js';
+import { KEY_SEPARATOR, valueAt, type KindSpec } from './kind.js';
 import { compareKey, type Entry } from './entry.js';
 import type { Status } from './companion.js';
 
@@ -51,12 +51,45 @@ export function locatorProblem(scheme: LocatorScheme, v: unknown): string | unde
   }
 }
 
-/** 每种单元 kind 声明的定位方案。注册时已保证同一种单元只有一种方案。 */
-export function unitLocators(specs: Readonly<Record<string, KindSpec>>): Map<string, LocatorScheme> {
-  const out = new Map<string, LocatorScheme>();
-  for (const spec of Object.values(specs)) for (const f of Object.values(spec.fields ?? {})) if (f.locator) out.set(f.unit, f.locator);
+/** 每种单元 kind 声明的定位方案与内容位置。注册时已保证同一种单元各只有一个取值。 */
+export interface UnitDeclaration {
+  locator?: LocatorScheme;
+  content?: string;
+  /** 以这种单元为字段的全部格式。同一种单元可以出现在多个字段里，格式不必相同。 */
+  formats: string[];
+}
+
+export function unitDeclarations(specs: Readonly<Record<string, KindSpec>>): Map<string, UnitDeclaration> {
+  const out = new Map<string, UnitDeclaration>();
+  for (const spec of Object.values(specs)) {
+    for (const f of Object.values(spec.fields ?? {})) {
+      const d = out.get(f.unit) ?? { formats: [] };
+      if (!d.formats.includes(f.format)) d.formats.push(f.format);
+      if (f.locator) d.locator = f.locator;
+      if (f.content) d.content = f.content;
+      out.set(f.unit, d);
+    }
+  }
   return out;
 }
+
+/**
+ * 一条单元的内容：声明的位置、取到的值，以及它是不是正文。
+ * 只有这种单元的全部字段格式都是 `text/*`、且取到的值是字符串时才算正文；否则它是站内引用或结构，原样交给调用方。
+ * 没有声明 `content` 的条目返回 undefined。
+ */
+export function unitContent(e: Entry, specs: Readonly<Record<string, KindSpec>>): { path: string; value: unknown; isText: boolean } | undefined {
+  const d = unitDeclarations(specs).get(e.kind);
+  if (!d?.content) return undefined;
+  const value = valueAt(e, d.content);
+  return { path: d.content, value, isText: typeof value === 'string' && d.formats.every((f) => f.startsWith('text/')) };
+}
+
+/** 单元条目在 `content` 位置上是否有值。空字符串与 null 都算没有。 */
+export const hasContent = (e: Entry, path: string): boolean => {
+  const v = valueAt(e, path);
+  return v !== undefined && v !== null && v !== '';
+};
 
 export interface FieldSpec {
   /** 这个字段是什么，写给 Agent 看。 */
@@ -69,6 +102,12 @@ export interface FieldSpec {
   format: string;
   /** 单元在原件中的位置用哪种方式表示。 */
   locator?: LocatorScheme;
+  /**
+   * 单元条目里哪一项存放内容本身，或内容的站内引用，点号路径，例如 `data.text`、`data.ref`。
+   * 文件写站内能解析的引用（如相对于册目录的路径），不写某个部署的 http 地址：注册表随仓库提交，
+   * 比任何一个部署活得久。框架只说明位置，不读取也不返回字节；引用怎么解析、能否取到，由宿主决定。
+   */
+  content?: string;
 }
 
 /** 只看一份声明本身就能发现的问题。跨 kind 的问题见 `fieldProblems`。 */
@@ -95,6 +134,9 @@ export function ownFieldProblems(kind: string, spec: KindSpec): string[] {
     if (f.granularity !== undefined && (!Array.isArray(f.granularity) || !f.granularity.every((g) => typeof g === 'string' && g))) {
       out.push(`${at} 的 granularity 应为非空字符串的数组`);
     }
+    if (f.content !== undefined && (typeof f.content !== 'string' || !f.content.split('.').every(Boolean))) {
+      out.push(`${at} 的 content 应为点号路径，例如 data.file`);
+    }
     if (f.locator !== undefined && !(LOCATOR_SCHEMES as readonly string[]).includes(f.locator)) {
       out.push(`${at} 的 locator ${JSON.stringify(f.locator)} 不在闭表中：${LOCATOR_SCHEMES.join(' / ')}`);
     }
@@ -105,16 +147,19 @@ export function ownFieldProblems(kind: string, spec: KindSpec): string[] {
 /** 需要看到全部声明才能发现的问题：单元 kind 是否存在、是否能按 key 前缀归属。 */
 export function fieldProblems(specs: Readonly<Record<string, KindSpec>>): string[] {
   const out: string[] = [];
-  // 同一种单元只能有一种定位方案：验收按方案检查单元的定位值，两种方案时无从选择。
-  const schemes = new Map<string, { scheme: LocatorScheme; at: string }>();
+  // 同一种单元只能有一种定位方案、一个内容位置：验收按它们检查单元，两种取值时无从选择。
+  const seen = new Map<string, { value: string; at: string }>();
+  const once = (what: 'locator' | 'content', unit: string, value: string | undefined, at: string) => {
+    if (!value) return;
+    const prev = seen.get(`${what}\u0000${unit}`);
+    if (prev && prev.value !== value) out.push(`${at} 为单元 '${unit}' 声明了 ${what} '${value}'，而 ${prev.at} 声明的是 '${prev.value}'。同一种单元只能有一种 ${what}`);
+    else if (!prev) seen.set(`${what}\u0000${unit}`, { value, at });
+  };
   for (const [kind, spec] of Object.entries(specs)) {
     for (const [name, f] of Object.entries(spec.fields ?? {})) {
       const at = `'${kind}' 的字段 '${name}'`;
-      if (f.locator) {
-        const prev = schemes.get(f.unit);
-        if (prev && prev.scheme !== f.locator) out.push(`${at} 为单元 '${f.unit}' 声明了 locator '${f.locator}'，而 ${prev.at} 声明的是 '${prev.scheme}'。同一种单元只能有一种定位方案`);
-        else schemes.set(f.unit, { scheme: f.locator, at });
-      }
+      once('locator', f.unit, f.locator, at);
+      once('content', f.unit, f.content, at);
       const unit = specs[f.unit];
       if (!unit) {
         out.push(`${at} 的单元 '${f.unit}' 未在 kinds.json 中声明`);
@@ -175,6 +220,7 @@ export function describeResource(
       granularity: [...(f.granularity ?? [])],
       format: f.format,
       ...(f.locator ? { locator: f.locator } : {}),
+      ...(f.content ? { content: f.content } : {}),
     };
     fields[name] = mounted.has(f.unit)
       ? { ...base, count: entries.filter((e) => e.kind === f.unit && e.key.startsWith(prefix) && status[e.id] !== 'retired').length }

@@ -182,3 +182,48 @@ describe('挂载范围为空', () => {
     await expect(createServer({ root, kinds: [] })).rejects.toThrow(/挂载范围为空/);
   });
 });
+
+describe('search / fetch 外壳', () => {
+  let sf: Client;
+  const call = async (name: string, args: Record<string, unknown>) =>
+    JSON.parse(((await sf.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0].text) as Record<string, unknown>;
+
+  beforeAll(async () => {
+    sf = new Client({ name: 'test-sf', version: '0' });
+    await sf.connect(new StdioClientTransport({ command: 'node', args: [BIN, '--registry', root, '--kinds', 'mcp-step', '--shell', 'search-fetch'] }));
+  }, 30_000);
+  afterAll(async () => {
+    await sf?.close();
+  });
+
+  it('只暴露 search 与 fetch 两个工具，也不列出资源', async () => {
+    expect((await sf.listTools()).tools.map((t) => t.name).sort()).toEqual(['fetch', 'search']);
+  });
+
+  it('search 走 find：url 是带指纹的引用，可以之后用 resolve 核对', async () => {
+    const d = (await call('search', { query: '核对订单号' })) as { results: Array<{ id: string; title: string; url: string }> };
+    expect(d.results[0]).toMatchObject({ id: stepIds[0], title: '核对订单号' });
+    expect(d.results[0].url).toMatch(new RegExp(`^ref://mcp-step/${stepIds[0]}\\?v=`));
+  });
+
+  it('search 的空结果带有类型，不是无类型的空列表', async () => {
+    expect(await call('search', { query: '月结规则' })).toMatchObject({ results: [], empty: { result: 'not-covered' } });
+  });
+
+  it('fetch 走 get：伴随信息在 metadata 中', async () => {
+    const d = await call('fetch', { id: stepIds[0] });
+    expect(d).toMatchObject({ id: stepIds[0], title: '核对订单号', metadata: { kind: 'mcp-step', key: '退款/初审/01', companion: { status: 'active' } } });
+    expect(d.text).toContain('收款账户');
+  });
+
+  it('fetch 区分不存在与不在范围内', async () => {
+    // 工具中的错误以 isError 返回，模型读得到带类型的原因。
+    const miss = async (id: string) => {
+      const r = (await sf.callTool({ name: 'fetch', arguments: { id } })) as { isError?: boolean; content: Array<{ text: string }> };
+      expect(r.isError).toBe(true);
+      return r.content[0].text;
+    };
+    expect(await miss(answerId)).toMatch(/out-of-scope/);
+    expect(await miss('mst_NOPE')).toMatch(/not-found/);
+  });
+});

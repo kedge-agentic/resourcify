@@ -49,6 +49,8 @@ import {
   type Scope,
 } from '@kedge-agentic/resourcify';
 
+export { createSearchFetchServer } from './search-fetch.js';
+
 export interface McpOptions extends Scope {
   root: string;
 }

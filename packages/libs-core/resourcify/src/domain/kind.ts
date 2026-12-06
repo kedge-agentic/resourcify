@@ -308,6 +308,9 @@ export function fingerprint(text: string): string {
   return (h >>> 0).toString(36);
 }
 
+/** 按点号路径取值。指纹字段与字段声明的 `content` 用同一种写法，因此共用这一个实现。 */
+export const valueAt = (obj: unknown, path: string): unknown => at(obj, path);
+
 function at(obj: unknown, path: string): unknown {
   return path.split('.').reduce<unknown>((o, k) => (o == null ? undefined : (o as Record<string, unknown>)[k]), obj);
 }

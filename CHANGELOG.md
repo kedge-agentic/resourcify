@@ -39,6 +39,14 @@
 - `Companion.resolvedBy` 只有 `policy` 一个取值。代码从未写入 `human`：人工裁定的方式是建立 `supersededBy` 关系或注销其中一条，裁定之后冲突不再存在。
 - 容器关系改由 `fields` 推出，不再按段位名称推断：A 声明了以 B 为单元的字段，A 才是 B 的容器（可传递）。祖先继承（S3）与现行视图的直接下级（S4）随之改变。**依赖旧推断的实例必须给容器 kind 补上 `fields` 声明**，否则阶段被取代时步骤不再继承，`view` 也列不出步骤；SOP 示范与 `demo` 已经补上。`StructuralPosition.segments` 的名称此后只用于报错与文档。
 
+### 资源描述
+
+- `kinds.json` 的 kind 可以声明 `fields`：这一种条目有哪些字段可以取到，每个字段的单元 kind、说明、格式、粒度标签、定位方案（闭表）与内容位置。单元按 key 前缀归属到资源，只比较 key 的取值。见 [registry-format.md](docs/reference/registry-format.md#资源描述-fields)。
+- `describe <资源 id>` 给出资源描述；`list <资源 id> <字段>` 分页列出字段下的单元。CLI、REST、MCP、dsh 同时提供。取不到时返回 `not-described`、`no-such-field`、`not-found`、`out-of-scope` 之一。
+- 单元的定位值写在 `sources[].locator`。验收增加 V08（定位值形状）与 V09（`content` 位置上有值）。
+- 字段的单元必须逐条登记；没有「只报数量」的字段。
+- `resourcify-mcp --shell search-fetch` 只暴露 `search` 与 `fetch`，供只接受这两个工具的客户端接入。
+
 ### 引用
 
 - 文档引用资源的写法定为 `[名称](ref://<kind>/<id>?v=<指纹>)`，新增 `parseRef`、`formatRef`、`formatRefLink`。

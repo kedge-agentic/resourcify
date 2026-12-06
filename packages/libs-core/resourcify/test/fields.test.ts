@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Kinds, type KindSpec } from '../src/domain/kind.js';
-import { describeResource, listField, locatorProblem } from '../src/domain/fields.js';
+import { describeResource, listField, locatorProblem, unitContent } from '../src/domain/fields.js';
 import { validateKind } from '../src/domain/validate.js';
 import { planChanges } from '../src/domain/migrate.js';
 import { MemoryStore } from '../src/store/memory.js';
@@ -201,7 +201,7 @@ describe('定位值的形状', () => {
 
   it('同一种单元在两个字段里声明了不同的方案时整份拒绝', () => {
     const twice = { ...KINDS, textbook: { ...TEXTBOOK, fields: { ...TEXTBOOK.fields, crops: { description: '裁剪', unit: 'textbook-figure', format: 'image/png', locator: 'char-range' } } } } as Record<string, KindSpec>;
-    expect(() => new Kinds(twice)).toThrow(/只能有一种定位方案/);
+    expect(() => new Kinds(twice)).toThrow(/只能有一种 locator/);
   });
 
   it('V08：形状错误报 error，缺失报 warn，没有声明方案的单元不检查', () => {
@@ -234,5 +234,47 @@ describe('容器关系由 fields 推出', () => {
       c: { prefix: 'cc', position: { segments: ['1', '2', '3'] } },
     });
     expect(k.containerKinds('c')).toEqual(['c', 'b', 'a']);
+  });
+});
+
+describe('内容位置 content', () => {
+  const WITH = { ...KINDS, textbook: { ...TEXTBOOK, fields: { ...TEXTBOOK.fields, figures: { ...TEXTBOOK.fields!.figures, content: 'data.ref' } } } } as Record<string, KindSpec>;
+
+  it('写进描述，告诉 Agent 去哪里取', () => {
+    expect(describeResource(BOOK, WITH.textbook, ENTRIES, new Set(Object.keys(KINDS)))).toMatchObject({ fields: { figures: { content: 'data.ref' } } });
+  });
+
+  it('不是点号路径时拒绝；同一种单元两处声明不同位置时拒绝', () => {
+    const bad = (content: unknown) => ({ ...WITH, textbook: { ...WITH.textbook, fields: { figures: { ...WITH.textbook.fields!.figures, content } } } }) as unknown as Record<string, KindSpec>;
+    expect(() => new Kinds(bad('data..file'))).toThrow(/点号路径/);
+    expect(() => new Kinds(bad(''))).toThrow(/点号路径/);
+    const twice = { ...WITH, textbook: { ...WITH.textbook, fields: { ...WITH.textbook.fields, crops: { description: 'c', unit: 'textbook-figure', format: 'image/png', content: 'data.crop' } } } } as Record<string, KindSpec>;
+    expect(() => new Kinds(twice)).toThrow(/只能有一种 content/);
+  });
+
+  it('V09：单元在声明的位置上没有值时报错', () => {
+    const kinds = new Kinds(WITH);
+    const fig = (id: string, data?: unknown): Entry => ({ ...e(id, 'textbook-figure', `a/b/1/${id}`), data, sources: [{ sourceId: 'src_1' }] });
+    const v09 = validateKind(kinds, 'textbook-figure', [fig('fig_1', { ref: 'fig/1.jpg' }), fig('fig_2', { ref: '' }), fig('fig_3')], new Set(['src_1']))
+      .filter((f) => f.check === 'V09').map((f) => [f.id, f.severity]);
+    expect(v09).toEqual([['fig_2', 'error'], ['fig_3', 'error']]);
+  });
+});
+
+describe('单元内容：正文还是站内引用', () => {
+  const specs = (format: string, content = 'data.body') =>
+    ({ ...KINDS, textbook: { ...TEXTBOOK, fields: { statements: { ...TEXTBOOK.fields!.statements, format, content } } } }) as Record<string, KindSpec>;
+  const stmt: Entry = { ...ENTRIES[6], data: { body: '细胞是生命活动的基本单位。' } };
+
+  it('全部字段格式为 text/* 且取到字符串时是正文', () => {
+    expect(unitContent(stmt, specs('text/plain'))).toEqual({ path: 'data.body', value: '细胞是生命活动的基本单位。', isText: true });
+  });
+
+  it('格式不是文本时原样交给调用方，不当作正文', () => {
+    expect(unitContent(stmt, specs('image/jpeg'))).toMatchObject({ isText: false });
+  });
+
+  it('没有声明 content 时返回 undefined', () => {
+    expect(unitContent(stmt, KINDS)).toBeUndefined();
   });
 });

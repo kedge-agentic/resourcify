@@ -49,7 +49,7 @@ function renderResource(d: ResourceDescription): string {
   for (const [name, f] of Object.entries(d.fields)) {
     const n = 'count' in f ? `${f.count} 个单元` : '单元种类不在挂载范围内';
     L.push(`${name}\t${f.description}`);
-    L.push(`  单元 ${f.unit}   ${n}   格式 ${f.format}${f.granularity.length ? `   粒度 ${f.granularity.join(' / ')}` : ''}${f.locator ? `   定位 ${f.locator}` : ''}`);
+    L.push(`  单元 ${f.unit}   ${n}   格式 ${f.format}${f.granularity.length ? `   粒度 ${f.granularity.join(' / ')}` : ''}${f.locator ? `   定位 ${f.locator}` : ''}${f.content ? `   内容 ${f.content}` : ''}`);
   }
   return L.join('\n');
 }

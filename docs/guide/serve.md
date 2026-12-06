@@ -32,7 +32,9 @@ curl -H 'Authorization: Bearer <token>' localhost:8787/entries/<id>
 
 包尚未发布到 npm，`command` 用 node 运行源码仓库中的构建产物。`resourcify connect claude-code` 或 `connect claude-desktop` 打印填好路径的配置。发布之后改为 `"command": "npx", "args": ["-y", "@kedge-agentic/resourcify-mcp", …]`。
 
-使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有九个：`find`、`view`、`resolve`、`current-value`、`describe`、`inbox`、`audit`、`proposals`、`propose`。远程传输与认证需要另行适配。
+使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有十个：`find`、`view`、`resolve`、`current-value`、`describe`、`list`、`inbox`、`audit`、`proposals`、`propose`。远程传输与认证需要另行适配。
+
+只接受 `search` 与 `fetch` 两个工具的客户端，在 `args` 末尾加上 `"--shell", "search-fetch"`。见 [API 参考](../reference/api.md#search--fetch-外壳)。
 
 ## DeepSeek Harness
 

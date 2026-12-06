@@ -25,6 +25,8 @@ resourcify 注册表的标准 MCP 服务，stdio 传输。提供索引发现、�
 | 工具 | `view` | 按当前关系组装容器视图，并按日期过滤有效性 |
 | 工具 | `current-value` | 指定日期的本地事实；不调用远程提供方 |
 
+加上 `--shell search-fetch` 时只暴露 `search` 与 `fetch` 两个工具，供只接受这两个工具的客户端接入。`search` 是 `find`，`fetch` 是 `get`，挂载范围照常生效；结果的 `url` 是带指纹的 `ref://` 引用。见 [API 参考](../../../docs/reference/api.md#search--fetch-外壳)。
+
 发现依靠索引而不是资源列表：客户端读取索引文件，在其中检索得到 id，再读取资源。索引列表与读取遵守挂载范围；本地事实只在证据资源可访问时返回。
 
 ## 实现

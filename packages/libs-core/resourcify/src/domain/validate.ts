@@ -6,7 +6,7 @@
  */
 import { type Kinds } from './kind.js';
 import { isProvenance, type Entry } from './entry.js';
-import { locatorProblem, unitLocators } from './fields.js';
+import { hasContent, locatorProblem, unitDeclarations } from './fields.js';
 
 export interface Finding {
   check: string;
@@ -22,7 +22,7 @@ export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry
   if (!spec) return [{ check: 'V00', severity: 'error', message: `'${kind}' 未在 kinds.json 中声明` }];
 
   // V01，位置冲突。同一批中 key 重复说明段位不足，需补充缺少的段，不应以哈希作为补救手段。
-  const scheme = unitLocators(kinds.toJSON()).get(kind);
+  const { locator: scheme, content } = unitDeclarations(kinds.toJSON()).get(kind) ?? {};
   const seen = new Map<string, Entry>();
   for (const e of entries) {
     const first = seen.get(e.key);
@@ -82,6 +82,8 @@ export function validateKind(kinds: Kinds, kind: string, entries: readonly Entry
         if (p) out.push({ check: 'V08', severity: 'error', key: e.key, id: e.id, message: `sources[].locator 不符合 ${scheme}：${p}` });
       }
     }
+    // V09，内容位置。字段声明了 content 时，单元必须在那个位置上有值：描述告诉 Agent 去那里取，那里却是空的。
+    if (content && !hasContent(e, content)) out.push({ check: 'V09', severity: 'error', key: e.key, id: e.id, message: `${content} 没有值，而字段声明内容在这里` });
   }
   return out;
 }
