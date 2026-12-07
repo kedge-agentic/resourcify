@@ -11,7 +11,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Blocked } from '../app/context.js';
 import { parse, type Args, type Command } from './args.js';
-import { cmdCommit, cmdGet, cmdIndexBuild, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
+import { cmdCommit, cmdGet, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
 import { cmdEntry, cmdFindability } from './findability.js';
 import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
 import { cmdServe } from './serve.js';
@@ -33,7 +33,7 @@ const USAGE = `resourcify <命令>
   demo [--lang zh|en] [--name <名称>] [--reset]
                                             创建一份带内容的示范注册表，独立于其他注册表
   describe [--kinds a,b] [--json]           自述：结构、关系、事实库、入口层、覆盖声明与队列
-  add --segment <值> … (--text <正文> | --file <路径>) [--kind note] [--title <标题>]
+  add --segment <值> … (--text <正文> | --file <路径>) [--kind note] [--title <标题>] [--source-kind source]
                                             人工写入一条：先登记不可变的原件，再派生出条目
   retire <id> [--superseded-by <id>] [--basis <理由>]
                                             注销一条条目。仍然按 id 取得到，不再进入索引
@@ -77,12 +77,15 @@ const USAGE = `resourcify <命令>
   nominate --from <候选文件>                 批量提交候选（事实判定规则运行完成后一次提交一批）
   nominate --list | --apply <裁定文件>       事实队列。与内容队列分开，裁定者不同
   changes [--since <日期>]                   变更订阅：新原件、指纹变更或状态变更
-  serve [--port 8787] [--kinds a,b] [--token <t>]
-                                            REST 门面。--kinds 是挂载范围（I7）：
+  serve [--port 8787] [--host 127.0.0.1] [--kinds a,b] [--token <t>]
+                                            REST 门面。--kinds 是挂载范围（I7），给出时不得为空：
                                             不同资源种类可以由不同实例分别提供，不能跨范围访问
   keystat --kind <kind> --sample <候选.json> [--candidate-sep <字符>] …
                                             位置冲突与分隔符统计。确定段位之前先实际统计一遍
   get <id>                                  取得一条条目
+  resolve <ref://kind/id?v=指纹 或 id> … [--as-of <日期>]
+                                            批量读取引用的现状：现行 / 已被取代 / 已注销 / 不存在 / 不在范围。
+                                            有任何一条不是现行或内容已改时退出码 2
 
 全局参数：--registry <名称或路径>
   解析顺序：--registry → $RESOURCIFY_REGISTRY → 当前目录本身 → ./registry → 当前激活的注册表`;
@@ -114,6 +117,7 @@ export const COMMANDS = [
   'index build',
   'keystat',
   'get',
+  'resolve',
   'view',
   'entry',
   'entry find',
@@ -152,6 +156,7 @@ const TABLE: Record<string, Command> = {
   'index build': cmdIndexBuild,
   keystat: cmdKeystat,
   get: cmdGet,
+  resolve: cmdResolve,
   view: cmdView,
   entry: cmdEntry,
   findability: cmdFindability,

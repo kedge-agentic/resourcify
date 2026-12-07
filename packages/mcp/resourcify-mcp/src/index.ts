@@ -57,7 +57,8 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
   // 每次调用重新打开注册表。`commit` 之后不需要重启，下一次调用读取到的即是新内容。
   const open = () => openRegistry(opts.root, { kinds: opts.kinds });
   const openCtx = () => openContext(opts.root);
-  const scope: Scope = opts.kinds?.length ? { kinds: opts.kinds } : {};
+  // 空列表不是「全部」：openRegistry 与提案共用 assertScope，范围为空时启动即报错。
+  const scope: Scope = opts.kinds ? { kinds: opts.kinds } : {};
   const mounted = Object.keys((await open()).mounted);
 
   server.registerResource(
@@ -128,6 +129,18 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
       inputSchema: { containerId: z.string().describe('容器的 id'), asOf },
     },
     async ({ containerId, asOf: at }) => text((await open()).view(containerId, at)),
+  );
+
+  /** 文档保存或显示前，一次核对其中全部引用的现状。 */
+  server.registerTool(
+    'resolve',
+    {
+      title: '引用的现状',
+      description:
+        'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<fingerprint> or a bare id. Every result has one state: current, superseded (follow supersededBy; if successors or cycle is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. pendingSuccessor on a current entry names a successor that is not yet effective. conflict means the entry contradicts another one: report it; winner is only the choice of the configured policy. changed means the content differs from the fingerprint recorded when it was cited: read it again before relying on it. Malformed refs fail the whole call.',
+      inputSchema: { refs: z.array(z.string()).min(1).max(200).describe('引用，ref://<kind>/<id>?v=<指纹> 或单独的 id'), asOf },
+    },
+    async ({ refs, asOf: at }) => text((await open()).resolve(refs, at)),
   );
 
   /** §10.5：需要现行值时查询此处，不修改原条目。材料中的陈述作为带日期的陈述读取。 */

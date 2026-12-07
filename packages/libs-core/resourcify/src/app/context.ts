@@ -12,6 +12,8 @@ export interface Context {
   store: Store;
   kinds: Kinds;
   now(): Date;
+  /** 本上下文已持有写锁。由 `withLock` 设置，嵌套调用的写入用例据此不再重复取锁。 */
+  readonly locked?: boolean;
 }
 
 export async function createContext(store: Store, opts: { now?: () => Date } = {}): Promise<Context> {
@@ -23,6 +25,22 @@ export class Blocked extends Error {
   constructor(message: string, readonly detail?: unknown) {
     super(message);
     this.name = 'Blocked';
+  }
+}
+
+/**
+ * 在写锁内执行一个写入用例。每个写入用例都经由它，不直接调用 `store.lock`。
+ *
+ * 锁不可重入，因此持锁期间调用其他写入用例（例如提案应用时调用 `capture`）必须传入这里给出的
+ * 上下文：它带有 `locked` 标记，嵌套的调用直接执行，不再取锁。
+ */
+export async function withLock<T>(ctx: Context, owner: string, fn: (locked: Context) => Promise<T>): Promise<T> {
+  if (ctx.locked) return fn(ctx);
+  const release = await ctx.store.lock(owner);
+  try {
+    return await fn({ ...ctx, locked: true });
+  } finally {
+    await release();
   }
 }
 

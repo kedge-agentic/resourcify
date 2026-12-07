@@ -66,6 +66,14 @@ resourcify view <container-id> --as-of <date>
 
 Use the returned order, replacement handling, corrections, conflicts, and removal records. Do not interleave children from different versions manually. A date-filtered view does not by itself prove that an earlier revision's original body is retained; verify source versions for historical-text requests.
 
+When a document already cites resources, check all its references in one call before relying on them:
+
+```bash
+resourcify resolve 'ref://<kind>/<id>?v=<fingerprint>' …
+```
+
+Handle each result by its `state`. `superseded`: read the `supersededBy` target; when `successors` is given instead, report it and do not choose one. `retired`: state that no replacement exists. `changed`: the content differs from the cited fingerprint; read it again. `kindMismatch`: report the wrong kind in the reference. Whether to replace a reference in the document is the author's decision.
+
 ## Verify external conclusions when required
 
 Skip external queries for source-text-only tasks unless the scenario explicitly requires them. Otherwise:
@@ -91,4 +99,4 @@ Record the original task, search path, and result for `curate-entry`, excluding 
 
 ## Output
 
-Provide the supported answer with stable resource IDs and readable labels. Distinguish source statements, externally verified conclusions, and unresolved questions. Include relevant dates, source versions, external evidence, replacements, unresolved conflicts, and expired material without a successor. Use IDs as reference anchors; keys, paths, and titles are descriptive only.
+Provide the supported answer with stable resource IDs and readable labels. Distinguish source statements, externally verified conclusions, and unresolved questions. Include relevant dates, source versions, external evidence, replacements, unresolved conflicts, and expired material without a successor. Use IDs as reference anchors; keys, paths, and titles are descriptive only. When the answer is written into a document, cite each resource as `[title](ref://<kind>/<id>?v=<fingerprint>)` with the fingerprint returned by `get`.

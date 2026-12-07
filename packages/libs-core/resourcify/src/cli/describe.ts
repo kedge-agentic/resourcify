@@ -1,7 +1,7 @@
 /** 注册表自述的渲染。结构由 `app/describe.ts` 计算，这一层只负责呈现。 */
 import { describe as describeRegistry, type Description } from '../app/describe.js';
 import { openContext } from '../open.js';
-import { all, one, type Command } from './args.js';
+import { all, kindsFlag, one, type Command } from './args.js';
 
 const fp = (f: Description['kinds'][number]['fingerprint']): string =>
   f === null ? '未声明。各实现会计算出不同的指纹' : 'fields' in f ? f.fields.join(' | ') : `框架不计算（${f.external}）`;
@@ -42,7 +42,7 @@ function render(d: Description): string {
 }
 
 export const cmdDescribe: Command = async (root, a) => {
-  const kinds = all(a, 'kinds').flatMap((v) => v.split(',')).filter(Boolean);
-  const d = await describeRegistry(await openContext(root), kinds.length ? { kinds } : {});
+  const kinds = kindsFlag(a);
+  const d = await describeRegistry(await openContext(root), kinds ? { kinds } : {});
   console.log(one(a, 'json') !== undefined || a.flags.has('json') ? JSON.stringify(d, null, 2) : render(d));
 };

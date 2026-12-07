@@ -1,0 +1,123 @@
+import type { Companion } from './companion.js';
+import type { Entry } from './entry.js';
+
+/**
+ * 文档引用资源的写法，以及按引用读取资源现状的结果形状。
+ *
+ * 一份文档（教案、工单、报告）引用资源时写成 Markdown 链接：
+ *
+ * ```text
+ * [名称](ref://<kind>/<id>?v=<fingerprint>)
+ * ```
+ *
+ * - `id` 是身份，只认它。`kind` 帮助人阅读，也用来核对：与 id 实际所属的 kind 不一致时显式报告。
+ * - `v` 可省略，取引用时的指纹。读取时据此报告「引用之后内容是否改过」。
+ * - 名称是引用时的快照，资源改名后不自动更新；显示时以读取结果的 `title` 为准。
+ */
+
+export interface Ref {
+  kind?: string;
+  id: string;
+  /** 引用时的指纹。 */
+  version?: string;
+}
+
+const SCHEME = 'ref://';
+
+/** 解析 `ref://<kind>/<id>?v=<version>` 或单独的 id。形状不对时返回 null。 */
+export function parseRef(text: string): Ref | null {
+  const s = text.trim();
+  if (!s.startsWith(SCHEME)) return /^[^\s/?#]+$/.test(s) ? { id: s } : null;
+  const [path, query = ''] = s.slice(SCHEME.length).split('?', 2);
+  const parts = path.split('/');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const version = new URLSearchParams(query).get('v');
+  return { kind: decodeURIComponent(parts[0]), id: decodeURIComponent(parts[1]), ...(version ? { version } : {}) };
+}
+
+/** `ref://<kind>/<id>`，给出 version 时带 `?v=`。 */
+export function formatRef(ref: Required<Pick<Ref, 'kind' | 'id'>> & Pick<Ref, 'version'>): string {
+  const base = `${SCHEME}${encodeURIComponent(ref.kind)}/${encodeURIComponent(ref.id)}`;
+  return ref.version ? `${base}?v=${encodeURIComponent(ref.version)}` : base;
+}
+
+/** Markdown 链接 `[名称](ref://…)`。名称中的 `\`、`[`、`]` 转义。 */
+export function formatRefLink(name: string, ref: Required<Pick<Ref, 'kind' | 'id'>> & Pick<Ref, 'version'>): string {
+  return `[${name.replace(/[\\[\]]/g, (c) => `\\${c}`)}](${formatRef(ref)})`;
+}
+
+/**
+ * 一条引用的现状。五种状态互斥，判断规则与现行视图（S4）相同：
+ *
+ * | state | 含义 | 附带 |
+ * |---|---|---|
+ * | `current` | 在查询日期现行 | 继任者尚未生效时 `pendingSuccessor` |
+ * | `superseded` | 已被取代 | `supersededBy`：取代链上在查询日期已生效的最后一条；多个继任者时为 `successors`，成环时为 `cycle`，均不择一 |
+ * | `retired` | 已注销或已过期，没有可用的替代 | |
+ * | `not-found` | 本注册表中没有这个 id | |
+ * | `out-of-scope` | id 的前缀属于已声明、但不在当前挂载范围的 kind | `kind` |
+ *
+ * 状态之外还要看两个字段：`conflict`（S2，未裁定时调用方不得自行选择）与 `changed`（引用之后内容改过）。
+ */
+export type RefState = 'current' | 'superseded' | 'retired' | 'not-found' | 'out-of-scope';
+
+export interface ResolvedRef {
+  /** 原样带回的输入，便于调用方对应。 */
+  ref: string;
+  id: string;
+  state: RefState;
+  kind?: string;
+  title?: string;
+  fingerprint?: string;
+  /** 引用给出了 version，且与当前指纹不同。 */
+  changed?: true;
+  supersededBy?: string;
+  /** `supersededBy` 不在当前挂载范围，读取它需要另一个实例。 */
+  successorOutOfScope?: true;
+  /** 已登记继任者，但在查询日期尚未生效。在那之前本条仍是现行。 */
+  pendingSuccessor?: string;
+  successors?: string[];
+  /** 取代链成环（存量数据错误），没有可用的继任者。 */
+  cycle?: true;
+  /** 与其他条目冲突。`resolvedBy: policy` 时 `winner` 是按策略选中的那一条；没有 `resolvedBy` 时未裁定，不得自行选择。 */
+  conflict?: { with: string[]; resolvedBy?: 'policy'; winner?: string };
+  /** 引用写的 kind 与 id 实际所属的 kind 不同。值为实际的 kind。 */
+  kindMismatch?: string;
+  /** 本条在查询日期尚未生效。 */
+  notYetEffective?: true;
+}
+
+/**
+ * 由条目、伴随信息与取代链上各条目的伴随信息得出状态。`lookup` 返回范围内的条目及其在查询日期的伴随信息，
+ * 范围外返回 undefined。与 `currentView` 的选择规则一致：沿链取已生效的最后一条。
+ */
+export function refStateOf(
+  base: ResolvedRef,
+  c: Companion,
+  lookup: (id: string) => { entry: Entry; companion: Companion } | undefined,
+): ResolvedRef {
+  const out: ResolvedRef = { ...base };
+  if (c.conflictsWith?.length) {
+    const winner = c.policyWinner ?? (c.supersededByPolicy ? base.id : undefined);
+    out.conflict = { with: c.conflictsWith, ...(c.resolvedBy ? { resolvedBy: c.resolvedBy } : {}), ...(winner ? { winner } : {}) };
+  }
+  if (c.ambiguousSuccessors?.length) return { ...out, state: 'superseded', successors: c.ambiguousSuccessors };
+  const s = c.supersededBy;
+  if (s?.cycle) return { ...out, state: 'superseded', cycle: true };
+  if (s?.ambiguous?.length) return { ...out, state: 'superseded', successors: s.ambiguous };
+  if (s) {
+    let chosen: string | undefined;
+    for (const id of s.chain) {
+      const t = lookup(id);
+      if (!t) return { ...out, state: 'superseded', supersededBy: id, successorOutOfScope: true };
+      if (t.companion.notYetEffective) break;
+      chosen = id;
+    }
+    // 继任者都未生效：与现行视图一致，本条仍是现行，即使注销标记已经写入。
+    if (!chosen) return { ...out, state: 'current', pendingSuccessor: s.chain[0] };
+    const target = lookup(chosen)!;
+    if (target.companion.retiredWithoutSuccessor) return { ...out, state: 'retired' };
+    return { ...out, state: 'superseded', supersededBy: chosen };
+  }
+  return c.retiredWithoutSuccessor || c.status === 'retired' ? { ...out, state: 'retired' } : out;
+}

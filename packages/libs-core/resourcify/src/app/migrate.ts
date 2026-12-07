@@ -13,7 +13,7 @@ import type { Entry } from '../domain/entry.js';
 import type { ChangeMode } from '../domain/proposal.js';
 import { kindsTouched } from './apply.js';
 import { listProposals, supersedeProposals } from './proposal.js';
-import { Blocked, type Context } from './context.js';
+import { Blocked, withLock, type Context } from './context.js';
 
 export interface DeclareResult {
   kind: string;
@@ -26,7 +26,11 @@ export interface DeclareResult {
  *
  * 它不触碰任何数据，因此不需要计划：没有条目属于一种尚未存在的资源。
  */
-export async function declareKind(ctx: Context, kind: string, spec: KindSpec): Promise<DeclareResult> {
+export function declareKind(ctx: Context, kind: string, spec: KindSpec): Promise<DeclareResult> {
+  return withLock(ctx, 'declare-kind', (locked) => declareKindLocked(locked, kind, spec));
+}
+
+async function declareKindLocked(ctx: Context, kind: string, spec: KindSpec): Promise<DeclareResult> {
   const existing = await ctx.store.kinds();
   const clash = conflictsWith(kind, spec, existing);
   if (clash) throw new Error(clash);
@@ -163,8 +167,7 @@ export interface MigrateResult {
  */
 export async function applyMigration(ctx: Context, plan: MigrationPlan): Promise<MigrateResult> {
   if (plan.blocked) throw new Blocked(`不能应用这次迁移：${plan.blocked}`);
-  const release = await ctx.store.lock('migrate');
-  try {
+  return withLock(ctx, 'migrate', async (ctx) => {
     const declared = await ctx.store.kinds();
     // 取得锁之后重新比对基线：计划与应用之间可能新增了条目，也可能有人改过声明。
     const now = baselineOf(declared[plan.kind] ?? ({} as KindSpec), await ctx.store.entries(plan.kind).read());
@@ -196,7 +199,5 @@ export async function applyMigration(ctx: Context, plan: MigrationPlan): Promise
     const superseded = plan.supersedes.length ? await supersedeProposals(ctx, { reason: `'${plan.kind}' 的类型声明已变更，依据旧声明写出的提案需要重新生成。`, ids: plan.supersedes }) : 0;
     const decision = await ctx.store.decision(`migrate-${plan.kind}`, plan, ctx.now().toISOString());
     return { plan, rewritten: plan.rekey.length || plan.refingerprint ? rewritten.length : 0, superseded, decision };
-  } finally {
-    await release();
-  }
+  });
 }

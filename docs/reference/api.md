@@ -4,17 +4,17 @@
 
 ## REST
 
-`resourcify serve` 启动。指定 `--token` 时所有请求需要 `Authorization: Bearer <token>`，否则返回 401。`asOf` 参数必须是合法的 `YYYY-MM-DD`，否则返回 400。
+`resourcify serve` 启动。给出 `--kinds` 但其中没有任何 kind 时启动失败，空列表不表示「全部」。指定 `--token` 时所有请求需要 `Authorization: Bearer <token>`，否则返回 401。`asOf` 参数必须是合法的 `YYYY-MM-DD`，否则返回 400。
 
 | 接口 | 返回 |
 |---|---|
 | `GET /kinds` | `{ root, mounted: { [kind]: KindSpec }, count }` |
 | `GET /entries/<id>` | `{ entry, companion }`；未命中时 404，正文为 `{ result: "not-found" }` 或 `{ result: "out-of-scope", kind }` |
-| `GET /keys/<key>` | 同上，按位置查询 |
-| `GET /entries?kind=&keyPrefix=&limit=&cursor=` | `{ entries: [{ id, key, kind, title, fingerprint }], nextCursor }`，`limit` 上限 1000 |
+| `GET /keys/<key>?kind=<kind>` | `{ entry, companion }`，按位置查询。`kind` 必填，缺少时 400：key 只在 kind 内唯一。未命中时 404，正文为 `{ result: "not-found", kind, key }`；`kind` 已声明但不在挂载范围内时为 `{ result: "out-of-scope", kind, key }` |
+| `GET /entries?kind=&keyPrefix=&limit=&cursor=` | `{ entries: [{ id, key, kind, title, fingerprint }], nextCursor }`，按 kind 再按 key 排序；`nextCursor` 形如 `<kind>/<key>`；`limit` 为正整数，上限 1000，不合法时 400 |
 | `GET /containers/<id>/view?asOf=` | 现行视图 `{ container, asOf, items, removed }` |
 | `GET /find?q=` | 命中时 200，返回 `{ via, candidates }`；`not-covered` 时 400，正文 `{ code: "NOT_COVERED", result, because }`；`not-found` 时 404，正文含 `empty` |
-| `POST /fingerprints` `{ "ids": [] }` | `{ results: [{ id, fingerprint, status, supersededBy } \| { result, id }] }` |
+| `POST /resolve` `{ "refs": [], "asOf"? }` | `{ results: ResolvedRef[] }`，每条引用一个结果，顺序与输入相同。`refs` 的每一项是 `ref://<kind>/<id>?v=<指纹>` 或单独的 id。状态见[引用](protocol.md#引用)。请求体形状不对，或任一引用形状不对时 400 |
 | `GET /index/<kind>` | `{ kind, files }`；范围外的 kind 返回 404 |
 | `GET /index/<kind>/<路径>.tsv` | 索引文件正文，`text/tab-separated-values` |
 | `GET /changes?since=` | `{ changes: Change[] }`，只含挂载范围内的 kind |
@@ -42,6 +42,7 @@
 | 资源模板 | `resource://{kind}/{id}` | 条目与伴随信息；kind 与条目不符时报错 |
 | 工具 | `find` `{ purpose }` | 候选 id 或带类型的空结果 |
 | 工具 | `view` `{ containerId, asOf? }` | 现行视图 |
+| 工具 | `resolve` `{ refs, asOf? }` | 每条引用的现状，同 `POST /resolve` |
 | 工具 | `current-value` `{ subject, attribute, asOf? }` | 事实现行值或 `{ result: "not-found" }` |
 | 工具 | `describe` | 注册表自述，遵守挂载范围 |
 | 工具 | `audit` | 定期审计 |
@@ -51,13 +52,14 @@
 
 ## DeepSeek Harness
 
-`@kedge-agentic/dsh-resourcify` 注册五个工具：
+`@kedge-agentic/dsh-resourcify` 注册十一个工具：
 
 | 工具 | 参数 | 返回 |
 |---|---|---|
 | `resourcify_find` | `purpose` | 同 `find` |
 | `resourcify_get` | `id` | 条目与伴随信息，或 `not-found` / `out-of-scope` |
 | `resourcify_view` | `containerId`, `asOf?` | 现行视图 |
+| `resourcify_resolve` | `refs[]`, `asOf?` | 每条引用的现状，同 `POST /resolve` |
 | `resourcify_current_value` | `subject`, `attribute`, `asOf?` | 事实现行值或 `not-found` |
 | `resourcify_nominate` | `nominations[]` | `{ accepted, queued }`；候选不合法或不在范围内时报错 |
 | `resourcify_describe` | 无 | 注册表自述，遵守挂载范围 |
@@ -78,6 +80,7 @@ reg.entries                                   // 挂载范围内的全部条目
 reg.mounted                                   // { [kind]: KindSpec }
 reg.evidenceIds                               // 范围内的 id 集合
 reg.get(id)                                   // { entry, companion } | Unreachable
+reg.getByKey(kind, key)                       // { entry, companion } | UnreachableKey；key 只在 kind 内唯一
 reg.view(id, asOf?)                           // CurrentView | Unreachable
 await reg.find(purpose, { log })              // FindResult；log 为 true 时记录未命中
 await reg.indexFiles(kind)                    // string[] | null（范围外）

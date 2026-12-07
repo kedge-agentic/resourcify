@@ -7,6 +7,7 @@
  * 而这件事没有任何检查会报告，只有 §11.4 的评估集能够发现。
  */
 import type { Entry, Provenance } from './entry.js';
+import type { Status } from './companion.js';
 
 export interface Alias {
   /** 任务的用词（使用者的原话）。 */
@@ -93,11 +94,14 @@ export interface FindResult {
  * 从任务的用词出发查找候选 id。四条路径按代价排序：场景入口、别名、轴、直接扫描索引。
  * 索引匹配的是材料的用词，而查询携带的是任务的用词，因此扫描索引是最后一条路径，不是第一条。
  */
-export function find(purpose: string, layer: EntryLayer, all: readonly Entry[], coverage: Coverage): FindResult {
+export function find(purpose: string, layer: EntryLayer, all: readonly Entry[], coverage: Coverage, status: Readonly<Record<string, Status>> = {}): FindResult {
   const byId = new Map(all.map((e) => [e.id, e]));
   const brief = (ids: readonly string[]): FindResult['candidates'] =>
     ids.map((id) => byId.get(id)).filter((e): e is Entry => !!e).map((e) => ({ id: e.id, key: e.key, title: e.title }));
-  const matching = (w: string) => all.filter((e) => e.key.includes(w) || e.title.includes(w)).map((e) => ({ id: e.id, key: e.key, title: e.title }));
+  // 按材料用词扫描时只看现行条目，与索引一致：已注销的条目仍可按 id 取得，但不应在探索中被遇到。
+  // 场景入口与轴是人工采纳的指向，按原样返回。
+  const searchable = all.filter((e) => status[e.id] !== 'retired');
+  const matching = (w: string) => searchable.filter((e) => e.key.includes(w) || e.title.includes(w)).map((e) => ({ id: e.id, key: e.key, title: e.title }));
 
   const ep = bestMatch(layer.entrypoints, (x) => x.scenario, purpose);
   if (ep) {
@@ -150,7 +154,7 @@ const WRONGLY_NOT_COVERED = '误判为不覆盖';
  * 一条已知的局限：评估使用场景表的原文查询，而覆盖声明的匹配先精确匹配，因此「覆盖的被
  * 误判为不覆盖」这一半在评估中几乎不会触发。它在真实使用中触发。
  */
-export function evaluate(coverage: Coverage, layer: EntryLayer, all: readonly Entry[]): EvalResult {
+export function evaluate(coverage: Coverage, layer: EntryLayer, all: readonly Entry[], status: Readonly<Record<string, Status>> = {}): EvalResult {
   const rows: EvalResult['rows'] = [];
   const narrowing: number[] = [];
   const steps: number[] = [];
@@ -158,7 +162,7 @@ export function evaluate(coverage: Coverage, layer: EntryLayer, all: readonly En
   const notCovered = { total: 0, correct: 0 };
 
   for (const s of coverage.scenarios) {
-    const r = find(s.scenario, layer, all, coverage);
+    const r = find(s.scenario, layer, all, coverage, status);
     if (s.covered) {
       covered.total += 1;
       const expected = s.expectedIds ?? [];

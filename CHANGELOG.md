@@ -18,6 +18,51 @@
 
 指纹算法的版本记录在注册表清单的 `fingerprintVersion` 中，不写进指纹的值。值上的版本前缀要与迁移命令、旧格式读取策略、`external` 指纹的处理一并落地，不单独引入。
 
+## 未发布
+
+### 破坏性变更
+
+- REST `POST /fingerprints` 由 `POST /resolve` 替代：请求体为 `{ refs, asOf? }`，每条引用返回五种状态之一（`current`、`superseded`、`retired`、`not-found`、`out-of-scope`），内容在引用之后改过时带 `changed`。见 [protocol.md 的「引用」](docs/reference/protocol.md#引用)。
+- REST `GET /keys/<key>` 必须带 `?kind=<kind>`，缺少时返回 400。key 只在 kind 内唯一。未命中的正文改为 `{ result, kind, key }`，范围外的 kind 返回 `out-of-scope`。新增库 API `Registry.getByKey(kind, key)`。
+- REST `GET /entries` 按 kind 再按 key 排序，`nextCursor` 改为 `<kind>/<key>`；`limit` 不合法时返回 400。
+- 给出挂载范围但为空列表（如 `--kinds ,`）时报错，不再当作「全部」。影响 `openRegistry`、`propose`、`listProposals`、CLI 的 `--kinds`、REST 与 MCP 服务。
+- `CompanionContext` 的 `byKey` 改为 `entries`（`indexEntries` 的结果）与 `containerKinds`；`directChildren` 增加第三个参数 `containerKinds`。祖先继承与直接下级只在容器 kind（段位是本 kind 段位真前缀的 kind，以及本 kind）中按「kind + key」查找。
+- `Closure` 增加 `ambiguous`；`Supersession` 增加 `cycle`、`ambiguous`。环不再静默截断，同一条目的多个继任者不再取最后一条。伴随信息增加 `ambiguousSuccessors`、`policyWinner`，视图条目增加 `alsoReplaces`。
+- `latest-effective` 按查询日期已生效各方的生效日期选出一条；缺少日期或并列时不选择。此前两侧都标注为策略选中。
+- 现行视图中，继任者在查询日期尚未生效时显示原条目，此前原条目被移除。
+- `decide` 的第六个参数改为 `{ at?, mintedIds? }`；`Decision` 增加 `id`。`supersededBy` 拒绝不存在的目标、成环与第二个继任者；新批内的位置冲突只接受 `skip`，不再按 key 回查注册表。
+- `Reconciliation` 增加 `kept`；`reconcile` 增加第四个参数 `keep`。`Marks` 增加 `kept`。
+- `marks.kept[id]` 增加 `staging`，`PendingFile` 增加 `stagedFingerprint`。keep 只对裁定时那一批 staging 有效；没有 `staging` 的旧 keep 视为已失效，对应条目重新进入队列。旧批位置冲突上的 keep 要求同一份裁定注销其余各条。
+- `SourceAddResult` 的 `existing` 分支增加 `edges`。
+- `find` 与 `evaluate` 增加可选参数 `status`：按材料用词扫描时跳过已注销条目。
+- 删除未使用的导出 `PROVENANCE_VALUES`。
+- `Companion.resolvedBy` 只有 `policy` 一个取值。代码从未写入 `human`：人工裁定的方式是建立 `supersededBy` 关系或注销其中一条，裁定之后冲突不再存在。
+
+### 引用
+
+- 文档引用资源的写法定为 `[名称](ref://<kind>/<id>?v=<指纹>)`，新增 `parseRef`、`formatRef`、`formatRefLink`。
+- 新增 `Registry.resolve`，在 CLI（`resourcify resolve`）、REST（`POST /resolve`）、MCP（`resolve`）、dsh（`resourcify_resolve`）上提供，用于一次核对一份文档中的全部引用。
+- `resolve` 与现行视图使用同一组规则：只把查询日期已生效的继任者当作取代（尚未生效时本条仍为 `current`，带 `pendingSuccessor`）；生效期已过且没有替代时为 `retired`；冲突带 `conflict`（对端、是否按策略裁定、选中者）；继任者不在挂载范围时带 `successorOutOfScope`。`asOf` 写法不对时整次调用失败。
+- `explore` skill 说明如何核对已有引用、如何在文档中写引用。
+
+### 修正
+
+- `connect` 从源码仓库运行时打印本仓库构建产物的路径（MCP 用 `node <路径>`，dsh 用 `link:<路径>`）。包尚未发布到 npm，此前打印的 `npx` 命令照做会失败。
+- README 重写：先说明解决的问题与示范，再给接入方式与概念。快速上手改为从源码安装，示范命令带 `--lang`。旧引用的 id 从 `resourcify changes` 中取。
+- `keep` 保留为现行条目：此后对账把它原样带入，不再判为无法配对，提交时不丢失。
+- 受阻轮次记下的 key → id 只保存新增条目，恢复时跳过已登记与已注销的 id。已注销的 id 不再带着新内容复活。
+- 文件写入改为临时文件加 rename；条目与索引目录先完整写入再切换，切换中断时读者读取上一份完整内容。`commit` 按「变更记录（带批次标识）→ 条目 → 闭包 → 清空 minted」的顺序执行，中途失败时重新执行即可恢复，变更记录不重复。
+- 所有写入用例在写锁内执行（`withLock`）。接管失效锁时先取得 `_lock.takeover`，并核对锁文件仍是判定失效的那一把，不会删除别人刚取得的锁。
+- `reconcile --apply` 的注销与取代、`source add --supersedes` 都写入 `status` 变更记录。
+- `source add --supersedes` 先写状态再建索引，被取代的旧版不进入索引。
+- 注销与取代的五条写入路径（`source add --supersedes`、`reconcile --apply`、`retire`、提案的 `supersede`、`add` 改写）统一写入 `status` 变更记录并重建已有的索引。此前提案的 `supersede` 与 `add` 改写不写变更记录、不刷新索引，`reconcile --apply` 不刷新索引。
+- `add` 改写时，原件仍被另一条条目引用则不取代它；取代关系在写入条目之前核对，不会给同一份原件第二个继任者，也不会成环。
+- `source add` 中途失败后用同一输入重试，补齐缺少的取代关系、注销状态、变更记录与索引。此前重试直接返回「已登记」，缺少的部分不会再补上。
+- 变更记录末尾不完整的一行（追加时崩溃）在读取时被忽略，下一次追加前截掉；中间行损坏仍然报错。此前一行残缺会使所有提交与变更查询失败。
+- 写锁的创建改为先写临时文件再 `link`，读者不会看到空的锁文件；空的或不完整的锁文件视为被持有。释放、接管与清理接管标记都先改名再核对内容，不删除其他写入者的锁。
+- 条目目录与索引目录整体替换时，并发读取前后比对目录 inode，遇到 ENOENT 或目录被换掉时重读，不再报错，也不会读到两个版本混在一起的内容。
+- `connect` 打印的命令按 shell 规则给每个参数加单引号，dsh 配置中的 `registry` 写成带引号的字符串。路径含空格或单引号时照做不再失败。
+
 ## 0.1.0
 
 首次发布。

@@ -5,7 +5,7 @@
 import type { Entry, Provenance } from '../domain/entry.js';
 import { affectedNames, assertFact, currentValue, type Fact } from '../domain/facts.js';
 import { isNomination, sortNominations, sweepMentions, type Change, type Nominated } from '../domain/support.js';
-import { allEntries, allIds, day, stamp, type Context } from './context.js';
+import { allEntries, allIds, day, stamp, withLock, type Context } from './context.js';
 
 export const listFacts = async (ctx: Context, subject?: string): Promise<Fact[]> => (await ctx.store.kg.read()).facts.filter((f) => !subject || f.subject === subject);
 
@@ -22,7 +22,11 @@ export interface AssertInput {
 }
 
 /** 登记事实。只有设立性的 kind 可以登记；证据必须是一条已登记的条目。 */
-export async function assertFactFor(ctx: Context, input: AssertInput): Promise<{ fact: Fact; retired: Fact[] }> {
+export function assertFactFor(ctx: Context, input: AssertInput): Promise<{ fact: Fact; retired: Fact[] }> {
+  return withLock(ctx, 'kg assert', (locked) => assertFactForLocked(locked, input));
+}
+
+async function assertFactForLocked(ctx: Context, input: AssertInput): Promise<{ fact: Fact; retired: Fact[] }> {
   const declared = ctx.kinds.assertsOf(input.kind);
   if (!declared.includes(input.attribute)) {
     throw new Error(
@@ -46,7 +50,11 @@ export interface SweepResult {
 }
 
 /** 反查提及，产出警示候选而不是警示。姓名匹配只能产生候选。 */
-export async function sweep(ctx: Context, subject: string, attribute: string): Promise<SweepResult> {
+export function sweep(ctx: Context, subject: string, attribute: string): Promise<SweepResult> {
+  return withLock(ctx, 'kg sweep', (locked) => sweepLocked(locked, subject, attribute));
+}
+
+async function sweepLocked(ctx: Context, subject: string, attribute: string): Promise<SweepResult> {
   const scope = ctx.kinds.mentionKindsFor(attribute);
   if (!scope.length) throw new Error(`没有任何 kind 声明 mentions: ["${attribute}"]，反查范围为空。该范围由人工设定，设定过窄会漏报。`);
   const kg = await ctx.store.kg.read();
@@ -80,7 +88,11 @@ export async function sweep(ctx: Context, subject: string, attribute: string): P
 }
 
 /** 候选入口。调用方先用 `isNomination` 校验形状；这里只负责排队。 */
-export async function enqueueNominations(ctx: Context, items: readonly Omit<Nominated, 'at'>[]): Promise<{ accepted: number; queued: number }> {
+export function enqueueNominations(ctx: Context, items: readonly Omit<Nominated, 'at'>[]): Promise<{ accepted: number; queued: number }> {
+  return withLock(ctx, 'nominate', (locked) => enqueueNominationsLocked(locked, items));
+}
+
+async function enqueueNominationsLocked(ctx: Context, items: readonly Omit<Nominated, 'at'>[]): Promise<{ accepted: number; queued: number }> {
   const at = stamp(ctx);
   const queue = [...(await ctx.store.factQueue.read()), ...items.map((x) => ({ n: x.n, basis: x.basis, provenance: x.provenance, evidence: x.evidence, at }))];
   await ctx.store.factQueue.write(queue);
@@ -97,7 +109,11 @@ export interface FactDecisions {
 }
 
 /** 事实负责人裁定。条目正文不作修改，指纹不变，对账不受影响。 */
-export async function applyFactDecisions(ctx: Context, adj: FactDecisions): Promise<{ accepted: number; rejected: number; remaining: number }> {
+export function applyFactDecisions(ctx: Context, adj: FactDecisions): Promise<{ accepted: number; rejected: number; remaining: number }> {
+  return withLock(ctx, 'nominate --apply', (locked) => applyFactDecisionsLocked(locked, adj));
+}
+
+async function applyFactDecisionsLocked(ctx: Context, adj: FactDecisions): Promise<{ accepted: number; rejected: number; remaining: number }> {
   if (!adj.by) throw new Error('裁定文件缺少 `by` 字段。每次 apply 需要保留记录。');
   const q = await factQueue(ctx);
   const kg = await ctx.store.kg.read();

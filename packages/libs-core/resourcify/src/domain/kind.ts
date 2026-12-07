@@ -16,7 +16,7 @@
 export type Segment = string | number | null | undefined;
 
 export interface StructuralPosition {
-  /** 各段的名称，按顺序排列。只用于报错与文档，不参与拼接。 */
+  /** 各段的名称，按顺序排列。不参与拼接；用于报错、文档，以及判断哪些 kind 互为容器（`containerKinds`）。 */
   segments: readonly string[];
   /** 末段是否可选（例如练习册的「小问」）。 */
   lastOptional?: boolean;
@@ -54,7 +54,7 @@ export interface KindSpec {
 export const KEY_SEPARATOR = '/';
 const PREFIX_RE = /^[a-z][a-z0-9]*$/;
 
-/** 框架保留的前缀。事实、实体与提案的 id 同样一次生成、永不复用，但它们不是资源，不进入 kinds.json。 */
+/** 框架保留的前缀（`fact`、`ent`、`prop`）。事实、实体与提案的 id 同样一次生成、永不复用，但它们不是资源，不进入 kinds.json。 */
 export const RESERVED_PREFIXES: Readonly<Record<string, string>> = { fact: 'kg-fact', ent: 'kg-entity', prop: 'proposal' };
 
 export interface MintOptions {
@@ -120,6 +120,25 @@ export class Kinds {
   kindOf(id: string): string | undefined {
     for (const [kind, s] of this.specs) if (id.startsWith(`${s.prefix}_`)) return kind;
     return undefined;
+  }
+
+  /**
+   * 哪几种资源可以作为 `kind` 的容器：它本身，以及段位是其段位真前缀的 kind
+   * （例如段位为「流程 / 阶段」的 kind 是「流程 / 阶段 / 步」的容器）。
+   *
+   * key 只在 kind 内唯一。祖先继承与直接下级都按「容器 kind + key」查找，因此另一种资源
+   * 恰好占用了同一个 key 时，它的取代关系不会被继承，它也不会出现在容器的视图中。
+   */
+  containerKinds(kind: string): string[] {
+    const own = this.specs.get(kind)?.position?.segments;
+    const out = [kind];
+    if (!own) return out;
+    for (const [k, s] of this.specs) {
+      const segs = s.position?.segments;
+      if (k === kind || !segs || segs.length >= own.length) continue;
+      if (segs.every((name, i) => name === own[i])) out.push(k);
+    }
+    return out;
   }
 
   private describe(): string {

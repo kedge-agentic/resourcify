@@ -34,3 +34,14 @@ export function need(a: Args, name: string): string {
 
 /** 命令处理器：返回退出码，未返回时为 0。需要人工裁定的情况抛出 `Blocked`（退出码 2），其余错误抛出 `Error`（退出码 1）。 */
 export type Command = (root: string, a: Args) => Promise<number | void>;
+
+/**
+ * `--kinds a,b`（可重复）。未给出时返回 `undefined`，表示挂载全部；给出但解析为空时报错：
+ * 空列表不是「全部」。
+ */
+export function kindsFlag(a: Args): string[] | undefined {
+  if (!a.flags.has('kinds')) return undefined;
+  const kinds = all(a, 'kinds').flatMap((v) => v.split(',')).map((x) => x.trim()).filter(Boolean);
+  if (!kinds.length) throw new Error('挂载范围为空：--kinds 给出了参数，但没有任何 kind。不指定 --kinds 表示挂载全部。');
+  return kinds;
+}

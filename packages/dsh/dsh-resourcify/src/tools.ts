@@ -38,6 +38,7 @@ export const TOOL_NAMES = [
   'resourcify_find',
   'resourcify_get',
   'resourcify_view',
+  'resourcify_resolve',
   'resourcify_current_value',
   'resourcify_nominate',
   'resourcify_describe',
@@ -81,6 +82,24 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     output: OUTPUT,
     async execute(args) {
       return json((await open()).get(args.id));
+    },
+  }));
+
+  ctx.tools.register(defineTool({
+    name: 'resourcify_resolve',
+    description:
+      'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<fingerprint> or a bare id. '
+      + 'Every result has one state: current, superseded (follow supersededBy; if successors or cycle is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. '
+      + '`pendingSuccessor` on a current entry names a successor that is not yet effective. `conflict` means the entry contradicts another one: report it; `winner` is only the choice of the configured policy. '
+      + '`changed` means the content differs from the fingerprint recorded when it was cited: read it again before relying on it.',
+    parameters: {
+      refs: { type: 'array', required: true, description: 'ref://<kind>/<id>?v=<fingerprint> or bare ids.', items: { type: 'string' } },
+      asOf: { type: 'string', description: 'YYYY-MM-DD; defaults to today.' },
+    },
+    output: OUTPUT,
+    async execute(args) {
+      if (!args.refs.length || !args.refs.every((r) => typeof r === 'string')) throw new Error('refs must be a non-empty array of strings.');
+      return json((await open()).resolve(args.refs as string[], checkAsOf(args.asOf)));
     },
   }));
 

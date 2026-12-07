@@ -17,7 +17,7 @@ for (const file of walk(process.cwd())) {
   const text = readFileSync(file, 'utf8');
   for (const m of text.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
     let target = m[1];
-    if (/^(https?:|mailto:|#)/.test(target)) continue;
+    if (/^(https?:|mailto:|ref:|#)/.test(target)) continue; // ref:// 是文档引用资源的写法，不是文件链接
     target = target.split('#')[0];
     if (!target) continue;
     if (!existsSync(normalize(join(dirname(file), decodeURIComponent(target))))) bad.push(`${file}: ${target}`);

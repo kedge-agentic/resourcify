@@ -14,7 +14,7 @@
  * 代价是关系数量增长到重算成本不可接受时需要重新处理；目前 book-mcp 全库有 1,628 条关系。
  */
 import { KEY_SEPARATOR } from './kind.js';
-import type { Entry, Provenance } from './entry.js';
+import { compareKey, type Entry, type EntryIndex, type Provenance } from './entry.js';
 
 /** 三种时效关系。取代与更正必须分开，因为动作不同：整条替换与局部覆盖。 */
 export type RelationType = 'supersededBy' | 'correctedBy' | 'conflictsWith';
@@ -44,6 +44,20 @@ export type Status = 'active' | 'retired';
 export interface Marks {
   status?: Record<string, Status>;
   advisory?: Advisory[];
+  /**
+   * 裁定为 `keep` 的条目：保留为现行条目。新批中找不到它的位置时，对账把它原样带入，
+   * 不再判为无法配对。理由与裁定人一并保存。
+   */
+  /** 裁定为 keep 的条目。`staging` 是裁定时那一批的 staging 指纹，keep 只对这一批有效。 */
+  kept?: Record<string, { reason: string; by?: string; at?: string; staging?: string }>;
+}
+
+/** 取代链。`cycle` 表示链成环；`ambiguous` 表示链在某一处有多个继任者，在那里停下。两者都需要人工裁定。 */
+export interface Supersession {
+  target: string;
+  chain: string[];
+  cycle?: true;
+  ambiguous?: string[];
 }
 
 /** 随条目一起返回的信息。不得要求调用方另行发起请求。 */
@@ -52,13 +66,18 @@ export interface Companion {
   /** 在查询日期尚未生效。 */
   notYetEffective?: true;
   validity?: unknown;
-  /** S1，前向必达。`target` 已是闭包末端（S3），`chain` 是完整链。 */
-  supersededBy?: { target: string; chain: string[]; inherited?: { via: string } };
+  /** S1，前向必达。`target` 已是闭包末端（S3），`chain` 是完整链。成环或有歧义时显式标出。 */
+  supersededBy?: Supersession & { inherited?: { via: string } };
+  /** 同一条目有多个直接继任者（存量数据中的错误）。不择一，全部列出，等待人工裁定。 */
+  ambiguousSuccessors?: string[];
   correctedBy?: string[];
   /** S2，冲突必须显式报告。未裁定时 `resolvedBy` 缺失，调用方不得自行选择。 */
   conflictsWith?: string[];
-  resolvedBy?: 'policy' | 'human';
+  resolvedBy?: 'policy';
+  /** 策略选中本条时，被压下的对端。 */
   supersededByPolicy?: string[];
+  /** 策略未选中本条时，选中的那一条。 */
+  policyWinner?: string;
   advisory?: Advisory[];
   /** 已失效且无替代。这是最容易遗漏的一种情况，因为没有任何指针指向它。 */
   retiredWithoutSuccessor?: true;
@@ -68,42 +87,80 @@ export interface Companion {
 
 export interface Closure {
   /** id 到闭包末端与完整链的映射。A→B→C 时，`A` 直接得到 `C`。 */
-  superseded: Record<string, { target: string; chain: string[] }>;
+  superseded: Record<string, Supersession>;
+  /** 有多个直接继任者的条目。不进入 `superseded`：任何一个都不能代替另一个。 */
+  ambiguous: Record<string, string[]>;
   corrected: Record<string, string[]>;
   conflicts: Record<string, string[]>;
 }
 
-export const EMPTY_CLOSURE: Closure = { superseded: {}, corrected: {}, conflicts: {} };
+export const EMPTY_CLOSURE: Closure = { superseded: {}, ambiguous: {}, corrected: {}, conflicts: {} };
 
 /**
  * 计算传递闭包。不得让调用方沿指针逐跳查询：调用方取得第一跳后即会停止。
- * 出现环时停在入口条目并把环记入链尾：环是错误数据，但静默死循环比错误数据严重得多。
+ *
+ * 环与多个继任者都是错误数据，写入路径会拒绝它们（`assertSupersession`）。存量数据中已经
+ * 存在时，这里不静默截断也不择一：环把回到的条目记入链尾并标记 `cycle`，多个继任者全部列出。
  */
 export function buildClosure(relations: readonly Relation[]): Closure {
-  const out: Closure = { superseded: {}, corrected: {}, conflicts: {} };
-  const next = new Map<string, string>();
+  const out: Closure = { superseded: {}, ambiguous: {}, corrected: {}, conflicts: {} };
+  const next = new Map<string, string[]>();
   for (const r of relations) {
-    if (r.type === 'supersededBy') next.set(r.from, r.to);
-    else if (r.type === 'correctedBy') (out.corrected[r.from] ??= []).push(r.to);
+    if (r.type === 'supersededBy') {
+      const list = next.get(r.from) ?? [];
+      if (!list.includes(r.to)) list.push(r.to);
+      next.set(r.from, list);
+    } else if (r.type === 'correctedBy') (out.corrected[r.from] ??= []).push(r.to);
     else {
       (out.conflicts[r.from] ??= []).push(r.to); // 无向关系，两侧都记录
       (out.conflicts[r.to] ??= []).push(r.from);
     }
   }
-  for (const from of next.keys()) {
+  for (const [from, tos] of next) {
+    if (tos.length > 1) {
+      out.ambiguous[from] = [...tos];
+      continue;
+    }
     const chain: string[] = [];
     const seen = new Set<string>([from]);
     let cur = from;
+    let cycle = false;
+    let ambiguous: string[] | undefined;
     for (;;) {
       const nx = next.get(cur);
-      if (!nx || seen.has(nx)) break;
-      chain.push(nx);
-      seen.add(nx);
-      cur = nx;
+      if (!nx) break;
+      if (nx.length > 1) {
+        ambiguous = [...nx];
+        break;
+      }
+      chain.push(nx[0]);
+      if (seen.has(nx[0])) {
+        cycle = true;
+        break;
+      }
+      seen.add(nx[0]);
+      cur = nx[0];
     }
-    if (chain.length) out.superseded[from] = { target: chain[chain.length - 1], chain };
+    out.superseded[from] = { target: chain[chain.length - 1], chain, ...(cycle ? { cycle: true as const } : {}), ...(ambiguous ? { ambiguous } : {}) };
   }
   return out;
+}
+
+/**
+ * 写入一条取代关系之前的检查：目标必须存在、不能有第二个继任者、不能成环。
+ * 三者都无法自动决定，因此一律拒绝并说明原因，由人工处理。
+ */
+export function assertSupersession(relations: readonly Relation[], from: string, to: string, exists: (id: string) => boolean): void {
+  if (!exists(to)) throw new Error(`取代目标 ${to} 不存在。请核对 id。`);
+  if (from === to) throw new Error(`${from} 不能取代自身：这会形成一个环。`);
+  const others = relations.filter((r) => r.type === 'supersededBy' && r.from === from && r.to !== to).map((r) => r.to);
+  if (others.length) throw new Error(`${from} 已有继任者 ${others.join('、')}。同一条目只能有一个继任者；如确需更换，请先撤销原有关系。`);
+  const next = new Map(relations.filter((r) => r.type === 'supersededBy').map((r) => [r.from, r.to]));
+  const seen = new Set<string>();
+  for (let cur: string | undefined = to; cur && !seen.has(cur); cur = next.get(cur)) {
+    if (cur === from) throw new Error(`${from} → ${to} 会形成一个环：${to} 沿取代链回到 ${from}。`);
+    seen.add(cur);
+  }
 }
 
 // ---------------------------------------------------------------- I4 · 组装
@@ -119,8 +176,10 @@ function ancestorKeys(key: string): string[] {
 export interface CompanionContext {
   closure: Closure;
   marks: Marks;
-  /** key 到条目的映射，用于计算祖先被整体取代时的继承（S3 第二段）。 */
-  byKey: ReadonlyMap<string, Entry>;
+  /** 范围内的条目。祖先继承按「容器 kind + key」查找，冲突策略按 id 读取对端的生效期。 */
+  entries: EntryIndex;
+  /** 哪几种 kind 可以作为某一 kind 的容器，通常取 `Kinds.containerKinds`。 */
+  containerKinds: (kind: string) => readonly string[];
   /** 该 kind 是否允许按策略裁定冲突。`none` 表示一律交由人工裁定。 */
   conflictPolicy?: 'latest-effective' | 'none';
   /** 用于判断 `validity` 是否已过期或尚未生效。 */
@@ -129,28 +188,49 @@ export interface CompanionContext {
 
 export const today = (): string => new Date().toISOString().slice(0, 10);
 
+const validityOf = (e: Entry | undefined) => (e?.data as { validity?: { from?: string | null; to?: string | null } } | undefined)?.validity;
+
+/**
+ * `latest-effective`：在查询日期已生效的各方中取生效日期最晚的一条。任何一方缺少生效日期、
+ * 对端不在范围内、或最晚日期并列时，无法按策略决定，返回 `undefined`，冲突保持未裁定。
+ */
+function policyWinner(self: Entry, peers: readonly string[], ctx: CompanionContext, at: string): string | undefined {
+  const dated = [self.id, ...peers].map((id) => ({ id, from: validityOf(ctx.entries.byId.get(id))?.from ?? null }));
+  if (dated.some((d) => !d.from)) return undefined;
+  const live = dated.filter((d) => (d.from as string) <= at).sort((a, b) => ((a.from as string) < (b.from as string) ? 1 : -1));
+  if (!live.length || (live[1] && live[1].from === live[0].from)) return undefined;
+  return live[0].id;
+}
+
+/** 祖先被整体取代时的继承（S3 第二段）。只在容器 kind 中查找；同一层有多个候选时不择一。 */
+function inheritedOf(entry: Entry, ctx: CompanionContext): Pick<Companion, 'supersededBy' | 'ambiguousSuccessors'> | undefined {
+  for (const ak of ancestorKeys(entry.key)) {
+    const hits = ctx.containerKinds(entry.kind)
+      .map((k) => ctx.entries.at(k, ak))
+      .filter((a): a is Entry => !!a && !!(ctx.closure.superseded[a.id] || ctx.closure.ambiguous[a.id]));
+    if (!hits.length) continue;
+    const only = hits.length === 1 ? ctx.closure.superseded[hits[0].id] : undefined;
+    if (only) return { supersededBy: { ...only, inherited: { via: hits[0].id } } };
+    return { ambiguousSuccessors: hits.flatMap((a) => ctx.closure.ambiguous[a.id] ?? [ctx.closure.superseded[a.id].target]) };
+  }
+  return undefined;
+}
+
 /**
  * 组装一条条目的伴随信息。这是 I4 的实现位置：serve 层任何返回条目的操作
  * 都必须调用它，并把结果放入同一个返回中。
  */
 export function companionOf(entry: Entry, ctx: CompanionContext): Companion {
   const c: Companion = { status: ctx.marks.status?.[entry.id] ?? 'active' };
-  const validity = (entry.data as { validity?: unknown } | undefined)?.validity;
+  const validity = validityOf(entry);
   if (validity) c.validity = validity;
+  const at = ctx.asOf ?? today();
 
   const sup = ctx.closure.superseded[entry.id];
-  if (sup) c.supersededBy = { target: sup.target, chain: sup.chain };
-  else {
-    // S3 第二段：自身没有出向关系，但祖先被整体取代时也必须报告，并标明这是继承。
-    for (const ak of ancestorKeys(entry.key)) {
-      const anc = ctx.byKey.get(ak);
-      const asup = anc && ctx.closure.superseded[anc.id];
-      if (asup) {
-        c.supersededBy = { target: asup.target, chain: asup.chain, inherited: { via: anc.id } };
-        break;
-      }
-    }
-  }
+  const amb = ctx.closure.ambiguous[entry.id];
+  if (sup) c.supersededBy = { ...sup };
+  else if (amb) c.ambiguousSuccessors = [...amb];
+  else Object.assign(c, inheritedOf(entry, ctx));
 
   const cor = ctx.closure.corrected[entry.id];
   if (cor?.length) c.correctedBy = cor;
@@ -158,21 +238,21 @@ export function companionOf(entry: Entry, ctx: CompanionContext): Companion {
   const con = ctx.closure.conflicts[entry.id];
   if (con?.length) {
     c.conflictsWith = con;
-    // S2 允许一个例外，代价是披露：策略选中一条时必须标记 resolvedBy: policy，并列出被压下的对端。
-    if (ctx.conflictPolicy === 'latest-effective') {
+    // S2 允许一个例外，代价是披露：策略选中一条时标记 resolvedBy: policy，并列出被压下的对端。
+    const winner = ctx.conflictPolicy === 'latest-effective' ? policyWinner(entry, con, ctx, at) : undefined;
+    if (winner) {
       c.resolvedBy = 'policy';
-      c.supersededByPolicy = con;
+      if (winner === entry.id) c.supersededByPolicy = con;
+      else c.policyWinner = winner;
     }
   }
 
   const adv = (ctx.marks.advisory ?? []).filter((a) => a.id === entry.id);
   if (adv.length) c.advisory = adv;
 
-  const at = ctx.asOf ?? today();
-  const v = validity as { from?: string; to?: string | null } | undefined;
-  if (v?.from && v.from > at) c.notYetEffective = true;
-  const expired = !!v?.to && v.to < at;
-  if ((expired || c.status === 'retired') && !c.supersededBy) c.retiredWithoutSuccessor = true;
+  if (validity?.from && validity.from > at) c.notYetEffective = true;
+  const expired = !!validity?.to && validity.to < at;
+  if ((expired || c.status === 'retired') && !c.supersededBy && !c.ambiguousSuccessors) c.retiredWithoutSuccessor = true;
   return c;
 }
 
@@ -184,6 +264,8 @@ export interface ViewItem {
   companion: Companion;
   /** 原来在这一位置上的条目。只有发生过替换时才有。 */
   replaces?: string;
+  /** 同一目标替换的其余条目（容器被整体取代时，多个子项继承同一个目标）。目标只出现一次。 */
+  alsoReplaces?: string[];
   note?: string;
 }
 
@@ -195,53 +277,94 @@ export interface CurrentView {
   removed: Array<{ id: string; key: string; reason: string }>;
 }
 
-/** 直接下级，按 `key` 的层级判断。`key` 是位置轴，因此层级由它决定。 */
-export function directChildren(container: Entry, all: readonly Entry[]): Entry[] {
+/** 直接下级，按 `key` 的层级判断，且只取以容器的 kind 为容器 kind 的条目。 */
+export function directChildren(container: Entry, all: readonly Entry[], containerKinds: (kind: string) => readonly string[]): Entry[] {
   const prefix = `${container.key}${KEY_SEPARATOR}`;
   return all
-    .filter((e) => e.key.startsWith(prefix) && !e.key.slice(prefix.length).includes(KEY_SEPARATOR))
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    .filter((e) => e.key.startsWith(prefix) && !e.key.slice(prefix.length).includes(KEY_SEPARATOR) && containerKinds(e.kind).includes(container.kind))
+    .sort(compareKey);
 }
 
 /**
  * S4，现行视图由服务方组装。让 Agent 自行组装，它会组装错误，且不知道自己组装错误。
+ *
+ * 被取代的条目沿取代链前进到查询日期已生效的最后一条；继任者尚未生效时，现行的仍是原条目。
+ * 成环或有多个继任者时不替换，原条目留在原位并附说明。
  * 一条限制：跨层级替换时，新容器作为整体放在旧位置返回，不与旧容器的其余子项交错。
  */
 export function currentView(container: Entry, all: readonly Entry[], ctx: CompanionContext): CurrentView {
-  const byId = new Map(all.map((e) => [e.id, e]));
   const asOf = ctx.asOf ?? today();
+  const at = { ...ctx, asOf };
   const items: ViewItem[] = [];
+  const placed = new Map<string, ViewItem>();
   const removed: CurrentView['removed'] = [];
+  const place = (item: ViewItem) => {
+    const hit = placed.get(item.entry.id);
+    if (!hit) {
+      placed.set(item.entry.id, item);
+      items.push(item);
+    } else if (item.replaces) {
+      if (!hit.replaces) hit.replaces = item.replaces;
+      else (hit.alsoReplaces ??= []).push(item.replaces);
+    }
+  };
 
-  for (const child of directChildren(container, all)) {
-    const comp = companionOf(child, { ...ctx, asOf });
-    if (comp.supersededBy) {
-      const target = byId.get(comp.supersededBy.target);
-      if (!target) {
+  for (const child of directChildren(container, all, ctx.containerKinds)) {
+    const comp = companionOf(child, at);
+    if (comp.ambiguousSuccessors) {
+      place({ entry: child, companion: comp, note: `存在多个继任者（${comp.ambiguousSuccessors.join('、')}），未经裁定，不自动选择。` });
+      continue;
+    }
+    const s = comp.supersededBy;
+    if (s?.cycle || s?.ambiguous) {
+      place({ entry: child, companion: comp, note: s.cycle ? `取代关系成环（${s.chain.join(' → ')}），未经裁定，不自动选择。` : `取代链在 ${s.chain[s.chain.length - 1]} 处有多个继任者，未经裁定，不自动选择。` });
+      continue;
+    }
+    if (s) {
+      let chosen: Entry = child;
+      let outside: string | undefined;
+      for (const id of s.chain) {
+        const t = ctx.entries.byId.get(id);
+        if (!t) {
+          outside = id;
+          break;
+        }
+        if (companionOf(t, at).notYetEffective) break;
+        chosen = t;
+      }
+      if (outside) {
         // I5：指向挂载范围外的目标时必须显式报告，不静默沿用旧条目。
-        removed.push({ id: child.id, key: child.key, reason: `被 ${comp.supersededBy.target} 取代，但目标不在本挂载范围内` });
+        removed.push({ id: child.id, key: child.key, reason: `被 ${outside} 取代，但目标不在本挂载范围内` });
         continue;
       }
-      const targetCompanion = companionOf(target, { ...ctx, asOf });
-      if (targetCompanion.notYetEffective || targetCompanion.retiredWithoutSuccessor) {
-        removed.push({ id: child.id, key: child.key, reason: '替代资源在查询日期尚未生效或已失效' });
+      if (chosen !== child) {
+        const targetCompanion = companionOf(chosen, at);
+        if (targetCompanion.retiredWithoutSuccessor) {
+          removed.push({ id: child.id, key: child.key, reason: '替代资源在查询日期已失效' });
+          continue;
+        }
+        place({
+          entry: chosen,
+          companion: targetCompanion,
+          replaces: child.id,
+          note: s.inherited ? `所属 ${s.inherited.via} 已被整体取代。这是继承关系，不是逐条对应。` : undefined,
+        });
         continue;
       }
-      items.push({
-        entry: target,
-        companion: targetCompanion,
-        replaces: child.id,
-        note: comp.supersededBy.inherited ? `所属 ${comp.supersededBy.inherited.via} 已被整体取代。这是继承关系，不是逐条对应。` : undefined,
-      });
+      if (comp.notYetEffective) {
+        removed.push({ id: child.id, key: child.key, reason: '资源在查询日期尚未生效' });
+        continue;
+      }
+      place({ entry: child, companion: comp, note: `继任者 ${s.chain[0]} 在查询日期尚未生效，现行的仍是本条。` });
       continue;
     }
     if (comp.notYetEffective || comp.retiredWithoutSuccessor) {
       removed.push({ id: child.id, key: child.key, reason: comp.notYetEffective ? '资源在查询日期尚未生效' : '已废止且无替代' });
       continue;
     }
-    items.push({ entry: child, companion: comp });
+    place({ entry: child, companion: comp });
   }
-  return { container: { entry: container, companion: companionOf(container, { ...ctx, asOf }) }, asOf, items, removed };
+  return { container: { entry: container, companion: companionOf(container, at) }, asOf, items, removed };
 }
 
 // ---------------------------------------------------------------- 写入时的两条规则

@@ -41,6 +41,7 @@ export const cmdSourceAdd: Command = async (root, a) => {
   });
   if (r.status === 'existing') {
     console.log(`同一份材料已登记为 ${r.entry.id}，无需重复登记。`);
+    for (const e of r.edges) console.log(`  已核对关系（印刷来源）：${e.from} —supersededBy→ ${e.to}   依据：${e.doc}。上次登记中途失败时，缺少的关系、状态与索引已补齐。`);
     console.log('请继续检查场景 external 契约中的待处理更新与证据依赖；资源已登记不代表外部处理完成。');
     return;
   }
@@ -160,6 +161,15 @@ export const cmdGet: Command = async (root, a) => {
   const r = (await openRegistry(root)).get(id);
   console.log(JSON.stringify(r, null, 2));
   return 'result' in r ? 2 : 0;
+};
+
+/** 批量读取引用的现状。全部现行时退出码 0，有任何一条不是现行时退出码 2，供脚本检查文档中的引用。 */
+export const cmdResolve: Command = async (root, a) => {
+  const refs = a._.slice(1);
+  if (!refs.length) throw new Error('用法：resourcify resolve <ref://kind/id?v=指纹 或 id> … [--as-of <日期>]');
+  const r = (await openRegistry(root)).resolve(refs, one(a, 'as-of'));
+  console.log(JSON.stringify(r, null, 2));
+  return r.every((x) => x.state === 'current' && !x.changed) ? 0 : 2;
 };
 
 /** S4 · 现行视图。需要成串内容时由服务方组装，调用方不自行拼接。 */

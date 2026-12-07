@@ -22,7 +22,7 @@ packages/
     src/cli/  src/http/     适配器
   mcp/resourcify-mcp/     标准 MCP 服务，npm workspace
   dsh/dsh-resourcify/     DeepSeek Harness bundle，使用 pnpm 单独安装
-skills/                   七个 SKILL.md，同时是 npm workspace 中的一个包
+skills/                   九个 SKILL.md，同时是 npm workspace 中的一个包
 examples/                 示例脚本，作为测试实际执行
 docs/                     guide / reference / contributing / rationale.md
 scripts/                  publish.sh · review-check.mjs · check-links.mjs

@@ -116,7 +116,7 @@ resourcify reconcile --apply <裁定.json>
     { "key": "…", "action": "skip" } ] }
 ```
 
-`keep` 必须填写理由。未裁定的条目保留在队列中。每次 apply 在 `_decisions/` 中写入一份裁定记录。
+`keep` 必须填写理由，表示保留为现行条目：理由与这份队列对应的 staging 指纹记入 `marks.json` 的 `kept`，对同一批 staging 重新对账时把该条原样带入，不再判为无法配对。keep 只对这一次缺失有效：换了一批 staging（包括修正抽取后重新 ingest）之后同一条再次缺失，重新进入队列。旧批内位置冲突上的 keep 必须在同一份裁定中注销同一 key 下的其余各条，否则整份裁定不写入。`supersededBy` 的目标必须是已登记或本轮新生成的 id，且不能形成环、不能给同一条目第二个继任者，否则整份裁定不写入。新批内的位置冲突只能 `skip`，需要先修正抽取；旧批内的位置冲突用 `id` 字段指明裁定的是哪一条。未裁定的条目保留在队列中。每次 apply 在 `_decisions/` 中写入一份裁定记录。
 
 ## ⑤ explore
 

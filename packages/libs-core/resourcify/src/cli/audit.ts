@@ -1,7 +1,7 @@
 /** 审计结果的呈现。规则在 `app/audit.ts`，这一层只负责呈现与参数解析。 */
 import { actionable, audit, type AuditReport } from '../app/audit.js';
 import { openContext } from '../open.js';
-import { all, type Command } from './args.js';
+import { all, kindsFlag, type Command } from './args.js';
 
 function renderSchema(r: AuditReport, L: string[]): void {
   const clusters = r.unfiled.filter((c) => !c.hold);
@@ -67,8 +67,8 @@ function render(r: AuditReport): string {
 }
 
 export const cmdAudit: Command = async (root, a) => {
-  const kinds = all(a, 'kinds').flatMap((v) => v.split(',')).filter(Boolean);
-  const r = await audit(await openContext(root), kinds.length ? { kinds } : {});
+  const kinds = kindsFlag(a);
+  const r = await audit(await openContext(root), kinds ? { kinds } : {});
   if (a.flags.has('json')) return void console.log(JSON.stringify(r, null, 2));
   // --schema 只看与类型声明有关的部分：日常查看时其余各项是噪音。
   if (a.flags.has('schema')) {

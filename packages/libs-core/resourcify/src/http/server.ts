@@ -10,6 +10,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { isIsoDate } from '../domain/facts.js';
 import { isNomination, nominationInScope } from '../domain/support.js';
+import { compareKey } from '../domain/entry.js';
 import type { Registry, Scope } from '../app/query.js';
 import type { Context } from '../app/context.js';
 import { describe as describeRegistry } from '../app/describe.js';
@@ -59,13 +60,22 @@ function body(req: IncomingMessage, res: ServerResponse, fn: (parsed: unknown) =
 /** `out-of-scope` 返回 404 而不是 403：403 等于承认该条目存在，只是调用方无权查看。 */
 const MISS_CODE = { 'not-found': 404, 'out-of-scope': 404 } as const;
 
-const sortByKey = <T extends { key: string }>(xs: T[]): T[] => xs.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+/** 列表按 kind 再按 key 排序。key 只在 kind 内唯一，游标因此是 `<kind>/<key>`（kind 不含 `/`）。 */
+const byKindKey = <T extends { kind: string; key: string }>(a: T, b: T): number => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : compareKey(a, b));
+const cursorOf = (e: { kind: string; key: string }): string => `${e.kind}/${e.key}`;
+function afterCursor(cursor: string): (e: { kind: string; key: string }) => boolean {
+  if (!cursor) return () => true;
+  const cut = cursor.indexOf('/');
+  const c = cut === -1 ? { kind: cursor, key: '' } : { kind: cursor.slice(0, cut), key: cursor.slice(cut + 1) };
+  return (e) => byKindKey(e, c) > 0;
+}
 
 export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://x');
   const seg = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const q = (name: string) => url.searchParams.get(name);
-  const scope: Scope = opts.kinds?.length ? { kinds: opts.kinds } : {};
+  // 空列表不是「全部」：openRegistry 与这里共用 assertScope 的判断，范围为空时两者都报错。
+  const scope: Scope = opts.kinds ? { kinds: opts.kinds } : {};
 
   if (opts.token && req.headers.authorization !== `Bearer ${opts.token}`) return json(res, 401, { code: 'UNAUTHORIZED', message: '缺少 Authorization: Bearer' });
   if (url.searchParams.has('asOf') && !isIsoDate(q('asOf'))) return json(res, 400, { code: 'BAD_REQUEST', message: 'asOf must be a valid YYYY-MM-DD date.' });
@@ -84,18 +94,21 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     const prefix = q('keyPrefix') ?? '';
     const limit = Math.min(Number(q('limit') ?? 200), 1000);
     const cursor = q('cursor') ?? '';
-    const hits = sortByKey(reg.entries.filter((e) => (!kind || e.kind === kind) && e.key.startsWith(prefix) && e.key > cursor));
+    if (!Number.isInteger(limit) || limit < 1) return json(res, 400, { code: 'BAD_REQUEST', message: 'limit must be a positive integer.' });
+    const after = afterCursor(cursor);
+    const hits = reg.entries.filter((e) => (!kind || e.kind === kind) && e.key.startsWith(prefix) && after(e)).sort(byKindKey);
     const page = hits.slice(0, limit);
     return json(res, 200, {
       entries: page.map((e) => ({ id: e.id, key: e.key, kind: e.kind, title: e.title, fingerprint: e.fingerprint })),
-      nextCursor: hits.length > limit ? page[page.length - 1]?.key : null,
+      nextCursor: hits.length > limit ? cursorOf(page[page.length - 1]) : null,
     });
   }
-  // key 不是身份，但人工与旧脚本持有的常常是 key。
+  // key 不是身份，但人工与旧脚本持有的常常是 key。key 只在 kind 内唯一，因此 kind 必填。
   if (seg[0] === 'keys' && seg.length >= 2) {
-    const key = seg.slice(1).join('/');
-    const hit = reg.entries.find((e) => e.key === key);
-    return hit ? json(res, 200, reg.get(hit.id)) : json(res, 404, { result: 'not-found', key });
+    const kind = q('kind');
+    if (!kind) return json(res, 400, { code: 'BAD_REQUEST', message: '缺少 ?kind=<kind>。key 只在 kind 内唯一。' });
+    const r = reg.getByKey(kind, seg.slice(1).join('/'));
+    return 'result' in r ? json(res, MISS_CODE[r.result], r) : json(res, 200, r);
   }
   // S4：成串内容由服务方组装，调用方不自行拼接。
   if (seg[0] === 'containers' && seg[2] === 'view') {
@@ -176,16 +189,19 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     return json(res, 405, { code: 'METHOD_NOT_ALLOWED' });
   }
 
-  // 消费方记录了指纹之后需要能够批量核对。
-  if (seg[0] === 'fingerprints' && req.method === 'POST') {
+  // 批量读取引用的现状：文档保存或显示时，一次核对其中全部引用。
+  if (seg[0] === 'resolve' && req.method === 'POST') {
     return body(req, res, (parsed) => {
-      const ids = (parsed as { ids?: string[] }).ids ?? [];
-      json(res, 200, {
-        results: ids.map((id) => {
-          const r = reg.get(id);
-          return 'result' in r ? { ...r } : { id, fingerprint: r.entry.fingerprint, status: r.companion.status, supersededBy: r.companion.supersededBy?.target ?? null };
-        }),
-      });
+      const { refs, asOf } = parsed as { refs?: unknown; asOf?: unknown };
+      if (!Array.isArray(refs) || !refs.every((x) => typeof x === 'string') || (asOf !== undefined && typeof asOf !== 'string')) {
+        return json(res, 400, { code: 'BAD_REQUEST', message: 'Expected { "refs": string[], "asOf"?: string }.' });
+      }
+      if (asOf !== undefined && !isIsoDate(asOf)) return json(res, 400, { code: 'BAD_REQUEST', message: 'asOf must be a valid YYYY-MM-DD date.' });
+      try {
+        json(res, 200, { results: reg.resolve(refs, asOf) });
+      } catch (e) {
+        json(res, 400, { code: 'BAD_REF', message: (e as Error).message });
+      }
     });
   }
 

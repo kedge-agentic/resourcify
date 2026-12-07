@@ -19,14 +19,14 @@
  * 只是写入范围缩小到受影响的那一个分片。
  */
 import type { Segment } from '../domain/kind.js';
-import type { Entry, Provenance } from '../domain/entry.js';
-import { buildClosure, indexable, type Status } from '../domain/companion.js';
+import { compareKey, type Entry, type Provenance } from '../domain/entry.js';
+import { assertSupersession, buildClosure, indexable, type Status } from '../domain/companion.js';
 import { diffEntries } from '../domain/support.js';
 import { hasErrors, summarize, validateKind } from '../domain/validate.js';
-import { Blocked, allIds, type Context } from './context.js';
+import { Blocked, allEntries, allIds, type Context, withLock } from './context.js';
+import { settleStatus } from './status.js';
 
 const stamp = (ctx: Context): string => ctx.now().toISOString();
-const byKey = (a: Entry, b: Entry): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
 export interface CaptureInput {
   /** 派生条目的资源种类。 */
@@ -63,7 +63,11 @@ export interface CaptureResult {
  *
  * 原件已经登记过同一份字节时不重复登记，因此重复提交同一句话是幂等的。
  */
-export async function capture(ctx: Context, input: CaptureInput): Promise<CaptureResult> {
+export function capture(ctx: Context, input: CaptureInput): Promise<CaptureResult> {
+  return withLock(ctx, 'add', (locked) => captureLocked(locked, input));
+}
+
+async function captureLocked(ctx: Context, input: CaptureInput): Promise<CaptureResult> {
   const { store, kinds } = ctx;
   if (!kinds.has(input.kind)) throw new Error(`'${input.kind}' 未声明。已声明的资源种类：${kinds.names().join(' / ')}`);
   if (!kinds.has(input.sourceKind)) throw new Error(`'${input.sourceKind}' 未声明，无法登记原件。已声明的资源种类：${kinds.names().join(' / ')}`);
@@ -89,11 +93,13 @@ export async function capture(ctx: Context, input: CaptureInput): Promise<Captur
     throw new Blocked(`验收失败：${errors.length} 项错误。\n${summarize(errors).map((row) => `${row.check}: ${row.sample}`).join('\n')}`);
   }
 
+  // 取代关系先核对再写入条目：会形成环或第二个继任者时，什么都不写。
+  const prior = await priorToSupersede(ctx, existing, source.entry.id, known);
   const before = existing ? [existing] : [];
   const { shard, created } = await store.entries(input.kind).upsert(entry);
   await store.changes.append(diffEntries(before, [entry], stamp(ctx)));
   await refreshIndex(ctx, input.kind, entry);
-  const replaced = await supersedePriorCapture(ctx, existing, source.entry.id);
+  const replaced = prior ? await supersedePriorCapture(ctx, prior, source.entry.id) : undefined;
   return { source: source.entry, sourceExisted: source.existed, entry, created, shard, ...(replaced ? { supersededSource: replaced } : {}) };
 }
 
@@ -103,18 +109,35 @@ export async function capture(ctx: Context, input: CaptureInput): Promise<Captur
  * 不建立这条关系的话，每改写一次就留下一条无人引用的旧原件，未归档清单会被它们填满。
  * 建立之后，依据旧原件登记的事实仍然指得回它，而读到它的一方会同时看到它已被取代 —— 这正是
  * 伴随信息要解决的问题，证据链因此完整。
+ *
+ * 同一份原件可能被多条条目引用（同一位置、同一份字节的捕获只登记一次）。其中一条改写时，
+ * 原件对其余条目仍然有效，不取代；最后一条引用它的条目改写时才取代。否则每改写一条就给
+ * 同一份原件添一个继任者。返回要取代的原件 id；不需要取代时返回 undefined。
  */
-async function supersedePriorCapture(ctx: Context, previous: Entry | undefined, newSourceId: string): Promise<string | undefined> {
+async function priorToSupersede(ctx: Context, previous: Entry | undefined, newSourceId: string, known: Set<string>): Promise<string | undefined> {
   const prior = previous?.sources?.[0]?.sourceId;
-  if (!prior || prior === newSourceId) return undefined;
+  if (!previous || !prior || prior === newSourceId) return undefined;
+  const citedElsewhere = (await allEntries(ctx)).some((e) => e.id !== previous.id && (e.sources ?? []).some((x) => x.sourceId === prior));
+  if (citedElsewhere) return undefined;
+  const relations = await ctx.store.relations.read();
+  if (!relations.some((r) => r.from === prior && r.type === 'supersededBy' && r.to === newSourceId)) {
+    assertSupersession(relations, prior, newSourceId, (x) => known.has(x) || x === newSourceId);
+  }
+  return prior;
+}
+
+async function supersedePriorCapture(ctx: Context, prior: string, newSourceId: string): Promise<string> {
   const { store } = ctx;
   const current = await store.relations.read();
-  if (current.some((r) => r.from === prior && r.type === 'supersededBy' && r.to === newSourceId)) return prior;
-  const relations = [...current, { from: prior, type: 'supersededBy' as const, to: newSourceId, provenance: 'human' as const, basis: '同一位置上的再次捕获' }];
-  await store.relations.write(relations);
-  await store.closure.write(buildClosure(relations));
+  if (!current.some((r) => r.from === prior && r.type === 'supersededBy' && r.to === newSourceId)) {
+    const relations = [...current, { from: prior, type: 'supersededBy' as const, to: newSourceId, provenance: 'human' as const, basis: '同一位置上的再次捕获' }];
+    await store.relations.write(relations);
+    await store.closure.write(buildClosure(relations));
+  }
   const marks = await store.marks.read();
-  await store.marks.write({ ...marks, status: { ...(marks.status ?? {}), [prior]: 'retired' } });
+  const before = marks.status ?? {};
+  await store.marks.write({ ...marks, status: { ...before, [prior]: 'retired' } });
+  await settleStatus(ctx, [prior], before, stamp(ctx));
   return prior;
 }
 
@@ -163,19 +186,27 @@ export interface RetireResult {
  * 走显式的注销而不是对账的无法配对路径：人工删除一条不需要任何判断，而无法配对那条路是
  * 为「结构变了、逐条对不上」准备的，它要求人逐条裁定。
  */
-export async function retire(ctx: Context, input: RetireInput): Promise<RetireResult> {
+export function retire(ctx: Context, input: RetireInput): Promise<RetireResult> {
+  return withLock(ctx, 'retire', (locked) => retireLocked(locked, input));
+}
+
+async function retireLocked(ctx: Context, input: RetireInput): Promise<RetireResult> {
   const { store } = ctx;
-  const entry = (await allEntriesOf(ctx)).find((e) => e.id === input.id);
+  const entry = (await allEntries(ctx)).find((e) => e.id === input.id);
   if (!entry) throw new Error(`条目 ${input.id} 不存在。`);
   if (input.supersededBy && !(await allIds(ctx)).has(input.supersededBy)) {
     throw new Error(`替代者 ${input.supersededBy} 不是一条已登记的条目。`);
+  }
+  let relations = await store.relations.read();
+  if (input.supersededBy) {
+    const ids = await allIds(ctx);
+    assertSupersession(relations, input.id, input.supersededBy, (x) => ids.has(x));
   }
 
   const marks = await store.marks.read();
   const status: Record<string, Status> = { ...(marks.status ?? {}), [input.id]: 'retired' };
   await store.marks.write({ ...marks, status });
 
-  let relations = await store.relations.read();
   // 去重后追加：注销本身是幂等的（重复设置同一个状态没有影响），关系却不是。
   // 崩溃后重试时重复追加会让同一条取代关系出现两次，而闭包看不出区别。
   if (input.supersededBy && !relations.some((r) => r.from === input.id && r.type === 'supersededBy' && r.to === input.supersededBy)) {
@@ -183,8 +214,7 @@ export async function retire(ctx: Context, input: RetireInput): Promise<RetireRe
     await store.relations.write(relations);
     await store.closure.write(buildClosure(relations));
   }
-  await store.changes.append([{ kind: entry.kind, id: entry.id, key: entry.key, what: 'status', at: stamp(ctx) }]);
-  await refreshIndex(ctx, entry.kind, entry);
+  await settleStatus(ctx, [entry.id], marks.status ?? {}, stamp(ctx));
   return { entry, ...(input.supersededBy ? { supersededBy: input.supersededBy } : {}), relations: relations.length };
 }
 
@@ -192,10 +222,5 @@ export async function retire(ctx: Context, input: RetireInput): Promise<RetireRe
 async function refreshIndex(ctx: Context, kind: string, entry: Entry): Promise<void> {
   const { store } = ctx;
   const status = (await store.marks.read()).status ?? {};
-  await store.index(kind).upsert(entry, indexable(await store.entries(kind).read(), status).sort(byKey));
-}
-
-async function allEntriesOf(ctx: Context): Promise<Entry[]> {
-  const lists = await Promise.all(ctx.kinds.names().map((k) => ctx.store.entries(k).read()));
-  return lists.flat();
+  await store.index(kind).upsert(entry, indexable(await store.entries(kind).read(), status).sort(compareKey));
 }

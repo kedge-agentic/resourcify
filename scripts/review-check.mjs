@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../packages/mcp/resourcify-mcp/dist/index.js';
-import { openContext, FsStore, Kinds, writeJson, openRegistry, handle, currentView, assertFact, currentValue } from '../packages/libs-core/resourcify/dist/index.js';
+import { openContext, FsStore, Kinds, writeJson, openRegistry, handle, currentView, indexEntries, assertFact, currentValue } from '../packages/libs-core/resourcify/dist/index.js';
 
 const root = mkdtempSync(join(tmpdir(), 'resourcify-review-'));
 const kinds = {
@@ -51,7 +51,7 @@ try {
 
   const container = { id: 'rvp_container', kind: 'review-public', key: 'timeline', title: 'Timeline', fingerprint: 'x' };
   const future = { ...container, id: 'rvp_future', key: 'timeline/01', data: { validity: { from: '2027-01-01', to: null } } };
-  const view = currentView(container, [container, future], { closure: { superseded: {}, corrected: {}, conflicts: {} }, marks: { status: {}, advisory: [] }, byKey: new Map(), asOf: '2026-09-15' });
+  const view = currentView(container, [container, future], { closure: { superseded: {}, ambiguous: {}, corrected: {}, conflicts: {} }, marks: { status: {}, advisory: [] }, entries: indexEntries([container, future]), containerKinds: (k) => [k], asOf: '2026-09-15' });
   assert.equal(view.items.length, 0);
   assert.equal(view.removed[0].id, future.id);
   console.log('PASS: asOf view excludes a future child.');
