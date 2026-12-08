@@ -6,6 +6,23 @@ resourcify turns existing material, such as procedures, SOPs, textbooks and manu
 
 Retrieval of text chunks is one projection of this model: a resource with a single field. A `search` + `fetch` shell is included for clients that accept only those two tools.
 
+## Design principles
+
+resourcify does two things: it **describes resources** and it **maintains their versions**.
+
+1. **Once consumed, no longer its concern.** After a resource has been taken, resourcify does not track where it is used and does not push updates.
+2. **Versions are cheap to check.** Every unit has a permanent ID and a fingerprint that changes with its content; a reference is written `ref://<kind>/<id>?v=<fingerprint>`. A skill can cache resources by ID and fingerprint and, before use, check them against the fingerprint column of the index or with `resolve`: still current, content changed, superseded by what, or retired.
+3. **Keeping up is the business system's decision.** Whether a cited resource should stay current, and when to replace a reference in a document, is decided by the business system. So are facts about the world (who holds a role), who may read what, and how users' wording maps to resources.
+
+| Role | Responsible for |
+|---|---|
+| resourcify | Describing resources; issuing permanent IDs; maintaining fingerprints, supersession and retirement; answering "is this version still current, and which one is?" |
+| Content owner | Importing new editions, deciding entries that cannot be paired, migrating kind declarations |
+| Consuming skill / agent | Taking resources, caching them by ID and fingerprint, checking for staleness before use |
+| Business system | Deciding whether references keep up, and everything outside the resource: facts, permissions, entry points for search |
+
+Whether a feature belongs in the core comes down to one question: **is it version maintenance or a hash check?** If not, it is provided by a separate package or by the business system, and the core does not depend on it. The core package still contains a fact store, an entry layer and proposals; these will move to separate packages. Reasoning: [rationale](docs/rationale.md#范围描述与版本).
+
 Developer preview · not yet published to npm, install from source · Apache-2.0 · Node.js 20.19 or later · the core package has no runtime dependencies
 
 ## The problem
