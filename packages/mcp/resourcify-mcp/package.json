@@ -28,7 +28,8 @@
   "dependencies": {
     "@kedge-agentic/resourcify": "^0.1.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "zod": "^4.0.0"
+    "zod": "^4.0.0",
+    "@kedge-agentic/resourcify-proposals": "^0.1.0"
   },
   "devDependencies": {
     "typescript": "^5.3.0",

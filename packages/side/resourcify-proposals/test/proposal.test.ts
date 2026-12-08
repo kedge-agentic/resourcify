@@ -6,12 +6,10 @@
  * 2. 接受时重新比对基线。缺了它，两份依据同一版内容生成的提案先后接受时，前一次修改被静默覆盖。
  */
 import { describe, expect, it } from 'vitest';
-import { MemoryStore } from '../src/store/memory.js';
-import { createContext } from '../src/app/context.js';
-import { capture } from '../src/app/capture.js';
-import { decideProposal, getProposal, listProposals, propose, supersedeProposals } from '../src/app/proposal.js';
-import { CHANGE_MODES, isAutoAcceptable, relationDigest, statusOf } from '../src/domain/proposal.js';
-import { templateKinds } from '../src/domain/template.js';
+import { capture, createContext, MemoryStore, templateKinds } from '@kedge-agentic/resourcify';
+import { decideProposal, getProposal, listProposals, propose, supersedeProposals } from '../src/proposal.js';
+import { CHANGE_MODES, isAutoAcceptable, relationDigest, statusOf } from '../src/model.js';
+import { proposalsDoc } from '../src/store.js';
 
 const KINDS = { ...templateKinds('note'), notice: { prefix: 'ntc', position: { segments: ['体系', '文号'] }, asserts: ['role-holder'] } };
 let clock = Date.parse('2026-09-15T10:00:00.000Z');
@@ -188,7 +186,7 @@ describe('裁定与归档', () => {
     expect(done.proposal.items[0].applied?.at).toBeTruthy();
 
     // 归档之后不再接受裁定。把带着 applied 标记的那一份放回未决列表，模拟崩溃后的重试。
-    await ctx.store.proposals.write([{ ...done.proposal, status: 'open' }]);
+    await proposalsDoc(ctx).write([{ ...done.proposal, status: 'open' }]);
     const again = await decideProposal(ctx, { id: done.proposal.id, accept: [1] });
     expect(again.outcomes[0].note).toMatch(/此前已经应用/);
     expect((await ctx.store.coverage.read()).scenarios).toHaveLength(1);
@@ -204,7 +202,7 @@ describe('裁定与归档', () => {
     const done = await decideProposal(ctx, { id: created.proposal.id, accept: [1] });
     const item = { ...done.proposal.items[0], status: 'pending' as const };
     delete (item as { applied?: unknown }).applied;
-    await ctx.store.proposals.write([{ ...done.proposal, status: 'open', items: [item] }]);
+    await proposalsDoc(ctx).write([{ ...done.proposal, status: 'open', items: [item] }]);
 
     const again = await decideProposal(ctx, { id: done.proposal.id, accept: [1] });
     expect(again.outcomes[0].status).toBe('accepted');
@@ -320,7 +318,7 @@ describe('挂载范围约束提案', () => {
         items: [{ mode: 'add', payload: { kind: 'notice', segments: ['体系', '1号'], text: 'x', locator: '/tmp/x.md', bytes: { hash: 'h', extent: 1 } } }],
       }),
     ).rejects.toThrow(/不在挂载范围内/);
-    expect(await ctx.store.proposals.read()).toEqual([]);
+    expect(await proposalsDoc(ctx).read()).toEqual([]);
   });
 
   it('范围内的目标照常接收', async () => {
@@ -351,6 +349,6 @@ describe('闭表在写入之前校验', () => {
   it('不认识的模式整份拒绝，不写进文件', async () => {
     const ctx = await ctxOf();
     await expect(propose(ctx, { by: 'agent', items: [{ mode: 'typo' as never, payload: {} }] })).rejects.toThrow(/闭表/);
-    expect(await ctx.store.proposals.read()).toEqual([]);
+    expect(await proposalsDoc(ctx).read()).toEqual([]);
   });
 });

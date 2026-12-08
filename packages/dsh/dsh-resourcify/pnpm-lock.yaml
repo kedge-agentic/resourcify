@@ -11,6 +11,9 @@ dependencies:
   '@kedge-agentic/resourcify':
     specifier: link:../../libs-core/resourcify
     version: link:../../libs-core/resourcify
+  '@kedge-agentic/resourcify-proposals':
+    specifier: link:../../side/resourcify-proposals
+    version: link:../../side/resourcify-proposals
   '@kedge-agentic/resourcify-skills':
     specifier: link:../../../skills
     version: link:../../../skills

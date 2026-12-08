@@ -1,8 +1,7 @@
-/** 提案的呈现与裁定。规则在 `app/proposal.ts`，这一层只负责呈现与参数解析。 */
-import { renderProposal, type ItemStatus } from '../domain/proposal.js';
-import { decideProposal, getProposal, listProposals, type DecideOutcome } from '../app/proposal.js';
-import { openContext } from '../open.js';
-import { all, one, type Args, type Command } from './args.js';
+/** 提案的呈现与裁定。规则在 `proposal.ts`，这一层只负责呈现与参数解析。 */
+import { all, one, openContext, type Args, type Command } from '@kedge-agentic/resourcify';
+import { renderProposal, type ItemStatus } from './model.js';
+import { decideProposal, getProposal, listProposals, type DecideOutcome } from './proposal.js';
 
 const refs = (a: Args, name: string): number[] =>
   all(a, name)

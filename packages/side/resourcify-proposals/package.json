@@ -1,0 +1,45 @@
+{
+  "name": "@kedge-agentic/resourcify-proposals",
+  "version": "0.1.0",
+  "description": "resourcify plugin: change proposals (resourcify proposals). Closed set of change modes, baseline re-check before accept, auto-accept only for mechanical modes.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@kedge-agentic/resourcify": "^0.1.0"
+  },
+  "devDependencies": {
+    "@kedge-agentic/resourcify": "^0.1.0",
+    "typescript": "^5.3.0",
+    "@types/node": "^22.0.0",
+    "vitest": "^1.6.0"
+  },
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kedge-agentic/resourcify.git",
+    "directory": "packages/side/resourcify-proposals"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

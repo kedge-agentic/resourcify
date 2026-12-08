@@ -8,7 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../packages/mcp/resourcify-mcp/dist/index.js';
-import { openContext, FsStore, Kinds, writeJson, openRegistry, handle, currentView, indexEntries, assertFact, currentValue } from '../packages/libs-core/resourcify/dist/index.js';
+import { handle } from '../packages/side/resourcify-gateway/dist/index.js';
+import { openContext, FsStore, Kinds, writeJson, openRegistry, currentView, indexEntries, assertFact, currentValue } from '../packages/libs-core/resourcify/dist/index.js';
 
 const root = mkdtempSync(join(tmpdir(), 'resourcify-review-'));
 const kinds = {

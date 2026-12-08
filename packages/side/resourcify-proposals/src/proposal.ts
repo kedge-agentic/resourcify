@@ -7,8 +7,8 @@
  * 关闭的提案归档为决定记录并移出未决列表，因此这份文档始终很小，而历史完整留存 ——
  * 与注册表处理旧事实、旧条目的方式一致。
  */
-import { ulid } from '../domain/kind.js';
-import { isChangeMode, CHANGE_MODES } from '../domain/proposal.js';
+import { assertScope, Blocked, ulid, withLock, type Context, type Scope } from '@kedge-agentic/resourcify';
+import { isChangeMode, CHANGE_MODES } from './model.js';
 import {
   PROPOSAL_SCHEMA,
   isAutoAcceptable,
@@ -21,10 +21,9 @@ import {
   type Proposal,
   type ProposalItem,
   type SchemaImpact,
-} from '../domain/proposal.js';
+} from './model.js';
 import { applyItem, kindsTouched, precondition } from './apply.js';
-import { Blocked, withLock, type Context } from './context.js';
-import { assertScope, type Scope } from './query.js';
+import { declarationChanged, declaredDigests, proposalsDoc } from './store.js';
 
 export interface DraftItem {
   mode: ChangeMode;
@@ -128,6 +127,7 @@ export async function propose(ctx: Context, input: ProposeInput): Promise<Propos
         ...(d.base ? { base: d.base } : {}),
         payload: d.payload,
       })),
+      declared: declaredDigests(ctx, input.items.flatMap((d) => kindsTouched(ctx, d.mode, d.payload))),
     };
     const outcomes = await runItems(ctx, proposal, proposal.items.filter((i) => i.auto).map((i) => i.id));
     await persist(ctx, proposal);
@@ -143,7 +143,7 @@ export async function propose(ctx: Context, input: ProposeInput): Promise<Propos
 /** 只列出全部项都落在挂载范围内的提案：一条指向范围外资源的项本身就泄露了那一侧的结构。 */
 export async function listProposals(ctx: Context, scope?: Scope): Promise<Proposal[]> {
   assertScope(scope);
-  const all = (await ctx.store.proposals.read()).filter(isProposal);
+  const all = (await proposalsDoc(ctx).read()).filter(isProposal);
   const mounted = scope?.kinds;
   if (!mounted) return all;
   return all.filter((p) => p.items.every((i) => kindsTouched(ctx, i.mode, i.payload).every((k) => mounted.includes(k))));
@@ -226,7 +226,7 @@ async function runItems(ctx: Context, proposal: Proposal, ids: readonly string[]
       continue;
     }
     const unmet = unmetDependency(it, proposal.items);
-    const blocked = unmet ?? (await precondition(ctx, it));
+    const blocked = unmet ?? declarationChanged(ctx, proposal, kindsTouched(ctx, it.mode, it.payload)) ?? (await precondition(ctx, it));
     if (blocked) {
       it.status = 'blocked';
       it.reason = blocked;
@@ -252,24 +252,23 @@ async function runItems(ctx: Context, proposal: Proposal, ids: readonly string[]
 /** 写回未决列表；全部项处理完毕时归档为决定记录并移出列表。返回归档的位置。 */
 async function persist(ctx: Context, proposal: Proposal): Promise<string | undefined> {
   proposal.status = statusOf(proposal.items);
-  const rest = (await ctx.store.proposals.read()).filter((p) => p.id !== proposal.id);
+  const rest = (await proposalsDoc(ctx).read()).filter((p) => p.id !== proposal.id);
   if (proposal.status === 'open') {
-    await ctx.store.proposals.write([...rest, proposal]);
+    await proposalsDoc(ctx).write([...rest, proposal]);
     return undefined;
   }
   // 先留档，再移出未决列表。顺序相反时，两次写入之间崩溃会让这份提案在两处都不存在，
   // 而它的效果可能已经生效 —— 一次没有任何留痕的写入。
   const at = await ctx.store.decision(`proposal-${proposal.id}`, proposal, stamp(ctx));
-  await ctx.store.proposals.write(rest);
+  await proposalsDoc(ctx).write(rest);
   return at;
 }
 
 /**
  * 作废未决提案。
  *
- * 两种场合：同一批材料被重新处理，旧提案由新的一份取代；类型声明发生变更，涉及该 kind 的
- * 未决提案整批作废。后者整批作废比逐项重新判定更简单，出错的可能也更小，而类型声明的变更
- * 很少发生且必然经过人工批准。
+ * 场合：同一批材料被重新处理，旧提案由新的一份取代。类型声明变更之后的旧提案不在这里作废，
+ * 而是在接受时逐项比对声明摘要（`declared`），声明已经改变的项受阻。
  */
 export function supersedeProposals(ctx: Context, input: { reason: string; supersededBy?: string; ids?: readonly string[] }): Promise<number> {
   return withLock(ctx, 'supersede proposals', (locked) => supersedeProposalsLocked(locked, input));
@@ -282,6 +281,6 @@ async function supersedeProposalsLocked(ctx: Context, input: { reason: string; s
   const done = hit.map((p) => ({ ...p, status: 'superseded' as const, reason: input.reason, ...(input.supersededBy ? { supersededBy: input.supersededBy } : {}) }));
   // 同样先留档再移出：顺序相反时崩溃会让这些提案彻底消失，而它们本该有作废的记录。
   for (const p of done) await ctx.store.decision(`proposal-${p.id}`, p, stamp(ctx));
-  await ctx.store.proposals.write(open.filter((p) => !hit.some((h) => h.id === p.id)));
+  await proposalsDoc(ctx).write(open.filter((p) => !hit.some((h) => h.id === p.id)));
   return done.length;
 }

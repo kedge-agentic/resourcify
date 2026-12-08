@@ -10,9 +10,6 @@ import { Kinds, type KindSpec, type Segment } from '../domain/kind.js';
 import { conflictsWith, planChanges, tierOf, type MigrationChange, type MigrationTier } from '../domain/migrate.js';
 import { indexable } from '../domain/companion.js';
 import type { Entry } from '../domain/entry.js';
-import type { ChangeMode } from '../domain/proposal.js';
-import { kindsTouched } from './apply.js';
-import { listProposals, supersedeProposals } from './proposal.js';
 import { Blocked, withLock, type Context } from './context.js';
 
 export interface DeclareResult {
@@ -57,8 +54,6 @@ export interface MigrationPlan {
   rekey: RekeyRow[];
   /** 指纹会变化的条目数。 */
   refingerprint: number;
-  /** 应用之后会被作废的未决提案。类型声明一变，依据旧声明写出的提案全部不再成立。 */
-  supersedes: string[];
   /** 非空时不能应用，内容是原因。 */
   blocked?: string;
   next: KindSpec;
@@ -119,8 +114,6 @@ export async function planMigration(ctx: Context, input: MigrateInput): Promise<
   const ruleChanged = changes.some((c) => c.tier === 'refingerprint');
   const keyDependent = (input.next.fingerprint?.fields ?? []).some((f) => f === 'key' || f.startsWith('key:'));
   const refingerprint = ruleChanged ? entries.length : keyDependent ? rekey.length : 0;
-  const open = await listProposals(ctx);
-  const supersedes = open.filter((p) => touches(ctx, p.items, input.kind)).map((p) => p.id);
 
   return {
     kind: input.kind,
@@ -129,7 +122,6 @@ export async function planMigration(ctx: Context, input: MigrateInput): Promise<
     entries: entries.length,
     rekey,
     refingerprint,
-    supersedes,
     ...(blocked ? { blocked } : {}),
     next: input.next,
     base: baselineOf(before, entries),
@@ -142,20 +134,9 @@ function baselineOf(spec: KindSpec, entries: readonly Entry[]): string {
   return JSON.stringify({ spec, rows });
 }
 
-/**
- * 一份提案是否涉及某一种资源。
- *
- * 只看 `payload.kind` 是不够的：`advise`、`retire`、`supersede` 这些模式的载荷里没有 kind，
- * 只有 id，而它们同样会因声明变更而不再成立。
- */
-function touches(ctx: Context, items: ReadonlyArray<{ mode: ChangeMode; payload: Record<string, unknown> }>, kind: string): boolean {
-  return items.some((i) => kindsTouched(ctx, i.mode, i.payload).includes(kind));
-}
-
 export interface MigrateResult {
   plan: MigrationPlan;
   rewritten: number;
-  superseded: number;
   decision: string;
 }
 
@@ -194,10 +175,7 @@ export async function applyMigration(ctx: Context, plan: MigrationPlan): Promise
       await ctx.store.index(plan.kind).build(indexable(rewritten, (await ctx.store.marks.read()).status ?? {}));
     }
 
-    // 依据旧声明写出的未决提案不再成立。整批作废比逐项重新判定更简单，出错的可能也更小，
-    // 而类型声明的变更很少发生且必然经过人工批准。
-    const superseded = plan.supersedes.length ? await supersedeProposals(ctx, { reason: `'${plan.kind}' 的类型声明已变更，依据旧声明写出的提案需要重新生成。`, ids: plan.supersedes }) : 0;
     const decision = await ctx.store.decision(`migrate-${plan.kind}`, plan, ctx.now().toISOString());
-    return { plan, rewritten: plan.rekey.length || plan.refingerprint ? rewritten.length : 0, superseded, decision };
+    return { plan, rewritten: plan.rekey.length || plan.refingerprint ? rewritten.length : 0, decision };
   });
 }

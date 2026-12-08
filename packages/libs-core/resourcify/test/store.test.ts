@@ -124,14 +124,6 @@ describe.each(BACKENDS)('Store 契约 · %s', (_name, make) => {
     expect(await s.index('k').file('z/z.tsv')).toContain('rst_9');
   });
 
-  it('提案：未决提案整读整写，缺省为空', async () => {
-    const s = make();
-    expect(await s.proposals.read()).toEqual([]);
-    const p = { schema: 'resourcify/proposal/1' as const, id: 'prop_1', status: 'open' as const, origin: { by: 'agent' as const, at: '2026-09-15T00:00:00.000Z' }, schemaImpact: 'fits' as const, items: [] };
-    await s.proposals.write([p]);
-    expect(await s.proposals.read()).toEqual([p]);
-  });
-
   it('锁：同一时刻只允许一个写入者，释放之后可以再次取得', async () => {
     const s = make();
     const release = await s.lock('第一个');

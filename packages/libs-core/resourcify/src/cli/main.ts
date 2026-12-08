@@ -18,7 +18,6 @@ import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
 import { cmdDescribe, cmdList } from './describe.js';
 import { cmdDemo, cmdInit, cmdRegistry } from './workspace.js';
 import { cmdAdd, cmdRetire } from './capture.js';
-import { cmdProposals } from './proposal.js';
 import { cmdInbox } from './inbox.js';
 import { cmdConnect } from './connect.js';
 import { cmdAudit } from './audit.js';
@@ -42,9 +41,6 @@ const USAGE = `resourcify <命令>
                                             人工写入一条：先登记不可变的原件，再派生出条目
   retire <id> [--superseded-by <id>] [--basis <理由>]
                                             注销一条条目。仍然按 id 取得到，不再进入索引
-  proposals [<id>] [--accept <序号>…] [--reject <序号>… --basis <理由>] [--json]
-                                            变更提案。可自动接受的项在产出时已经应用，
-                                            这里处理无法自动决定的部分
   audit [--schema] [--json]                 定期审计：积压了哪些需要决定的事。只读，不自动运行
   migrate --kind <kind> --to <新声明.json> [--keys <映射.json>] [--apply]
                                             类型声明的迁移。先出计划，确认后 --apply 执行。
@@ -107,7 +103,6 @@ export const COMMANDS = [
   'list',
   'add',
   'retire',
-  'proposals',
   'audit',
   'migrate',
   'inbox',
@@ -147,7 +142,6 @@ const TABLE: Record<string, Command> = {
   list: cmdList,
   add: cmdAdd,
   retire: cmdRetire,
-  proposals: cmdProposals,
   audit: cmdAudit,
   migrate: cmdMigrate,
   inbox: cmdInbox,
@@ -184,7 +178,7 @@ const WITHOUT_REGISTRY = new Set(['init', 'registry', 'demo']);
  * 解析链里「当前目录」与「当前激活的一份」并存，两者并存正是「提交到了错误的注册表」
  * 得以发生的条件。写完之后再说为时已晚，因此这一行在执行之前打印。
  */
-const WRITES: ReadonlySet<string> = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'proposals', 'inbox dismiss', 'migrate']);
+const WRITES: ReadonlySet<string> = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'inbox dismiss', 'migrate']);
 
 /** 核心用法，加上已加载插件的用法。 */
 function usage(loaded?: Loaded): string {

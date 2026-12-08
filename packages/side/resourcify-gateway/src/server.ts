@@ -13,20 +13,17 @@ import {
   compareKey,
   describeRegistry,
   FactConflict,
-  getProposal,
   isIsoDate,
   isNomination,
-  listProposals,
   nominationInScope,
   openContext,
   openRegistry,
-  propose,
   unfiled,
   type Context,
-  type DraftItem,
   type Registry,
   type Scope,
 } from '@kedge-agentic/resourcify';
+import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 export interface ServeOptions extends Scope {
   root: string;

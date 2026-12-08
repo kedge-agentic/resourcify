@@ -24,7 +24,6 @@ export * from './domain/findability.js';
 export * from './domain/facts.js';
 export * from './domain/manifest.js';
 export * from './domain/template.js';
-export * from './domain/proposal.js';
 export * from './domain/support.js';
 export * from './domain/ref.js';
 export * from './domain/fields.js';
@@ -43,14 +42,13 @@ export type { Found, Registry, Scope, Unreachable, UnreachableKey } from './app/
 export { assertScope } from './app/query.js';
 export * from './app/ingest.js';
 export * from './app/capture.js';
-export * from './app/proposal.js';
 export * from './app/inbox.js';
 export * from './app/audit.js';
 export * from './app/migrate.js';
 export * from './domain/migrate.js';
 // 改名导出：`describe` 与测试框架的同名函数冲突，消费方一律使用 describeRegistry。
 export { describe as describeRegistry, type Description, type KindReport } from './app/describe.js';
-export * from './app/apply.js';
+export { settleStatus } from './app/status.js';
 export * from './app/adjudicate.js';
 export * from './app/findability.js';
 export * from './app/facts.js';

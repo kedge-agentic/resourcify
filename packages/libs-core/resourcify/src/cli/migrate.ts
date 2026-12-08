@@ -30,7 +30,6 @@ function render(plan: MigrationPlan, applied: boolean): string {
     for (const r of plan.rekey.slice(0, 5)) L.push(`  ${r.id}\t${r.from} → ${r.to}`);
     if (plan.rekey.length > 5) L.push(`  … 另有 ${plan.rekey.length - 5} 条`);
   }
-  if (plan.supersedes.length) L.push(`会被作废的未决提案：${plan.supersedes.length} 份。依据旧声明写出的提案不再成立，需要重新生成。`);
   if (plan.blocked) L.push('', `不能应用：${plan.blocked}`);
   else L.push('', applied ? '已应用。计划已写入 _decisions/。' : '以上只是计划，没有改动任何内容。确认后加 --apply 执行。');
   return L.join('\n');
@@ -52,7 +51,7 @@ export const cmdMigrate: Command = async (root, a) => {
 
   const r = await applyMigration(ctx, plan);
   console.log(render(plan, true));
-  console.log(`重写 ${r.rewritten} 条 · 作废未决提案 ${r.superseded} 份`);
+  console.log(`重写 ${r.rewritten} 条`);
   console.log(`计划留档：${r.decision}`);
   if (plan.refingerprint) console.log('下一步：通知记录了指纹的消费方，它们此刻会把整库判定为已修订。');
   return undefined;

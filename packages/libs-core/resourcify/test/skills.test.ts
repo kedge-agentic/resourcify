@@ -9,7 +9,21 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { COMMANDS } from '../src/cli/main.js';
+import { COMMANDS as CORE } from '../src/cli/main.js';
+import type { Plugin } from '../src/cli/plugin.js';
+
+/**
+ * skill 可以调用插件的命令：插件挂在 `resourcify` 下，使用者看到的是同一个命令。
+ * 命令表因此是核心加上 `packages/side/` 下每个插件包声明的命令。只有测试读取插件包，
+ * 核心的源码不引用它们。
+ */
+const SIDE = fileURLToPath(new URL('../../../side', import.meta.url));
+const plugins = await Promise.all(
+  readdirSync(SIDE, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map(async (e) => ((await import(join(SIDE, e.name, 'src', 'plugin.ts'))) as { default: Plugin }).default),
+);
+const COMMANDS: readonly string[] = [...CORE, ...plugins.flatMap((p) => Object.keys(p.commands))];
 
 /** skill 位于仓库根目录而不在包内：它们是框架的交付形态，不是这个包的源码。 */
 const SKILLS = fileURLToPath(new URL('../../../../skills', import.meta.url));
@@ -19,7 +33,7 @@ const names = readdirSync(SKILLS, { withFileTypes: true }).filter((e) => e.isDir
 function invocations(text: string): string[] {
   return [...text.matchAll(/resourcify\s+([a-z-]+)(?:\s+([a-z-]+))?/g)].map((m) =>
     // 第二个词是子命令（如 `source add`）还是选项或参数，依据它是否在命令表中判断。
-    m[2] && (COMMANDS as readonly string[]).includes(`${m[1]} ${m[2]}`) ? `${m[1]} ${m[2]}` : m[1],
+    m[2] && COMMANDS.includes(`${m[1]} ${m[2]}`) ? `${m[1]} ${m[2]}` : m[1],
   );
 }
 
@@ -35,7 +49,7 @@ describe('skills ↔ CLI', () => {
   for (const name of names) {
     it(`${name} 中调用的每条命令都存在`, () => {
       const text = readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8');
-      const unknown = [...new Set(invocations(text))].filter((c) => !(COMMANDS as readonly string[]).includes(c));
+      const unknown = [...new Set(invocations(text))].filter((c) => !COMMANDS.includes(c));
       expect(unknown).toEqual([]);
     });
   }

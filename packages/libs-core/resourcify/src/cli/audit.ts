@@ -51,9 +51,8 @@ function render(r: AuditReport): string {
   }
 
   const q = r.queues;
-  if (q.pendingItems || q.contentNominations || q.factNominations) {
-    L.push('', `队列：提案 ${q.proposals} 份（待处理 ${q.pendingItems} 项）· 内容候选 ${q.contentNominations} · 事实候选 ${q.factNominations}`);
-    if (q.oldestProposalAt) L.push(`  最久的一份提案来自 ${q.oldestProposalAt.slice(0, 10)}。`);
+  if (q.contentNominations || q.factNominations) {
+    L.push('', `队列：内容候选 ${q.contentNominations} · 事实候选 ${q.factNominations}`);
   }
 
   for (const f of r.fitness) {

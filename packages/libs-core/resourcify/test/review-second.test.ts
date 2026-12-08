@@ -17,7 +17,6 @@ import { createContext, type Context } from '../src/app/context.js';
 import { commit, indexBuild, ingest, reconcileStaged, sourceAdd } from '../src/app/ingest.js';
 import { applyAdjudication } from '../src/app/adjudicate.js';
 import { capture, retire } from '../src/app/capture.js';
-import { decideProposal, propose } from '../src/app/proposal.js';
 
 const KINDS = {
   source: { prefix: 'src', position: { segments: ['体系', '文号'] }, fingerprint: { fields: ['data.locator'] } },
@@ -214,17 +213,6 @@ describe('四条注销路径的变更记录与索引一致', () => {
     const ctx = await noteCtx();
     const a = await capture(ctx, note('甲', 't1'));
     await retire(ctx, { id: a.entry.id });
-    expect(await statusChanges(ctx)).toEqual([a.entry.id]);
-    expect(await indexText(ctx, 'note')).not.toContain(a.entry.id);
-  });
-
-  it('提案的 supersede：写入 status 变更，索引不再列出', async () => {
-    const ctx = await noteCtx();
-    const a = await capture(ctx, note('甲', 't1'));
-    const b = await capture(ctx, note('乙', 't2', ['人事', '调动']));
-    const created = await propose(ctx, { by: 'human', items: [{ mode: 'supersede', payload: { from: a.entry.id, to: b.entry.id } }] });
-    await decideProposal(ctx, { id: created.proposal.id, accept: [1] });
-    expect((await ctx.store.marks.read()).status?.[a.entry.id]).toBe('retired');
     expect(await statusChanges(ctx)).toEqual([a.entry.id]);
     expect(await indexText(ctx, 'note')).not.toContain(a.entry.id);
   });

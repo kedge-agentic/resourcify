@@ -6,7 +6,8 @@
   "type": "module",
   "workspaces": [
     "packages/libs-core/*",
-    "packages/side/*",
+    "packages/side/resourcify-proposals",
+    "packages/side/resourcify-gateway",
     "packages/mcp/*",
     "skills"
   ],

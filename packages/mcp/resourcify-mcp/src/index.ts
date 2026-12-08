@@ -38,16 +38,13 @@ import { z } from 'zod';
 import {
   audit,
   describeRegistry,
-  getProposal,
   isIsoDate,
-  listProposals,
   openContext,
   openRegistry,
-  propose,
   unfiled,
-  type DraftItem,
   type Scope,
 } from '@kedge-agentic/resourcify';
+import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 export { createSearchFetchServer } from './search-fetch.js';
 

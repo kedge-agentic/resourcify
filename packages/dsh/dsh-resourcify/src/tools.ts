@@ -18,18 +18,15 @@ import { defineTool, type InferValue, type JsonValueSchemaSpec } from '@deepseek
 import {
   audit,
   describeRegistry,
-  getProposal,
   isIsoDate,
   isNomination,
-  listProposals,
   nominationInScope,
-  propose,
   unfiled,
   type Context as RegistryContext,
-  type DraftItem,
   type Nominated,
   type Registry,
 } from '@kedge-agentic/resourcify';
+import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 /** dsh 的 JSON 值类型，通过其导出的推断类型取得，不直接依赖 dsh-util-values。 */
 type JsonValue = InferValue<JsonValueSchemaSpec>;

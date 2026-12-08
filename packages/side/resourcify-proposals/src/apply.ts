@@ -12,18 +12,30 @@
  * 免费版不提供整批事务。数据写入与提案状态更新之间崩溃时，重试会再执行一次，因此每种效果
  * 都要么本身幂等（按位置写入、设置状态、去重后追加），要么在重复时明确报错而不是产生第二条。
  */
-import type { Entry } from '../domain/entry.js';
-import { isProvenance, type Provenance } from '../domain/entry.js';
-import { assertSupersession, buildClosure, type Advisory, type RelationType, type Status } from '../domain/companion.js';
-import { currentValue, isIsoDate } from '../domain/facts.js';
-import { relationDigest, type ChangeMode, type ProposalItem } from '../domain/proposal.js';
-import { buildLayer, type Nomination } from '../domain/findability.js';
-import type { KindSpec } from '../domain/kind.js';
-import { capture, retire } from './capture.js';
-import { declareKind } from './migrate.js';
-import { assertFactFor } from './facts.js';
-import { allEntries, allIds, type Context } from './context.js';
-import { settleStatus } from './status.js';
+import {
+  allEntries,
+  allIds,
+  assertFactFor,
+  assertSupersession,
+  buildClosure,
+  buildLayer,
+  capture,
+  currentValue,
+  declareKind,
+  isIsoDate,
+  isProvenance,
+  retire,
+  settleStatus,
+  type Advisory,
+  type Context,
+  type Entry,
+  type KindSpec,
+  type Nomination,
+  type Provenance,
+  type RelationType,
+  type Status,
+} from '@kedge-agentic/resourcify';
+import { relationDigest, type ChangeMode, type ProposalItem } from './model.js';
 
 export interface Applied {
   /** 本次产出或改动的标识，供复核与重试跳过。 */

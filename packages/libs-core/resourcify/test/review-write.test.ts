@@ -14,7 +14,6 @@ import type { Store } from '../src/store/store.js';
 import { createContext, type Context } from '../src/app/context.js';
 import { commit, ingest, indexBuild, reconcileStaged, sourceAdd } from '../src/app/ingest.js';
 import { applyAdjudication } from '../src/app/adjudicate.js';
-import { propose } from '../src/app/proposal.js';
 import { openRegistry } from '../src/app/query.js';
 import { kindsFlag, parse } from '../src/cli/args.js';
 
@@ -179,10 +178,9 @@ describe('缺陷 11 · 状态变化进入变更记录', () => {
 });
 
 describe('缺陷 12 · 空的挂载范围报错', () => {
-  it('openRegistry 与 propose 拒绝空列表，不当作「全部」', async () => {
+  it('openRegistry 拒绝空列表，不当作「全部」', async () => {
     const ctx = await fresh();
     await expect(openRegistry(ctx, { kinds: [] })).rejects.toThrow(/挂载范围为空/);
-    await expect(propose(ctx, { by: 'agent', scope: { kinds: [] }, items: [{ mode: 'retire', payload: { id: SRC.id } }] })).rejects.toThrow(/挂载范围为空/);
   });
 
   it('--kinds 给出但解析为空时报错', () => {

@@ -9,7 +9,6 @@ import { MemoryStore } from '../src/store/memory.js';
 import { createContext } from '../src/app/context.js';
 import { actionable, audit, held, HOLD_BELOW } from '../src/app/audit.js';
 import { capture } from '../src/app/capture.js';
-import { propose } from '../src/app/proposal.js';
 import { templateKinds } from '../src/domain/template.js';
 import type { Entry } from '../src/domain/entry.js';
 
@@ -134,15 +133,6 @@ describe('事实时效与覆盖', () => {
 });
 
 describe('队列与适用性', () => {
-  it('未决提案的待处理项数与最久的一份一并报告', async () => {
-    const ctx = await ctxOf();
-    await propose(ctx, { by: 'agent', items: [{ mode: 'out-of-coverage', payload: { scenario: '月结规则' } }] });
-    const r = await audit(ctx);
-    expect(r.queues).toMatchObject({ proposals: 1, pendingItems: 1 });
-    expect(r.queues.oldestProposalAt).toBeTruthy();
-    expect(actionable(r)).toContain('queues');
-  });
-
   /**
    * 用数据库写博客是合法的，只是通常不划算。四条判据全中才提示：任何一条不成立，
    * 都说明这一种资源已经在使用框架的某个机制。

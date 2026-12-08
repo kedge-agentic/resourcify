@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# 按依赖顺序发布四个包到 npm。
+# 按依赖顺序发布全部包到 npm。
 #
 #   npm login                      # 先登录；scope @kedge-agentic 需要归属于当前账号或组织
 #   OTP=123456 scripts/publish.sh  # 账号启用 2FA 时传入一次性口令；未启用时不需要 OTP
 #
-# 顺序为 core、skills、mcp、dsh。前三个位于 npm workspace 中；dsh 使用 pnpm 单独安装，
-# 它对 core 与 skills 的 link: 依赖需要在前两个包发布之后才能改为版本范围。
+# 顺序为 core、插件包（proposals、gateway）、skills、mcp、dsh。除 dsh 外都位于 npm workspace 中；
+# dsh 使用 pnpm 单独安装，它的 link: 依赖需要在被依赖的包发布之后才能改为版本范围。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -22,6 +22,10 @@ node scripts/review-check.mjs
 node scripts/check-links.mjs
 echo "== 发布 @kedge-agentic/resourcify@$V"
 npm publish -w @kedge-agentic/resourcify --access public "${otp[@]}"
+for P in resourcify-proposals resourcify-gateway; do
+  echo "== 发布 @kedge-agentic/$P"
+  npm publish -w "@kedge-agentic/$P" --access public "${otp[@]}"
+done
 echo "== 发布 @kedge-agentic/resourcify-skills"
 npm publish -w @kedge-agentic/resourcify-skills --access public "${otp[@]}"
 echo "== 发布 @kedge-agentic/resourcify-mcp"
@@ -36,6 +40,7 @@ const p = 'package.json';
 const d = JSON.parse(fs.readFileSync(p, 'utf8'));
 d.dependencies['@kedge-agentic/resourcify'] = `^${v}`;
 d.dependencies['@kedge-agentic/resourcify-skills'] = `^${v}`;
+d.dependencies['@kedge-agentic/resourcify-proposals'] = `^${v}`;
 fs.writeFileSync(p, `${JSON.stringify(d, null, 2)}\n`);
 JS
 pnpm install --no-frozen-lockfile
@@ -45,8 +50,8 @@ echo "== 发布 @kedge-agentic/dsh-resourcify"
 npm publish --access public "${otp[@]}"
 cd "$ROOT"
 echo
-echo "四个包已发布。dsh 包的 package.json 与 pnpm-lock.yaml 已改为版本范围，需要提交："
-echo "  git add packages/dsh/dsh-resourcify && git commit -m 'dsh bundle 改为依赖已发布的核心包与 skills 包'"
+echo "全部包已发布。dsh 包的 package.json 与 pnpm-lock.yaml 已改为版本范围，需要提交："
+echo "  git add packages/dsh/dsh-resourcify && git commit -m 'dsh bundle 改为依赖已发布的包'"
 echo
 echo "发布之后还要做的两件："
 echo "  1. 在 CHANGELOG.md 中确认本次发布的条目与实际内容一致"

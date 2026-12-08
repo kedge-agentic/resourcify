@@ -14,8 +14,7 @@
  * 同一版内容生成的提案先后接受时，前一次修改会被静默覆盖：key 在、id 未变，一切检查都通过，
  * 而结果是错的。
  */
-import type { Provenance } from './entry.js';
-import type { Relation } from './companion.js';
+import type { Provenance, Relation } from '@kedge-agentic/resourcify';
 
 export const PROPOSAL_SCHEMA = 'resourcify/proposal/1';
 
@@ -114,8 +113,13 @@ export interface Proposal {
   origin: ProposalOrigin;
   schemaImpact: SchemaImpact;
   items: ProposalItem[];
-  /** `superseded` 时必填：作废的原因有两种，被更新的提案取代，或类型声明发生了变更。 */
+  /** `superseded` 时必填：作废的原因，例如被更新的提案取代。 */
   reason?: string;
+  /**
+   * 生成时各项涉及的资源种类的声明摘要。接受时声明已经改变的项受阻：依据旧声明写出的项
+   * 不再成立。比对在本包内完成，核心的迁移不需要知道提案的存在。
+   */
+  declared?: Record<string, string>;
   supersededBy?: string;
 }
 

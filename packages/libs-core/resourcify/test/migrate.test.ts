@@ -9,7 +9,6 @@ import { MemoryStore } from '../src/store/memory.js';
 import { createContext } from '../src/app/context.js';
 import { applyMigration, declareKind, planMigration } from '../src/app/migrate.js';
 import { planChanges, tierOf } from '../src/domain/migrate.js';
-import { propose } from '../src/app/proposal.js';
 import { Kinds, type KindSpec } from '../src/domain/kind.js';
 import type { Entry } from '../src/domain/entry.js';
 
@@ -146,24 +145,6 @@ describe('应用', () => {
     expect((await ctx.store.kinds()).step.asserts).toEqual(['role-holder']);
   });
 
-  /**
-   * 依据旧声明写出的提案不再成立。整批作废比逐项重新判定更简单，出错的可能也更小，
-   * 而类型声明的变更很少发生且必然经过人工批准。
-   */
-  it('应用之后作废涉及该资源的未决提案，其余不受影响', async () => {
-    const ctx = await ctxWith([step('退款', '01', '第一步')]);
-    const mine = await propose(ctx, { by: 'agent', items: [{ mode: 'advise', payload: { kind: 'step', id: 'stp_x', text: 'x' } }] });
-    const other = await propose(ctx, { by: 'agent', items: [{ mode: 'advise', payload: { kind: 'other', id: 'oth_x', text: 'y' } }] });
-
-    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, fingerprint: { fields: ['title'] } } });
-    expect(plan.supersedes).toEqual([mine.proposal.id]);
-    const r = await applyMigration(ctx, plan);
-    expect(r.superseded).toBe(1);
-
-    const open = (await ctx.store.proposals.read()).map((p) => p.id);
-    expect(open).toEqual([other.proposal.id]);
-  });
-
   it('计划留档，事后可以复核当时的依据', async () => {
     const ctx = await ctxWith([step('退款', '01', '第一步')]);
     const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, conflictPolicy: 'latest-effective' } });
@@ -246,13 +227,5 @@ describe('审阅查出的缺陷', () => {
     // 计划与应用之间新增一条。它不在 rekey 映射里，也不在计划的任何一处统计中。
     await ctx.store.entries('step').upsert(step('退款', '02', '后加的一步'));
     await expect(applyMigration(ctx, plan)).rejects.toThrow(/计划生成之后发生了变化/);
-  });
-
-  it('按 id 指向该资源的提案同样被作废，载荷里没有 kind 也算', async () => {
-    const e = step('退款', '01', '第一步');
-    const ctx = await ctxWith([e]);
-    const p = await propose(ctx, { by: 'agent', items: [{ mode: 'advise', payload: { id: e.id, text: '只给了 id' } }] });
-    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, conflictPolicy: 'latest-effective' } });
-    expect(plan.supersedes).toEqual([p.proposal.id]);
   });
 });

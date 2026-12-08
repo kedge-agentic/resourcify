@@ -11,7 +11,6 @@ import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
 import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
-import type { Proposal } from '../domain/proposal.js';
 import type { Change, Nominated } from '../domain/support.js';
 import type { Dismissal, Doc, DocCodec, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Rejection, Store, Unlock } from './store.js';
 import { byShard, entriesFile, extensionPath, renderIndex, shardOf } from './layout.js';
@@ -20,7 +19,6 @@ const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 
 export class MemoryStore implements Store {
   readonly manifest: Doc<Manifest | undefined>;
-  readonly proposals: Doc<Proposal[]>;
   readonly dismissed: Doc<Dismissal[]>;
   readonly rejections: Log<Rejection>;
   readonly relations: Doc<Relation[]>;
@@ -42,7 +40,6 @@ export class MemoryStore implements Store {
   constructor(specs?: Record<string, KindSpec>, readonly root = 'memory://') {
     if (specs) this.docs.set('kinds.json', clone(specs));
     this.manifest = this.file<Manifest | undefined>('resourcify.json', () => undefined);
-    this.proposals = this.file<Proposal[]>('_pending/proposals.json', () => []);
     this.dismissed = this.file<Dismissal[]>('_decisions/dismissed.json', () => []);
     this.rejections = this.jsonl<Rejection>('_decisions/rejections.jsonl');
     this.relations = this.file<Relation[]>('relations.json', () => []);
