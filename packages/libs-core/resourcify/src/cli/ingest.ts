@@ -158,8 +158,19 @@ export const cmdKeystat: Command = async (root, a) => {
 /** I4 · 条目与伴随信息在同一个返回中。经由 openRegistry，与所有绑定共用同一条读取路径。 */
 export const cmdGet: Command = async (root, a) => {
   const id = a._[1];
-  if (!id) throw new Error('用法：resourcify get <id>');
-  const r = (await openRegistry(root)).get(id);
+  if (!id) throw new Error('用法：resourcify get <id> [--version <版本 id>]');
+  const v = one(a, 'version');
+  const reg = await openRegistry(root);
+  const r = v ? await reg.version(id, v) : reg.get(id);
+  console.log(JSON.stringify(r, null, 2));
+  return 'result' in r ? 2 : 0;
+};
+
+/** 一个对象的全部版本。每一版都可以用 get --version 取回。 */
+export const cmdHistory: Command = async (root, a) => {
+  const id = a._[1];
+  if (!id) throw new Error('用法：resourcify history <id>');
+  const r = await (await openRegistry(root)).history(id);
   console.log(JSON.stringify(r, null, 2));
   return 'result' in r ? 2 : 0;
 };
@@ -167,7 +178,7 @@ export const cmdGet: Command = async (root, a) => {
 /** 批量读取引用的现状。全部现行、未改过且没有警示时退出码 0，否则退出码 2，供脚本检查文档中的引用。 */
 export const cmdResolve: Command = async (root, a) => {
   const refs = a._.slice(1);
-  if (!refs.length) throw new Error('用法：resourcify resolve <ref://kind/id?v=指纹 或 id> … [--as-of <日期>]');
+  if (!refs.length) throw new Error('用法：resourcify resolve <ref://kind/id?v=版本 id 或 id> … [--as-of <日期>]');
   const r = (await openRegistry(root)).resolve(refs, one(a, 'as-of'));
   console.log(JSON.stringify(r, null, 2));
   return r.some(needsAttention) ? 2 : 0;

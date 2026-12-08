@@ -13,6 +13,7 @@ import { describeResource, listField, pageOf, type FieldListing, type FieldOutOf
 import { currentValue, isIsoDate, visibleFacts, type Fact } from '../domain/facts.js';
 import { nominationInScope, sortNominations, type Change, type Nominated } from '../domain/support.js';
 import { parseRef, formatRef, refStateOf, type Ref, type ResolvedRef } from '../domain/ref.js';
+import { isVersionId, type VersionRecord, type VersionScope } from '../domain/version.js';
 import { stamp, withLock, type Context } from './context.js';
 
 /**
@@ -40,6 +41,12 @@ export function assertScope(scope: Scope = {}): void {
 
 export interface Found { entry: Entry; companion: Companion; containers: ContainerRef[] }
 
+/** 历史中的一版，不含记录正文。取正文用 `Registry.version`。 */
+export interface VersionSummary { version: string; previous?: string; at: string; scope: VersionScope; key: string; fingerprint: string; backfill?: true }
+
+/** 对象在范围内，但给出的版本 id 不在它的历史中。 */
+export interface VersionMissing { result: 'version-not-found'; id: string; version: string }
+
 export interface Registry {
   root: string;
   entries: Entry[];
@@ -52,10 +59,14 @@ export interface Registry {
    * `containers` 是各级容器，由近及远，供调用方向上移动；容器 kind 由 fields 声明得出。
    */
   get(id: string): Found | Unreachable;
+  /** 一个对象的全部版本，按时间顺序。 */
+  history(id: string): Promise<VersionSummary[] | Unreachable>;
+  /** 取回某一版的完整记录。引用钉住的那一版始终取得回来。 */
+  version(id: string, version: string): Promise<VersionRecord | VersionMissing | Unreachable>;
   /** 按位置取得。key 只在 kind 内唯一，因此必须给出 kind。 */
   getByKey(kind: string, key: string): Found | UnreachableKey;
   /**
-   * 批量读取引用的现状(`ref://kind/id?v=` 或单独的 id)。每条给出五种状态之一，见 `domain/ref.ts`。
+   * 批量读取引用的现状(`ref://kind/id?v=<版本 id>` 或单独的 id)。每条给出五种状态之一，见 `domain/ref.ts`。
    * 形状不对的引用整批拒绝并列出，不按「不存在」回答：写错的引用与被删除的资源是两件事。
    */
   resolve(refs: readonly (string | Ref)[], asOf?: string): ResolvedRef[];
@@ -120,6 +131,10 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
 
   const [lists, closure, marks] = await Promise.all([Promise.all(mountedNames.map((k) => store.entries(k).read())), store.closure.read(), store.marks.read()]);
   const entries = lists.flat();
+  // 引用钉住的版本 → 它的指纹，供 resolve 区分 content 与 metadata。
+  // ponytail: 每次打开整读范围内各 kind 的历史，与整读条目同一量级；历史变大时由存储提供只含摘要的读取。
+  const cited = new Map<string, { id: string; fingerprint: string }>();
+  for (const k of mountedNames) for (const r of await store.entries(k).history()) cited.set(r.version, { id: r.id, fingerprint: r.fingerprint });
   const index = indexEntries(entries, (id) => marks.status?.[id] === 'retired');
   const sourceValidity = await readSourceValidity(ctx, entries, new Set(mountedNames));
   const byId = index.byId;
@@ -143,6 +158,16 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
   };
   const found = (e: Entry): Found => ({ entry: e, companion: companionOf(e, cctx(e.kind)), containers: containersOf(e, index, navKinds(e.kind)) });
 
+  /** 版本核对。旧写法的 `v` 是指纹，只能回答内容是否改过。 */
+  const versionCheck = (hit: Entry, v?: string): Pick<ResolvedRef, 'changed' | 'versionNotFound'> => {
+    if (!v) return {};
+    if (!isVersionId(v)) return v === hit.fingerprint ? {} : { changed: 'content' };
+    if (v === hit.version) return {};
+    const was = cited.get(v);
+    if (!was || was.id !== hit.id) return { versionNotFound: true };
+    return { changed: was.fingerprint === hit.fingerprint ? 'metadata' : 'content' };
+  };
+
   const resolveOne = (text: string, ref: Ref, asOf?: string): ResolvedRef => {
     const hit = byId.get(ref.id);
     if (!hit) {
@@ -153,7 +178,8 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     const c = at(hit);
     const base: ResolvedRef = {
       ref: text, id: hit.id, state: 'current', kind: hit.kind, title: hit.title, fingerprint: hit.fingerprint,
-      ...(ref.version && ref.version !== hit.fingerprint ? { changed: true as const } : {}),
+      ...(hit.version ? { version: hit.version } : {}),
+      ...versionCheck(hit, ref.version),
       ...(ref.kind && ref.kind !== hit.kind ? { kindMismatch: hit.kind } : {}),
       ...(c.notYetEffective ? { notYetEffective: true as const } : {}),
     };
@@ -173,6 +199,19 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
       // 无类型的空结果会使 Agent 转而依据模型自身的知识作答，且不声明这一点。
       return hit ? found(hit) : outOfScope(id);
     },
+    async history(id) {
+      const hit = byId.get(id);
+      if (!hit) return outOfScope(id);
+      return (await store.entries(hit.kind).history(id)).map((r) => ({
+        version: r.version, ...(r.previous ? { previous: r.previous } : {}), at: r.at, scope: r.scope, key: r.key, fingerprint: r.fingerprint, ...(r.backfill ? { backfill: true as const } : {}),
+      }));
+    },
+    async version(id, version) {
+      const hit = byId.get(id);
+      if (!hit) return outOfScope(id);
+      const r = (await store.entries(hit.kind).history(id)).find((x) => x.version === version);
+      return r ?? { result: 'version-not-found', id, version };
+    },
     getByKey(kind, key) {
       if (declared[kind] && !(kind in mounted)) return { result: 'out-of-scope', kind, key };
       const hit = index.at(kind, key);
@@ -182,7 +221,7 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
       if (asOf !== undefined && !isIsoDate(asOf)) throw new Error(`日期的写法不对：${asOf}。应为 YYYY-MM-DD。`);
       const parsed = refs.map((r) => ({ input: r, ref: typeof r === 'string' ? parseRef(r) : r }));
       const bad = parsed.filter((p) => !p.ref?.id).map((p) => String(p.input));
-      if (bad.length) throw new Error(`引用的形状不对：${bad.join('、')}。写法为 ref://<kind>/<id>?v=<指纹>，或单独的 id。`);
+      if (bad.length) throw new Error(`引用的形状不对：${bad.join('、')}。写法为 ref://<kind>/<id>?v=<版本 id>，或单独的 id。`);
       return parsed.map(({ input, ref }) => resolveOne(typeof input === 'string' ? input : ref!.kind ? formatRef({ kind: ref!.kind, id: ref!.id, version: ref!.version }) : ref!.id, ref!, asOf));
     },
     view(id, asOf) {

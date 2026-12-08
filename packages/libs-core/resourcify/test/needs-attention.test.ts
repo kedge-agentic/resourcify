@@ -20,7 +20,7 @@ describe('needsAttention', () => {
   });
 
   it('现行但内容已变、带警示或 kind 写错时需要处理', () => {
-    expect(needsAttention({ ...base, changed: true })).toBe(true);
+    expect(needsAttention({ ...base, changed: 'content' })).toBe(true);
     expect(needsAttention({ ...base, advisory: [{ id: 'sop_1', text: '提及的人员已变更', provenance: 'human' }] })).toBe(true);
     expect(needsAttention({ ...base, kindMismatch: 'sop-stage' })).toBe(true);
   });

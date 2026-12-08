@@ -44,12 +44,19 @@ describe('引用写法', () => {
 });
 
 describe('resolve 的五种状态', () => {
-  it('现行条目:current,带标题与指纹;引用时的指纹不同则 changed', () => {
+  it('现行条目:current,带标题、指纹与版本;旧写法引用的指纹不同则 changed 为 content', () => {
     const step = byKey('跨境退款/初审/01');
     const [same, old] = reg.resolve([formatRef({ kind: 'sop-step', id: step.id, version: step.fingerprint }), `ref://sop-step/${step.id}?v=old`]);
-    expect(same).toMatchObject({ id: step.id, state: 'current', title: step.title, fingerprint: step.fingerprint });
+    expect(same).toMatchObject({ id: step.id, state: 'current', title: step.title, fingerprint: step.fingerprint, version: step.version });
     expect(same.changed).toBeUndefined();
-    expect(old.changed).toBe(true);
+    expect(old.changed).toBe('content');
+  });
+
+  it('容器晚绑定：现行视图逐项给出子项此刻的版本 id，容器本身不钉住子项版本', () => {
+    const stage = byKey('跨境退款/初审');
+    const v = reg.view(stage.id);
+    expect('items' in v && v.items.length).toBeGreaterThan(0);
+    if ('items' in v) for (const item of v.items) expect(item.entry.version).toMatch(/^ver_/);
   });
 
   it('被取代(含经容器继承):superseded,给出链末端', () => {

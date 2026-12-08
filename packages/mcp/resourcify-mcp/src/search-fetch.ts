@@ -9,7 +9,8 @@
  * 这类约定没有带类型空结果的位置，因此空结果附加 `empty`，取不到时抛出带类型的错误，
  * 不返回无类型的空列表让模型转而依据自身知识作答。
  *
- * `url` 是 `ref://<kind>/<id>?v=<指纹>`：引用写下的是哪一版内容，之后可以用 `resolve` 核对。
+ * `url` 是 `ref://<kind>/<id>?v=<版本 id>`：引用写下的是哪一版，之后可以用 `resolve` 核对，也可以取回那一版。
+ * 历史出现之前写入、尚未再次写入的条目没有版本 id，退回旧写法，写指纹。
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -18,7 +19,7 @@ import { formatRef, openContext, openRegistry, unitContent, unitForms, type Entr
 import type { McpOptions } from './index.js';
 
 const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] });
-const urlOf = (e: Entry) => formatRef({ kind: e.kind, id: e.id, version: e.fingerprint });
+const urlOf = (e: Entry) => formatRef({ kind: e.kind, id: e.id, version: e.version ?? e.fingerprint });
 
 export async function createSearchFetchServer(opts: McpOptions): Promise<McpServer> {
   const server = new McpServer({ name: 'resourcify-search-fetch', version: '0.1.0' });
@@ -50,7 +51,7 @@ export async function createSearchFetchServer(opts: McpOptions): Promise<McpServ
     {
       title: '取得资源',
       description:
-        'Fetch one resource by id. text is the content when the resource is text, otherwise a JSON rendering of the entry; metadata carries kind, key, fingerprint, containers (the enclosing resources, nearest first; fetch one to move up) and the companion information (supersession, corrections, conflicts, validity). '
+        'Fetch one resource by id. text is the content when the resource is text, otherwise a JSON rendering of the entry; metadata carries kind, key, fingerprint, version, containers (the enclosing resources, nearest first; fetch one to move up) and the companion information (supersession, corrections, conflicts, validity). '
         + 'When metadata.companion says the resource is superseded or retired, say so and fetch the successor instead of quoting it as current. A file is never inlined: metadata.forms lists every representation with its format and in-site reference, which the host resolves. A form with derived: true was produced by a program or model (a figure description, a transcript); use it to choose, never quote it as source text.',
       inputSchema: { id: z.string().describe('search 结果中的 id') },
     },
@@ -71,6 +72,7 @@ export async function createSearchFetchServer(opts: McpOptions): Promise<McpServ
           kind: entry.kind,
           key: entry.key,
           fingerprint: entry.fingerprint,
+          version: entry.version,
           companion,
           containers,
           // 全部形式都列出：正文之外的文件只给站内引用，派生的形式带 derived，不当作原文。

@@ -132,7 +132,7 @@ describe('索引与批量核对', () => {
       body: JSON.stringify({ refs: [`ref://web-step/${stepId}?v=old`, answerId, 'wst_NOPE'] }),
     });
     const d = (await r.json()) as { results: Array<Record<string, unknown>> };
-    expect(d.results[0]).toMatchObject({ id: stepId, state: 'current', title: '核对订单号', changed: true });
+    expect(d.results[0]).toMatchObject({ id: stepId, state: 'current', title: '核对订单号', changed: 'content' });
     expect(d.results[1]).toMatchObject({ id: answerId, state: 'out-of-scope', kind: 'web-answer' });
     expect(d.results[2]).toMatchObject({ id: 'wst_NOPE', state: 'not-found' });
   });

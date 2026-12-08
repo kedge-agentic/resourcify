@@ -30,14 +30,14 @@
 文档（工单、教案、报告）引用资源时写成 Markdown 链接：
 
 ```text
-[名称](ref://<kind>/<id>?v=<fingerprint>)
+[名称](ref://<kind>/<id>?v=<版本 id>)
 ```
 
 | 部分 | 规则 |
 |---|---|
 | `id` | 身份，只认它（I1） |
 | `kind` | 便于人阅读，也用于核对。与 id 实际所属的 kind 不一致时，读取结果带 `kindMismatch` |
-| `v` | 可省略。引用时的指纹；读取时与当前指纹比较，不同则带 `changed` |
+| `v` | 可省略。引用时的版本 id（`ver_` 加 ULID）。读取时与现行版本比较，不同则带 `changed`；引用的那一版始终可以取回。不以 `ver_` 开头的值按旧写法视为指纹，只能回答内容是否改过 |
 | 名称 | 引用时的快照，资源改名后不自动更新。显示时以读取结果的 `title` 为准 |
 
 `parseRef`、`formatRef`、`formatRefLink` 解析与生成这一写法。
@@ -46,7 +46,7 @@
 
 | `state` | 含义 | 附带字段 |
 |---|---|---|
-| `current` | 现行 | `title`、`fingerprint`；继任者尚未生效时带 `pendingSuccessor` |
+| `current` | 现行 | `title`、`fingerprint`、`version`（现行版本 id）；继任者尚未生效时带 `pendingSuccessor` |
 | `superseded` | 已被取代，包括经所属容器继承的取代。只取查询日期已生效的继任者 | `supersededBy`（已生效的最后一个继任者）；经由容器继承时带 `inherited: { via }`，`via` 是被整体取代的那一级容器；有多个继任者时为 `successors`，不择一；取代链成环时为 `cycle`；继任者不在挂载范围时带 `successorOutOfScope` |
 | `retired` | 已注销，或生效期已过，且没有已生效的替代。裁定为废止且无替代的条目（`marks.json` 的 `noSuccessor`）不继承容器的取代，也落在这里 | |
 | `not-found` | 本注册表中没有这个 id | |
@@ -56,11 +56,14 @@
 
 | 字段 | 含义 |
 |---|---|
-| `changed` | 引用中的 `v` 与当前指纹不同，内容在引用之后改过 |
+| `changed` | 现行版本不是引用中的 `v`。`content`：指纹不同，正文改过；`metadata`：指纹相同，标题、出处、来源等其他字段改过。旧写法（`v` 为指纹）只能得出 `content` |
+| `versionNotFound` | 引用中的版本 id 不在这个对象的历史中。无法判断是否改过，不按「未改」处理 |
 | `kindMismatch` | 引用中的 `kind` 与 id 实际所属的 kind 不同 |
 | `advisory` | 警示：材料之外的变化，例如条目提及的人员已经变更。内容与状态都没有变，引用仍需复核 |
 | `notYetEffective` | 条目本身在查询日期尚未生效 |
 | `conflict` | 与其他条目冲突：`with` 列出对端；`resolvedBy: "policy"` 时 `winner` 是按 `conflictPolicy` 选中的一条；没有 `resolvedBy` 时冲突未裁定，调用方不得自行选择 |
+
+这一步称为版本核对。引用钉住的版本可以取回：`Registry.version(id, version)`、CLI `get <id> --version <版本 id>`、MCP `history`、dsh `resourcify_history`；`Registry.history(id)` 与 CLI `history <id>` 列出一个对象的全部版本。版本的记录规则见[注册表格式](registry-format.md)中的 `history.jsonl`。
 
 判断规则与 `view`、`find` 返回的伴随信息一致：同一个日期下，现行视图中出现的条目，`resolve` 不会报告为 `superseded` 或 `retired`。`asOf` 必须是 `YYYY-MM-DD`，写法不对时整次调用失败。
 

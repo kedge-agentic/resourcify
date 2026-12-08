@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { Blocked } from '../app/context.js';
 import { FactConflict } from '../domain/facts.js';
 import { parse, type Args, type Command } from './args.js';
-import { cmdCommit, cmdGet, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
+import { cmdCommit, cmdGet, cmdHistory, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
 import { cmdEntry, cmdFindability } from './findability.js';
 import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
 import { cmdDescribe, cmdList } from './describe.js';
@@ -77,13 +77,15 @@ const USAGE = `resourcify <命令>
                                             候选入口。分析器没有直接写入权限
   nominate --from <候选文件>                 批量提交候选（事实判定规则运行完成后一次提交一批）
   nominate --list | --apply <裁定文件>       事实队列。与内容队列分开，裁定者不同
-  changes [--since <日期>]                   变更订阅：新原件、指纹变更或状态变更
+  changes [--since <日期>]                   变更订阅：新版本、新原件或状态变更
   keystat --kind <kind> --sample <候选.json> [--candidate-sep <字符>] …
                                             位置冲突与分隔符统计。确定段位之前先实际统计一遍
-  get <id>                                  取得一条条目
-  resolve <ref://kind/id?v=指纹 或 id> … [--as-of <日期>]
+  get <id> [--version <版本 id>]            取得一条条目；给出版本 id 时取回那一版的完整记录
+  history <id>                              一个对象的全部版本（版本 id、时刻、变化范围）
+  resolve <ref://kind/id?v=版本 id 或 id> … [--as-of <日期>]
                                             批量读取引用的现状：现行 / 已被取代 / 已注销 / 不存在 / 不在范围。
-                                            有任何一条不是现行或内容已改时退出码 2
+                                            版本核对：changed 为 content 或 metadata。
+                                            有任何一条不是现行、记录已改或版本查不到时退出码 2
 
 插件：注册表清单 resourcify.json 的 plugins 中声明的插件，其命令挂在 resourcify 下，用法附在本说明之后。
 
@@ -117,6 +119,7 @@ export const COMMANDS = [
   'index build',
   'keystat',
   'get',
+  'history',
   'resolve',
   'view',
   'entry',
@@ -155,6 +158,7 @@ const TABLE: Record<string, Command> = {
   'index build': cmdIndexBuild,
   keystat: cmdKeystat,
   get: cmdGet,
+  history: cmdHistory,
   resolve: cmdResolve,
   view: cmdView,
   entry: cmdEntry,

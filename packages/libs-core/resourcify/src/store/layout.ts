@@ -37,7 +37,7 @@ export function byShard(entries: readonly Entry[]): Map<string, Entry[]> {
   return m;
 }
 
-const INDEX_COLUMNS = ['id', 'key', 'title', 'fingerprint'] as const;
+const INDEX_COLUMNS = ['id', 'key', 'title', 'fingerprint', 'version'] as const;
 /** TSV 中的制表符与换行会把一行拆成两行。替换为空格，不做转义：索引供 grep 读取，不供解析器读取。 */
 const cell = (s: string): string => s.replace(/[\t\r\n]+/g, ' ');
 

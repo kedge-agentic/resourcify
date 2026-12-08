@@ -35,6 +35,7 @@ export const TOOL_NAMES = [
   'resourcify_find',
   'resourcify_get',
   'resourcify_view',
+  'resourcify_history',
   'resourcify_resolve',
   'resourcify_current_value',
   'resourcify_nominate',
@@ -84,15 +85,32 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
   }));
 
   ctx.tools.register(defineTool({
+    name: 'resourcify_history',
+    description:
+      'Without version: every version of one resource, oldest first (version id, time, scope added/content/metadata). With version: the full record of that version, as it was when cited. '
+      + 'Versions are immutable; a cited version can always be read back. `version-not-found` means the id is not a version of this resource.',
+    parameters: {
+      id: { type: 'string', required: true, description: 'A resource id.' },
+      version: { type: 'string', description: 'A version id such as ver_01M1...' },
+    },
+    output: OUTPUT,
+    async execute(args) {
+      const reg = await open();
+      return json(args.version ? await reg.version(args.id, args.version) : await reg.history(args.id));
+    },
+  }));
+
+  ctx.tools.register(defineTool({
     name: 'resourcify_resolve',
     description:
-      'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<fingerprint> or a bare id. '
+      'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<version id> or a bare id (an older ref may carry a fingerprint in v). '
       + 'Every result has one state: current, superseded (follow supersededBy; if successors or cycle is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. '
       + '`pendingSuccessor` on a current entry names a successor that is not yet effective. `conflict` means the entry contradicts another one: report it; `winner` is only the choice of the configured policy. '
-      + '`changed` means the content differs from the fingerprint recorded when it was cited: read it again before relying on it. '
+      + '`version` is the current version id. `changed` means the record is no longer the cited version: `content` (the text changed) or `metadata` (title, sources or provenance changed, the text did not); read the cited version back with resourcify_history. '
+      + '`versionNotFound` means the cited version is not in this resource\'s history: report it, do not treat the ref as unchanged. '
       + '`inherited.via` means the entry was not replaced one-to-one: its container was replaced as a whole. `advisory` reports a change outside the material, such as a person it names: the entry is still current, but tell the author.',
     parameters: {
-      refs: { type: 'array', required: true, description: 'ref://<kind>/<id>?v=<fingerprint> or bare ids.', items: { type: 'string' } },
+      refs: { type: 'array', required: true, description: 'ref://<kind>/<id>?v=<version id> or bare ids.', items: { type: 'string' } },
       asOf: { type: 'string', description: 'YYYY-MM-DD; defaults to today.' },
     },
     output: OUTPUT,

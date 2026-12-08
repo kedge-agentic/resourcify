@@ -105,7 +105,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     const hits = reg.entries.filter((e) => (!kind || e.kind === kind) && e.key.startsWith(prefix) && after(e)).sort(byKindKey);
     const page = hits.slice(0, limit);
     return json(res, 200, {
-      entries: page.map((e) => ({ id: e.id, key: e.key, kind: e.kind, title: e.title, fingerprint: e.fingerprint })),
+      entries: page.map((e) => ({ id: e.id, key: e.key, kind: e.kind, title: e.title, fingerprint: e.fingerprint, version: e.version })),
       nextCursor: hits.length > limit ? cursorOf(page[page.length - 1]) : null,
     });
   }

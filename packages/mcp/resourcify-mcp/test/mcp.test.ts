@@ -125,7 +125,15 @@ describe('工具', () => {
     // 不提供 relations：S1 与 S3 已将前向指针与闭包末端放进每一次返回，
     // 单独的关系接口只会引导调用方沿指针逐跳查询。
     const t = await client.listTools();
-    expect(t.tools.map((x) => x.name).sort()).toEqual(['audit', 'current-value', 'describe', 'find', 'inbox', 'list', 'proposals', 'propose', 'resolve', 'view']);
+    expect(t.tools.map((x) => x.name).sort()).toEqual(['audit', 'current-value', 'describe', 'find', 'history', 'inbox', 'list', 'proposals', 'propose', 'resolve', 'view']);
+  });
+
+  it('history 列出各版，并按版本 id 取回那一版', async () => {
+    const call = async (args: Record<string, string>) => JSON.parse((await client.callTool({ name: 'history', arguments: args }) as { content: Array<{ text: string }> }).content[0].text);
+    const h = await call({ id: stepIds[0] }) as Array<{ version: string; scope: string }>;
+    expect(h.map((x) => x.scope)).toEqual(['added']);
+    expect(await call({ id: stepIds[0], version: h[0].version })).toMatchObject({ id: stepIds[0], version: h[0].version });
+    expect(await call({ id: stepIds[0], version: 'ver_NOPE' })).toMatchObject({ result: 'version-not-found' });
   });
 
   it('自述回答「这里面有什么」，并遵守挂载范围', async () => {

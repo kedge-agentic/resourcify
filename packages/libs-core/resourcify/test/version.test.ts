@@ -11,6 +11,10 @@ import { canonical, isVersionId, planVersions } from '../src/domain/version.js';
 import { FsStore } from '../src/store/fs.js';
 import { MemoryStore } from '../src/store/memory.js';
 import type { Store } from '../src/store/store.js';
+import { createContext } from '../src/app/context.js';
+import { openRegistry } from '../src/app/query.js';
+import { needsAttention } from '../src/domain/ref.js';
+import { renderIndex } from '../src/store/layout.js';
 
 const KINDS = { 'reg-step': { prefix: 'rst', position: { segments: ['流程', '阶段', '步'] } } };
 const e = (id: string, key: string, over: Partial<Entry> = {}): Entry => ({ id, key, kind: 'reg-step', title: key, fingerprint: 'f', ...over });
@@ -138,5 +142,55 @@ describe('旧注册表：历史出现之前写入的条目', () => {
     const h = await s.entries('reg-step').history();
     expect(h.filter((r) => r.backfill).map((r) => r.id).sort()).toEqual(['rst_1', 'rst_2']);
     expect((await s.entries('reg-step').read()).every((x) => isVersionId(x.version ?? ''))).toBe(true);
+  });
+});
+
+describe('读取：版本核对与取回', () => {
+  it('?v= 写版本 id：区分 metadata 与 content，并给出现行版本；查不到的版本显式报告', async () => {
+    const store = new MemoryStore(KINDS);
+    const doc = store.entries('reg-step');
+    const [v1] = (await doc.write([e('rst_1', 'a/b/1', { data: { text: '原文' } })])).versions;
+    const [v2] = (await doc.write([e('rst_1', 'a/b/1', { data: { text: '原文' }, title: '改标题' })])).versions;
+    let reg = await openRegistry(await createContext(store));
+    const [same, meta, missing] = reg.resolve([`ref://reg-step/rst_1?v=${v2.version}`, `ref://reg-step/rst_1?v=${v1.version}`, 'ref://reg-step/rst_1?v=ver_NOPE']);
+    expect(same).toMatchObject({ state: 'current', version: v2.version });
+    expect(same.changed).toBeUndefined();
+    expect(needsAttention(same)).toBe(false);
+    expect(meta).toMatchObject({ changed: 'metadata', version: v2.version });
+    expect(missing.versionNotFound).toBe(true);
+    expect(needsAttention(missing)).toBe(true);
+
+    const [v3] = (await doc.write([e('rst_1', 'a/b/1', { data: { text: '改后' }, title: '改标题', fingerprint: 'g' })])).versions;
+    reg = await openRegistry(await createContext(store));
+    const [content] = reg.resolve([`ref://reg-step/rst_1?v=${v1.version}`]);
+    expect(content).toMatchObject({ changed: 'content', version: v3.version });
+  });
+
+  it('另一个对象的版本 id 不算本对象的版本', async () => {
+    const store = new MemoryStore(KINDS);
+    const { versions } = await store.entries('reg-step').write([e('rst_1', 'a/b/1'), e('rst_2', 'a/b/2')]);
+    const reg = await openRegistry(await createContext(store));
+    const [r] = reg.resolve([`ref://reg-step/rst_1?v=${versions[1].version}`]);
+    expect(r.versionNotFound).toBe(true);
+  });
+
+  it('history 列出各版；version 取回引用钉住的那一版的完整记录', async () => {
+    const store = new MemoryStore(KINDS);
+    const doc = store.entries('reg-step');
+    const [v1] = (await doc.write([e('rst_1', 'a/b/1', { data: { text: '原文' } })])).versions;
+    await doc.write([e('rst_1', 'a/b/1', { data: { text: '改后' }, fingerprint: 'g' })]);
+    const reg = await openRegistry(await createContext(store));
+    const h = await reg.history('rst_1');
+    expect(Array.isArray(h) && h.map((x) => x.scope)).toEqual(['added', 'content']);
+    const old = await reg.version('rst_1', v1.version);
+    expect('entry' in old && old.entry.data).toEqual({ text: '原文' });
+    expect(await reg.version('rst_1', 'ver_NOPE')).toEqual({ result: 'version-not-found', id: 'rst_1', version: 'ver_NOPE' });
+    expect(await reg.history('rst_404')).toMatchObject({ result: 'not-found' });
+  });
+
+  it('索引第 5 列是现行版本 id', () => {
+    const text = renderIndex([e('rst_1', 'a/b/1', { version: 'ver_X' })]);
+    expect(text.split('\n')[0].split('\t')).toEqual(['id', 'key', 'title', 'fingerprint', 'version']);
+    expect(text.split('\n')[1].split('\t')[4]).toBe('ver_X');
   });
 });

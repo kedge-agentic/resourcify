@@ -14,7 +14,7 @@
 | `GET /entries?kind=&keyPrefix=&limit=&cursor=` | `{ entries: [{ id, key, kind, title, fingerprint }], nextCursor }`，按 kind 再按 key 排序；`nextCursor` 形如 `<kind>/<key>`；`limit` 为正整数，上限 1000，不合法时 400 |
 | `GET /containers/<id>/view?asOf=` | 现行视图 `{ container, asOf, items, removed }` |
 | `GET /find?q=` | 命中时 200，返回 `{ via, candidates }`；`not-covered` 时 400，正文 `{ code: "NOT_COVERED", result, because }`；`not-found` 时 404，正文含 `empty` |
-| `POST /resolve` `{ "refs": [], "asOf"? }` | `{ results: ResolvedRef[] }`，每条引用一个结果，顺序与输入相同。`refs` 的每一项是 `ref://<kind>/<id>?v=<指纹>` 或单独的 id。状态见[引用](protocol.md#引用)。请求体形状不对，或任一引用形状不对时 400 |
+| `POST /resolve` `{ "refs": [], "asOf"? }` | `{ results: ResolvedRef[] }`，每条引用一个结果，顺序与输入相同。`refs` 的每一项是 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id。状态见[引用](protocol.md#引用)。请求体形状不对，或任一引用形状不对时 400 |
 | `GET /index/<kind>` | `{ kind, files }`；范围外的 kind 返回 404 |
 | `GET /index/<kind>/<路径>.tsv` | 索引文件正文，`text/tab-separated-values` |
 | `GET /changes?since=` | `{ changes: Change[] }`，只含挂载范围内的 kind |
@@ -45,6 +45,7 @@
 | 工具 | `find` `{ purpose }` | 候选 id 或带类型的空结果 |
 | 工具 | `view` `{ containerId, asOf? }` | 现行视图 |
 | 工具 | `resolve` `{ refs, asOf? }` | 每条引用的现状，同 `POST /resolve` |
+| 工具 | `history` `{ id, version? }` | 不给 `version` 时列出全部版本；给出时取回那一版的完整记录，查不到为 `version-not-found` |
 | 工具 | `current-value` `{ subject, attribute, asOf? }` | 事实现行值或 `{ result: "not-found" }` |
 | 工具 | `describe` `{ id? }` | 给出 `id` 时返回资源描述，同 `GET /describe/<id>`；否则返回注册表自述。遵守挂载范围 |
 | 工具 | `list` `{ id, field, offset?, limit? }` | 字段下的单元，同 `GET /describe/<id>/<字段>` |
@@ -62,7 +63,7 @@
 | `search` | `{ query }` | `{ results: [{ id, title, url }] }`。空结果附加 `empty: { result: "not-covered" \| "not-found", because }` |
 | `fetch` | `{ id }` | `{ id, title, text, url, metadata }`。`metadata` 含 `kind`、`key`、`fingerprint`、`containers`、`companion`、`forms`；取不到时以 `isError` 返回带类型的结果 |
 
-`url` 是 `ref://<kind>/<id>?v=<指纹>`，之后可以用 `resolve` 核对引用写下的那一版是否仍然现行。单元的主要内容（第一种非派生、声明了 `content` 的表现形式）是 `text/*` 时，`text` 是该位置上的正文；否则 `text` 是条目的 JSON。`metadata.forms` 列出全部表现形式 `{ format, path, value, derived }`，文件只给站内引用，不内联字节，由宿主解析；`derived: true` 的形式由程序或模型产生，不作原文引用。
+`url` 是 `ref://<kind>/<id>?v=<版本 id>`，之后可以用 `resolve` 核对引用写下的那一版是否仍然现行，也可以用 `history` 取回那一版。历史出现之前写入、尚未再次写入的条目没有版本 id，`v` 退回指纹。单元的主要内容（第一种非派生、声明了 `content` 的表现形式）是 `text/*` 时，`text` 是该位置上的正文；否则 `text` 是条目的 JSON。`metadata.forms` 列出全部表现形式 `{ format, path, value, derived }`，文件只给站内引用，不内联字节，由宿主解析；`derived: true` 的形式由程序或模型产生，不作原文引用。
 
 ## DeepSeek Harness
 
@@ -74,6 +75,7 @@
 | `resourcify_get` | `id` | 条目与伴随信息，或 `not-found` / `out-of-scope` |
 | `resourcify_view` | `containerId`, `asOf?` | 现行视图 |
 | `resourcify_resolve` | `refs[]`, `asOf?` | 每条引用的现状，同 `POST /resolve` |
+| `resourcify_history` | `id`, `version?` | 版本列表，或取回某一版，同 MCP `history` |
 | `resourcify_current_value` | `subject`, `attribute`, `asOf?` | 事实现行值或 `not-found` |
 | `resourcify_nominate` | `nominations[]` | `{ accepted, queued }`；候选不合法或不在范围内时报错 |
 | `resourcify_describe` | `id?` | 给出 `id` 时返回资源描述；否则返回注册表自述。遵守挂载范围 |

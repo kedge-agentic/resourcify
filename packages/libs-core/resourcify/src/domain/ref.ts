@@ -7,18 +7,19 @@ import type { Entry } from './entry.js';
  * 一份文档（教案、工单、报告）引用资源时写成 Markdown 链接：
  *
  * ```text
- * [名称](ref://<kind>/<id>?v=<fingerprint>)
+ * [名称](ref://<kind>/<id>?v=<版本 id>)
  * ```
  *
  * - `id` 是身份，只认它。`kind` 帮助人阅读，也用来核对：与 id 实际所属的 kind 不一致时显式报告。
- * - `v` 可省略，取引用时的指纹。读取时据此报告「引用之后内容是否改过」。
+ * - `v` 可省略，取引用时的版本 id（`ver_` 开头）。读取时据此报告「引用之后记录是否改过」，
+ *   并且引用的那一版始终可以取回。不以 `ver_` 开头的值按旧写法视为指纹，只能回答内容是否改过。
  * - 名称是引用时的快照，资源改名后不自动更新；显示时以读取结果的 `title` 为准。
  */
 
 export interface Ref {
   kind?: string;
   id: string;
-  /** 引用时的指纹。 */
+  /** 引用时的版本 id；旧写法为指纹。 */
   version?: string;
 }
 
@@ -69,8 +70,15 @@ export interface ResolvedRef {
   kind?: string;
   title?: string;
   fingerprint?: string;
-  /** 引用给出了 version，且与当前指纹不同。 */
-  changed?: true;
+  /** 现行版本 id。历史出现之前写入、尚未再次写入的条目没有。 */
+  version?: string;
+  /**
+   * 引用给出了 version，且现行版本不是它。`content`：指纹不同；`metadata`：指纹相同，
+   * 标题、出处、来源等其他字段变了。旧写法（指纹）只能得出 `content`。
+   */
+  changed?: 'content' | 'metadata';
+  /** 引用给出的版本 id 不在这个对象的历史中。无法判断是否改过，不按「未改」处理。 */
+  versionNotFound?: true;
   supersededBy?: string;
   /** `supersededBy` 不在当前挂载范围，读取它需要另一个实例。 */
   successorOutOfScope?: true;
@@ -95,12 +103,12 @@ export interface ResolvedRef {
 }
 
 /**
- * 这条引用是否需要处理：不是现行，或者虽然现行，但内容已变、带警示、kind 写错、
+ * 这条引用是否需要处理：不是现行，或者虽然现行，但记录已变、引用的版本查不到、带警示、kind 写错、
  * 冲突未裁定、尚未生效、取代链成环。`pendingSuccessor` 只是预告，不算。
  * 命令行据此决定退出码，流水线据此决定是否通过。
  */
 export function needsAttention(r: ResolvedRef): boolean {
-  return r.state !== 'current' || !!r.changed || !!r.advisory?.length || !!r.kindMismatch
+  return r.state !== 'current' || !!r.changed || !!r.versionNotFound || !!r.advisory?.length || !!r.kindMismatch
     || (!!r.conflict && !r.conflict.resolvedBy) || !!r.notYetEffective || !!r.cycle;
 }
 

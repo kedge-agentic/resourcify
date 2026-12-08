@@ -132,14 +132,28 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     async ({ containerId, asOf: at }) => text((await open()).view(containerId, at)),
   );
 
+  server.registerTool(
+    'history',
+    {
+      title: '版本历史与取回',
+      description:
+        'Without version: every version of one resource, oldest first (version id, time, scope added/content/metadata). With version: the full record of that version, as it was when cited. Versions are immutable; a cited version can always be read back. version-not-found means the id is not a version of this resource.',
+      inputSchema: { id: z.string().describe('资源 id'), version: z.string().optional().describe('版本 id（ver_ 开头）') },
+    },
+    async ({ id, version }) => {
+      const reg = await open();
+      return text(version ? await reg.version(id, version) : await reg.history(id));
+    },
+  );
+
   /** 文档保存或显示前，一次核对其中全部引用的现状。 */
   server.registerTool(
     'resolve',
     {
       title: '引用的现状',
       description:
-        'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<fingerprint> or a bare id. Every result has one state: current, superseded (follow supersededBy; if successors or cycle is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. pendingSuccessor on a current entry names a successor that is not yet effective. conflict means the entry contradicts another one: report it; winner is only the choice of the configured policy. changed means the content differs from the fingerprint recorded when it was cited: read it again before relying on it. inherited.via means the entry was not replaced one-to-one: its container was replaced as a whole. advisory reports a change outside the material (for example a person it names has changed): the entry is still current, but tell the author. Malformed refs fail the whole call.',
-      inputSchema: { refs: z.array(z.string()).min(1).max(200).describe('引用，ref://<kind>/<id>?v=<指纹> 或单独的 id'), asOf },
+        'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<version id> or a bare id (an older ref may carry a fingerprint in v). Every result has one state: current, superseded (follow supersededBy; if successors or cycle is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. pendingSuccessor on a current entry names a successor that is not yet effective. conflict means the entry contradicts another one: report it; winner is only the choice of the configured policy. version is the current version id. changed means the record is no longer the cited version: content (the text changed) or metadata (title, sources or provenance changed, the text did not); the cited version can still be read with the history tool. versionNotFound means the cited version is not in the history of this resource: report it, do not treat the ref as unchanged. inherited.via means the entry was not replaced one-to-one: its container was replaced as a whole. advisory reports a change outside the material (for example a person it names has changed): the entry is still current, but tell the author. Malformed refs fail the whole call.',
+      inputSchema: { refs: z.array(z.string()).min(1).max(200).describe('引用，ref://<kind>/<id>?v=<版本 id> 或单独的 id'), asOf },
     },
     async ({ refs, asOf: at }) => text((await open()).resolve(refs, at)),
   );

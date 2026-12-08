@@ -25,6 +25,9 @@
 - 版本历史进入核心。对象 id 永久不变；条目记录的任何变化（内容、标题、出处、来源、key，包括回退到旧内容）都产生一个新版本，版本 id 为 `ver_` 加 ULID，不透明。历史写在 `<kind>/history.jsonl`，只追加、不修改，是事实之源；条目文件是现行视图，条目带 `version` 字段。存储层统一记录，调用方传入的 `version` 被忽略。旧注册表首次写入时补记现有条目（`backfill: true`）。
 - `EntriesDoc.write` 的第二个参数改为 `{ extractorVersion?, at?, batch? }`，返回 `{ shards, versions }`；`upsert` 同样接受选项，返回值增加 `version` 与 `recorded`；新增 `history(id?)`。
 - 变更记录中新版本写作 `what: "version"`，带 `version`、`previous`、`scope`（`added`、`content`、`metadata`）。`added`、`fingerprint` 不再新写。`diffEntries` 删除，改用 `versionChanges`。对账判为「未变」而元数据变化的条目，此前被静默覆盖，现在记为 `metadata` 版本。
+- 引用写作 `ref://<kind>/<id>?v=<版本 id>`；不以 `ver_` 开头的 `v` 按旧写法视为指纹，继续接受。`resolve` 结果增加 `version`（现行版本 id）；`changed` 由 `true` 改为 `"content"` 或 `"metadata"`；引用的版本不在该对象历史中时带 `versionNotFound`，计入 `needsAttention`。
+- 索引 TSV 增加第 5 列 `version`。已有索引在下一次 `index build` 时补上。
+- 新增 `Registry.history(id)`、`Registry.version(id, version)`，CLI `history <id>`、`get <id> --version <版本 id>`，MCP 工具 `history`，dsh 工具 `resourcify_history`。search/fetch 外壳的 `url` 改写版本 id。
 - 核心收缩为「描述资源与维护版本」，其余能力拆为插件包，挂到 `resourcify` 命令下。插件由注册表清单 `resourcify.json` 的 `plugins` 声明（`resourcify init --plugin <包名或路径>`），核心不引用任何插件。插件的命令首词与核心或其他插件重复时整体加载失败。
 - REST 门面移出核心，成为插件 `@kedge-agentic/resourcify-gateway`。`resourcify serve` 需要先在清单中声明该插件；`serve`、`handle`、`ServeOptions` 不再由核心导出，改由该包导出。
 - 变更提案移出核心，成为插件 `@kedge-agentic/resourcify-proposals`（`resourcify proposals`）。`propose`、`decideProposal`、`applyItem` 等不再由核心导出。提案仍保存在 `_pending/proposals.json`，既有注册表无需迁移。REST、MCP、dsh 的提案接口改为依赖该包。
