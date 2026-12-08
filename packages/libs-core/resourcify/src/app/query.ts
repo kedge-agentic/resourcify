@@ -12,7 +12,7 @@ import { describeResource, listField, pageOf, type FieldListing, type FieldOutOf
 import { isIsoDate } from '../domain/date.js';
 import type { Change } from '../domain/support.js';
 import { parseRef, formatRef, refStateOf, type Ref, type ResolvedRef } from '../domain/ref.js';
-import { isVersionId, type VersionRecord, type VersionScope } from '../domain/version.js';
+import { isVersionId, sameRecord, type VersionRecord, type VersionScope } from '../domain/version.js';
 import type { Context } from './context.js';
 
 /**
@@ -122,10 +122,10 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
 
   const [lists, closure, marks] = await Promise.all([Promise.all(mountedNames.map((k) => store.entries(k).read())), store.closure.read(), store.marks.read()]);
   const entries = lists.flat();
-  // 引用钉住的版本 → 它的指纹，供 resolve 区分 content 与 metadata。
+  // 引用钉住的版本 → 那一版的记录，供 resolve 与现行记录比较。
   // ponytail: 每次打开整读范围内各 kind 的历史，与整读条目同一量级；历史变大时由存储提供只含摘要的读取。
-  const cited = new Map<string, { id: string; fingerprint: string }>();
-  for (const k of mountedNames) for (const r of await store.entries(k).history()) cited.set(r.version, { id: r.id, fingerprint: r.fingerprint });
+  const cited = new Map<string, VersionRecord>();
+  for (const k of mountedNames) for (const r of await store.entries(k).history()) cited.set(r.version, r);
   const index = indexEntries(entries, (id) => marks.status?.[id] === 'retired');
   const sourceValidity = await readSourceValidity(ctx, entries, new Set(mountedNames));
   // 挂载范围外的容器 kind：只为取代的继承读取，不经由任何读取返回。
@@ -153,14 +153,19 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
   };
   const found = (e: Entry): Found => ({ entry: e, companion: companionOf(e, cctx(e.kind)), containers: containersOf(e, index, navKinds(e.kind)) });
 
-  /** 版本核对。旧写法的 `v` 是指纹，只能回答内容是否改过。 */
+  /**
+   * 版本核对：现行记录与引用的那一版相比有何不同。口径与 `planVersions` 判定版本范围相同：
+   * 指纹不同为 `content`，指纹相同而其他字段不同为 `metadata`，都相同则不带 `changed`。
+   * 正文 A→B→A 之后版本 id 已经换过，但记录与引用时相同，因此不算改过。旧写法的 `v` 是指纹，只能回答内容是否改过。
+   */
   const versionCheck = (hit: Entry, v?: string): Pick<ResolvedRef, 'changed' | 'versionNotFound'> => {
     if (!v) return {};
     if (!isVersionId(v)) return v === hit.fingerprint ? {} : { changed: 'content' };
     if (v === hit.version) return {};
     const was = cited.get(v);
     if (!was || was.id !== hit.id) return { versionNotFound: true };
-    return { changed: was.fingerprint === hit.fingerprint ? 'metadata' : 'content' };
+    if (was.fingerprint !== hit.fingerprint) return { changed: 'content' };
+    return sameRecord(was.entry, hit) ? {} : { changed: 'metadata' };
   };
 
   const resolveOne = (text: string, ref: Ref, asOf?: string): ResolvedRef => {

@@ -10,7 +10,7 @@
  * 段位的名称不参与 key 的拼接：key 由段值拼成。因此重命名一段不会改变任何
  * key，真正改变 key 的只有段数变化。
  */
-import type { KindSpec } from './kind.js';
+import { pluginOwnedKeys, type KindSpec } from './kind.js';
 
 export type MigrationTier = 'safe' | 'rekey' | 'refingerprint' | 'forbidden';
 
@@ -94,17 +94,16 @@ export function planChanges(before: KindSpec, after: KindSpec): MigrationChange[
     });
   }
 
-  for (const field of ['asserts', 'mentions'] as const) {
-    if (!same(before[field] ?? [], after[field] ?? [])) {
-      const removed = (before[field] ?? []).filter((x) => !(after[field] ?? []).includes(x));
+  // 插件拥有的声明项：核心不解释它们，也不据此读写任何条目、id、key 或指纹，因此对已发出的引用没有后果。
+  // 它对插件自己的数据有什么后果，由声明它的插件说明。
+  for (const field of [...new Set([...pluginOwnedKeys(before), ...pluginOwnedKeys(after)])].sort()) {
+    if (!same(before[field], after[field])) {
       out.push({
         field,
-        from: before[field] ?? [],
-        to: after[field] ?? [],
+        from: before[field] ?? null,
+        to: after[field] ?? null,
         tier: 'safe',
-        consequence: removed.length
-          ? `不触碰数据。移除了 ${removed.join('、')}，此后这一种资源不再${field === 'asserts' ? '设立' : '参与反查'}该属性，已有的事实与警示保留。`
-          : '纯附加，不触碰数据。',
+        consequence: '插件拥有的声明项，核心原样保存、不解释。不触碰条目、id、key 与指纹；对插件数据的影响见声明它的插件。',
       });
     }
   }

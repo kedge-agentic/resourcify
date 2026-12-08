@@ -54,6 +54,8 @@ Omit `--against` when comparing against the current registry.
 | Added | Present only in the new batch | Assign a new ID |
 | Unmatched | Present only in the previous batch | Stop publication and request a decision |
 
+When an added record takes the position of a retired entry (for example after a manual retire and a re-import), reconciliation prints a clue naming the retired id and its retirement reason, and writes it to `_reports/`. It does not block and does not reuse the old id. Report the clue to the owner; whether the new record is the same object is the owner's decision.
+
 Exit code 2 from reconciliation indicates pending decisions. Pass unmatched records and relationship nominations to `reconcile`. Continue only after decisions for the current staging batch are applied and reconciliation succeeds.
 
 ### 4. Validate

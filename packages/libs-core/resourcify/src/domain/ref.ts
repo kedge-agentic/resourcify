@@ -61,7 +61,7 @@ export function formatRefLink(name: string, ref: Required<Pick<Ref, 'kind' | 'id
  * | `not-found` | 本注册表中没有这个 id | |
  * | `out-of-scope` | id 的前缀属于已声明、但不在当前挂载范围的 kind | `kind` |
  *
- * 状态之外还要看两个字段：`conflict`（S2，未裁定时调用方不得自行选择）与 `changed`（引用之后内容改过）。
+ * 状态之外还要看两个字段：`conflict`（S2，未裁定时调用方不得自行选择）与 `changed`（现行记录与引用的那一版不同）。
  */
 export type RefState = 'current' | 'superseded' | 'retired' | 'not-found' | 'out-of-scope';
 
@@ -76,8 +76,9 @@ export interface ResolvedRef {
   /** 现行版本 id。历史出现之前写入、尚未再次写入的条目没有。 */
   version?: string;
   /**
-   * 引用给出了 version，且现行版本不是它。`content`：指纹不同；`metadata`：指纹相同，
-   * 标题、出处、来源等其他字段变了。旧写法（指纹）只能得出 `content`。
+   * 现行记录与引用的那一版相比有何不同。`content`：指纹不同；`metadata`：指纹相同，
+   * 标题、出处、来源等其他字段不同。记录与引用时相同（例如正文改过又改回）时不出现，
+   * 即使现行版本 id 已不是引用的那一个。旧写法（指纹）只能得出 `content`。
    */
   changed?: 'content' | 'metadata';
   /** 引用给出的版本 id 不在这个对象的历史中。无法判断是否改过，不按「未改」处理。 */

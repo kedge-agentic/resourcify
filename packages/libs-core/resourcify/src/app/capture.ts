@@ -172,7 +172,8 @@ export interface RetireInput {
   id: string;
   /** 指向替代者。缺省表示废止且无替代，这是最容易遗漏的一种情况，因为没有任何指针指向它。 */
   supersededBy?: string;
-  basis?: string;
+  /** 注销的理由。必填：与裁定文件中的注销、inbox dismiss 一致，决定必须写得下来。 */
+  basis: string;
   /** 只用于废止且无替代：废止的生效日期（YYYY-MM-DD）。只在显式给出查询日期时比较。 */
   from?: string;
 }
@@ -195,6 +196,7 @@ export function retire(ctx: Context, input: RetireInput): Promise<RetireResult> 
 
 async function retireLocked(ctx: Context, input: RetireInput): Promise<RetireResult> {
   const { store } = ctx;
+  if (typeof input.basis !== 'string' || !input.basis.trim()) throw new Error('缺少 --basis。注销是一项决定，理由必须写得下来：用 --basis 写明依据。');
   const entry = (await allEntries(ctx)).find((e) => e.id === input.id);
   if (!entry) throw new Error(`条目 ${input.id} 不存在。`);
   if (input.from !== undefined && (input.supersededBy || !isIsoDate(input.from))) {
@@ -214,13 +216,13 @@ async function retireLocked(ctx: Context, input: RetireInput): Promise<RetireRes
   // 不给替代者即为废止且无替代：记下这一点，容器被取代时它也不继承（S3 的例外）。
   const noSuccessor = { ...(marks.noSuccessor ?? {}) };
   if (input.supersededBy) delete noSuccessor[input.id];
-  else noSuccessor[input.id] = { ...(input.basis ? { reason: input.basis } : {}), at: stamp(ctx), ...(input.from ? { from: input.from } : {}) };
+  else noSuccessor[input.id] = { reason: input.basis, at: stamp(ctx), ...(input.from ? { from: input.from } : {}) };
   await store.marks.write({ ...marks, status, noSuccessor });
 
   // 去重后追加：注销本身是幂等的（重复设置同一个状态没有影响），关系却不是。
   // 崩溃后重试时重复追加会让同一条取代关系出现两次，而闭包看不出区别。
   if (input.supersededBy && !relations.some((r) => r.from === input.id && r.type === 'supersededBy' && r.to === input.supersededBy)) {
-    relations = [...relations, { from: input.id, type: 'supersededBy', to: input.supersededBy, provenance: 'human', ...(input.basis ? { basis: input.basis } : {}) }];
+    relations = [...relations, { from: input.id, type: 'supersededBy', to: input.supersededBy, provenance: 'human', basis: input.basis }];
     await store.relations.write(relations);
     await store.closure.write(buildClosure(relations));
   }

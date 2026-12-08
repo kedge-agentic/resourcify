@@ -17,7 +17,7 @@ The prefix is the one field that cannot be migrated at all. Ids are minted once 
 
 | Change | Tier | What it costs |
 |---|---|---|
-| Add or remove `asserts` or `mentions` | Safe | Nothing is touched. Existing facts and advisories stay |
+| Add, remove, or change a plugin-owned item (for example `asserts` or `mentions`) | Safe | The core stores it as is and does not interpret it; nothing in the registry is touched. The plugin that owns the item describes its effect on plugin data |
 | Rename key segments | Safe | Segment names are labels for error messages. Keys are built from values, so no key changes |
 | Change the number of key segments | Rekey | Every key is recomputed, and each rewritten entry gets a new version. **The new segment value cannot be inferred and must be supplied per entry** |
 | Change the fingerprint rule | Refingerprint | Every fingerprint is recomputed, and every entry gets a new `content` version. Consumers holding version ids see the whole library as revised |

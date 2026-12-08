@@ -8,6 +8,7 @@ import { isIsoDate, stamp, withLock, type Context, type Registry } from '@kedge-
 import { currentValue, isLiveAt, unresolvedFacts, visibleFacts, type Fact } from './model.js';
 import { nominationInScope, sortNominations, type Nominated } from './nominations.js';
 import { kgDoc, queueDoc } from './store.js';
+import { declarations } from './declare.js';
 
 export interface FactsView {
   /** 证据不在范围内的事实不可见。 */
@@ -46,6 +47,8 @@ export interface FactsDescription {
   entities: number | null;
   asserters: string[];
   mentioners: string[];
+  /** `asserts` 或 `mentions` 形状不对的各处。有它时上面两项不完整。 */
+  declarationProblems?: string[];
   nominations: number;
 }
 
@@ -54,13 +57,15 @@ export async function describeFacts(ctx: Context, reg: Registry): Promise<FactsD
   const [facts, queued] = await Promise.all([view.facts(), view.nominations()]);
   const mounted = Object.keys(reg.mounted);
   const whole = mounted.length === Object.keys(ctx.kinds.toJSON()).length;
+  const decl = declarations(reg.mounted);
   return {
     enabled: facts.length > 0,
     total: facts.length,
     active: facts.filter((f) => f.status === 'active').length,
     entities: whole ? (await kgDoc(ctx.store).read()).entities.length : null,
-    asserters: mounted.filter((k) => (reg.mounted[k].asserts ?? []).length),
-    mentioners: mounted.filter((k) => (reg.mounted[k].mentions ?? []).length),
+    asserters: decl.kinds.filter((k) => k.asserts.length).map((k) => k.kind),
+    mentioners: decl.kinds.filter((k) => k.mentions.length).map((k) => k.kind),
+    ...(decl.problems.length ? { declarationProblems: decl.problems } : {}),
     nominations: queued.length,
   };
 }

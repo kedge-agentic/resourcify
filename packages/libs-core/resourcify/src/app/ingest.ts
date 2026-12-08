@@ -5,7 +5,7 @@
  */
 import type { Segment } from '../domain/kind.js';
 import type { Candidate, CandidateFile, Entry, Staged } from '../domain/entry.js';
-import { hasDiscrepancies, reconcile, renderReport, resolvedOf, summaryLine } from '../domain/reconcile.js';
+import { hasDiscrepancies, reconcile, renderReport, resolvedOf, reusedPositions, summaryLine, type ReusedPosition } from '../domain/reconcile.js';
 import { assertSupersession, buildClosure, indexable, withRetired } from '../domain/companion.js';
 import { hasErrors, summarize, validateKind, type Finding, type Summary } from '../domain/validate.js';
 import { toPending } from '../domain/adjudicate.js';
@@ -35,7 +35,7 @@ export interface SourceAddInput {
 export type SourceAddResult =
   /** 同一份材料已登记。edges 是废止清单对应的取代关系；上次登记中途失败时，缺少的关系、状态与索引在这次补齐。 */
   | { status: 'existing'; entry: Entry; edges: Array<{ from: string; to: string; doc: string }> }
-  | { status: 'added'; entry: Entry; edges: Array<{ from: string; to: string; doc: string }>; asserts: readonly string[] };
+  | { status: 'added'; entry: Entry; edges: Array<{ from: string; to: string; doc: string }> };
 
 export function sourceAdd(ctx: Context, input: SourceAddInput): Promise<SourceAddResult> {
   return withLock(ctx, 'source add', (locked) => sourceAddLocked(locked, input));
@@ -103,7 +103,7 @@ async function sourceAddLocked(ctx: Context, input: SourceAddInput): Promise<Sou
   await settleStatus(ctx, edges.map((e) => e.from), before, at);
   // 索引在状态写入之后建立：被取代的旧版已注销，不进入索引。
   await store.index(input.kind).build(indexable(all, status));
-  return hit ? { status: 'existing', entry, edges } : { status: 'added', entry, edges, asserts: kinds.assertsOf(input.kind) };
+  return hit ? { status: 'existing', entry, edges } : { status: 'added', entry, edges };
 }
 
 // ---------------------------------------------------------------- ingest → staging
@@ -160,6 +160,10 @@ export interface ReconcileResult {
   unmatched: number;
   /** 非空表示对账未通过：对账报告写入该路径，resolved 未写入。 */
   report?: string;
+  /** 新增条目占用了已注销条目留下的位置。只是线索，不阻塞。 */
+  reused: ReusedPosition[];
+  /** 对账通过但有线索时，线索写入的报告路径。 */
+  notes?: string;
 }
 
 /** 四态对账。存在无法配对的记录时停止，产出对账报告与待裁定队列，不写 resolved。`against` 指上一版产物的注册表。 */
@@ -177,7 +181,8 @@ async function reconcileLocked(ctx: Context, input: { kind: string; against?: St
   const retired = marks.status ?? {};
   const kept = marks.kept ?? {};
   const committed = await store.entries(kind).read();
-  const previous: Staged[] = (await (input.against ?? store).entries(kind).read()).filter((e) => retired[e.id] !== 'retired');
+  const all = await (input.against ?? store).entries(kind).read();
+  const previous: Staged[] = all.filter((e) => retired[e.id] !== 'retired');
 
   // 恢复上一轮新生成、并且已在待裁定队列中呈现给人工查看的 id。只恢复从未进入注册表的 id：
   // 已登记的 id（包括已注销的）一律不经由这张表回到另一条记录上，否则一个已注销的 id 会带着新内容复活。
@@ -190,15 +195,22 @@ async function reconcileLocked(ctx: Context, input: { kind: string; against?: St
   const r = reconcile<Staged>(previous, staged.records, () => kinds.mintId(kind), (before) => !!kept[before.id]?.staging && kept[before.id].staging === stagedFingerprint);
   await store.minted(kind).write({ ...minted, ...Object.fromEntries(r.added.map((e) => [e.key, e.id])) });
   const line = summaryLine(r);
+  const relations = await store.relations.read();
+  const reused = reusedPositions(r.added, all.filter((e) => retired[e.id] === 'retired').map((e) => {
+    const edge = relations.find((x) => x.from === e.id && x.type === 'supersededBy');
+    const reason = marks.noSuccessor?.[e.id]?.reason ?? edge?.basis;
+    return { key: e.key, id: e.id, ...(reason ? { reason } : {}), ...(edge ? { supersededBy: edge.to } : {}) };
+  }));
+  const at = stamp(ctx);
+  const rendered = () => renderReport(r, { kind, scope: store.root, extractorVersion: staged.extractorVersion, reused });
   if (hasDiscrepancies(r)) {
-    const at = stamp(ctx);
-    const report = await store.report(kind, renderReport(r, { kind, scope: store.root, extractorVersion: staged.extractorVersion }), at);
+    const report = await store.report(kind, rendered(), at);
     await store.pending(kind).write({ schema: 'resourcify/pending/1', kind, at, stagedFingerprint, items: toPending(r) });
-    return { line, unmatched: r.unmatched.length, report };
+    return { line, unmatched: r.unmatched.length, report, reused };
   }
   const entries = resolvedOf(r).map(({ origin: _o, ...e }) => e as Entry);
   await store.resolved(kind).write({ schema: 'resourcify/resolved/1', kind, extractorVersion: staged.extractorVersion, stagedFingerprint, entries });
-  return { line, unmatched: 0 };
+  return { line, unmatched: 0, reused, ...(reused.length ? { notes: await store.report(kind, rendered(), at) } : {}) };
 }
 
 // ---------------------------------------------------------------- validate

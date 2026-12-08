@@ -126,6 +126,44 @@ export function reconcile<T extends Reconcilable>(previous: readonly T[], next: 
   return out;
 }
 
+/**
+ * 新增条目落在一个已注销条目留下的位置上。位置可以由新条目占用（已注销条目不参与对账），
+ * 但这可能是手工注销之后重新导入了同一处材料：新条目得到新 id，引用旧 id 的一方看到的仍是「已注销」。
+ * 对账因此把它作为线索报告，不阻塞，也不自动配对：是不是同一个对象只有人能判断。
+ */
+export interface ReusedPosition {
+  key: string;
+  /** 新增条目的 id。 */
+  id: string;
+  /** 曾占用该位置、现已注销的条目。 */
+  retired: string;
+  /** 注销时记下的理由；取代时为关系的依据。没有记录时不出现。 */
+  reason?: string;
+  /** 已注销条目被取代时的继任者。 */
+  supersededBy?: string;
+}
+
+/** 新增条目中 key 与已注销条目相同的各条。`retired` 是同一 kind 中已注销的条目及其注销记录。 */
+export function reusedPositions(
+  added: ReadonlyArray<{ key: string; id: string }>,
+  retired: ReadonlyArray<{ key: string; id: string; reason?: string; supersededBy?: string }>,
+): ReusedPosition[] {
+  return added.flatMap((a) =>
+    retired.filter((x) => x.key === a.key && x.id !== a.id).map((x) => ({ key: a.key, id: a.id, retired: x.id, ...(x.reason ? { reason: x.reason } : {}), ...(x.supersededBy ? { supersededBy: x.supersededBy } : {}) })),
+  );
+}
+
+/** 一条线索的文字。CLI 与对账报告共用。 */
+export function describeReused(u: ReusedPosition): string {
+  const why = u.reason ? `注销理由：${u.reason}` : '注销时未记录理由';
+  return `\`${u.key}\` 新增为 \`${u.id}\`。该位置曾属于已注销的 \`${u.retired}\`（${why}${u.supersededBy ? `；已被 \`${u.supersededBy}\` 取代` : ''}）。是否为同一对象由人工判断，对账不自动配对。`;
+}
+
+function renderReused(reused: readonly ReusedPosition[]): string[] {
+  if (!reused.length) return [];
+  return ['## 线索：新增条目占用了已注销条目留下的位置', '', '不阻塞。手工注销之后重新导入同一处材料时会出现这种情况，新条目得到新 id。', '', ...reused.map((u) => `- ${describeReused(u)}`), ''];
+}
+
 /** `unmatched` 非空表示存在需要人工判断的记录。调用方应阻止流程继续（CLI 退出码 2）。 */
 export function hasDiscrepancies<T extends Reconcilable>(r: Reconciliation<T>): boolean {
   return r.unmatched.length > 0;
@@ -141,12 +179,12 @@ export function summaryLine<T extends Reconcilable>(r: Reconciliation<T>): strin
 }
 
 /**
- * 渲染对账文件。只在 `unmatched` 非空时才值得写入：一切正常时也写一份「没有问题」的报告，
+ * 渲染对账文件。只在 `unmatched` 非空或有线索（`reused`）时才值得写入：一切正常时也写一份「没有问题」的报告，
  * 它很快会成为背景噪音，与日志的结局相同。
  */
 export function renderReport<T extends Reconcilable>(
   r: Reconciliation<T>,
-  ctx: { kind: string; scope: string; extractorVersion?: string },
+  ctx: { kind: string; scope: string; extractorVersion?: string; reused?: readonly ReusedPosition[] },
 ): string {
   const L: string[] = [];
   L.push(`# 资源对账 · ${ctx.scope}`, '');
@@ -154,6 +192,7 @@ export function renderReport<T extends Reconcilable>(
   if (ctx.extractorVersion) L.push(`判定规则版本：\`${ctx.extractorVersion}\``);
   L.push('');
   L.push(`未变 ${r.unchanged.length} · 已修订 ${r.modified.length} · 新增 ${r.added.length} · **无法配对 ${r.unmatched.length}**`, '');
+  L.push(...renderReused(ctx.reused ?? []));
   if (!r.unmatched.length) return L.join('\n');
   L.push('---', '', '## 无法配对的记录，需要逐条人工判断', '');
   L.push('旧记录找不到位置意味着结构发生了变化（被删除、被合并、编号重排）。', '自动决定会使一条既有引用静默指向另一个对象，且不产生任何报错。', '');

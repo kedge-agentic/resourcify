@@ -49,15 +49,24 @@ export interface KindSpec {
    * 已删除：那是按日期推理，不是描述资源，注册时拒绝并提示删去。
    */
   conflictPolicy?: 'none';
-  /** §10.3.2，设立性。只有声明了 `asserts` 的 kind 能够更新事实库。 */
-  asserts?: readonly string[];
-  /** §12.10，哪些资源参与事实变更的反查。该范围由人工设定：设定过窄会漏报，设定过宽会扫描全库。 */
-  mentions?: readonly string[];
   /**
    * 这类资源有哪些字段可以取到（见 `fields.ts`）。声明了，这种 kind 的每一条条目就是一个被描述的资源。
    * 其他实现只认 `prefix` 与 `position`，多出的字段被忽略，因此增加它不影响三份实现的一致性。
    */
   fields?: Readonly<Record<string, FieldSpec>>;
+  /**
+   * 其余各项归插件所有（例如事实库插件的 `asserts`、`mentions`）。核心原样保存、原样返回，
+   * 不解释、不校验其含义，也不据此提示；含义与校验由声明它的插件负责。
+   */
+  readonly [pluginOwned: string]: unknown;
+}
+
+/** 核心解释的声明项。其余各项归插件所有，见 `pluginOwnedKeys`。 */
+export const CORE_SPEC_KEYS: readonly string[] = ['prefix', 'position', 'fingerprint', 'conflictPolicy', 'fields'];
+
+/** 一份声明中归插件所有的项，按名称排序。 */
+export function pluginOwnedKeys(spec: KindSpec): string[] {
+  return Object.keys(spec).filter((k) => !CORE_SPEC_KEYS.includes(k) && spec[k] !== undefined).sort();
 }
 
 export const KEY_SEPARATOR = '/';
@@ -79,10 +88,10 @@ function normalizeSpec(s: KindSpec) {
     lastOptional: !!s.position?.lastOptional,
     fingerprint: s.fingerprint ? (s.fingerprint.fields ? [...s.fingerprint.fields] : `external:${s.fingerprint.external}`) : null,
     conflictPolicy: s.conflictPolicy ?? 'none',
-    asserts: s.asserts ? [...s.asserts] : null,
-    mentions: s.mentions ? [...s.mentions] : null,
     // 字段按名称排序：同一份声明只是键的书写顺序不同，不算两份声明。
     fields: s.fields ? Object.keys(s.fields).sort().map((k) => [k, s.fields![k]]) : null,
+    // 插件拥有的项不解释，只参与「是不是同一份声明」的比较。
+    plugin: pluginOwnedKeys(s).map((k) => [k, s[k]]),
   };
 }
 
@@ -261,16 +270,6 @@ export class Kinds {
   /** 该 kind 的指纹输入是否在条目之外。`external` 的指纹框架既不计算也不验证，但口径必须记录下来。 */
   externalFingerprint(kind: string): string | null {
     return this.specs.get(kind)?.fingerprint?.external ?? null;
-  }
-
-  /** 该 kind 设立哪几类外部事实。未声明即没有设立权。 */
-  assertsOf(kind: string): readonly string[] {
-    return this.specs.get(kind)?.asserts ?? [];
-  }
-
-  /** 哪几种 kind 参与某一类事实的提及反查。 */
-  mentionKindsFor(attribute: string): string[] {
-    return this.names().filter((k) => (this.specs.get(k)?.mentions ?? []).includes(attribute));
   }
 }
 

@@ -40,7 +40,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 | `registry use <名称或路径>` | 切换当前激活的注册表。目标不是注册表时以退出码 1 结束 |
 | `demo [--lang zh\|en] [--name <名称>] [--reset]` | 创建一份带内容的示范注册表。语料由程序化种子生成，每次真正跑一遍流水线，因此不会与实现脱节。`--reset` 重建并丢弃在其上做过的改动 |
 | `add --segment <值> … (--text <正文> \| --file <路径>) [--kind note] [--title <标题>] [--source-kind source]` | 人工写入一条。先把正文登记为不可变的原件，再由它派生出条目。同一个 key 再次写入是修订，条目的 id 不变；此前那一次捕获的原件被本次取代并注销，仍然按 id 取得到 |
-| `retire <id> [--superseded-by <id>] [--basis <理由>] [--from <日期>]` | 注销一条条目。不再进入索引，仍然按 id 取得到。不给替代者即为废止且无替代，所属容器被取代时也不继承；`--from` 只用于这种情况，记下废止的生效日期，只在读取时显式给出 `--as-of` 时比较 |
+| `retire <id> --basis <理由> [--superseded-by <id>] [--from <日期>]` | 注销一条条目。`--basis` 必填，没有理由时以退出码 1 结束，与裁定文件中的注销、`inbox dismiss` 一致。不再进入索引，仍然按 id 取得到。不给替代者即为废止且无替代，所属容器被取代时也不继承；`--from` 只用于这种情况，记下废止的生效日期，只在读取时显式给出 `--as-of` 时比较 |
 | `proposals [--json]` | 列出未决提案 |
 | `proposals <id> [--json]` | 查看一份提案 |
 | `proposals <id> --accept <序号>… [--reject <序号>… --basis <理由>]` | 逐项裁定。存在受阻的项时以退出码 2 结束 |
@@ -56,7 +56,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 
 `init --template` 的两个取值都会写入 `source`：任何一份材料都必须能够先登记为原件，否则不匹配现有类型的材料无处安放。`note` 额外写入一个通用的笔记类型，它的用途是证据捕获，不是通用笔记。两者都是起步模板，不是建模的结果。
 
-迁移按对已经发出去的引用造成的后果分级：增删 `asserts` 与 `mentions`、重命名段位都是安全的（段位名称不参与 key 的拼接）；改段数需要重算 key，而新的段值无法由框架推断，必须逐条提供；改指纹口径需要重算全部指纹；**改前缀被禁止**，因为 id 一次生成永不复用，换前缀等于换掉全部 id。
+迁移按对已经发出去的引用造成的后果分级：增删改插件拥有的声明项（例如 `asserts` 与 `mentions`）是安全的，核心不解释它们；重命名段位也是安全的（段位名称不参与 key 的拼接）；改段数需要重算 key，而新的段值无法由框架推断，必须逐条提供；改指纹口径需要重算全部指纹；**改前缀被禁止**，因为 id 一次生成永不复用，换前缀等于换掉全部 id。
 
 **id 在任何一级迁移中都不改变。** 迁移改的是位置与指纹口径，不是身份。
 
@@ -92,7 +92,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 |---|---|
 | `source add --kind <kind> --locator <路径> --segment <值>… [--title] [--media-type] [--doc-number <文号>] [--from <日期>] [--to <日期>] [--basis printed\|derived\|human] [--supersedes <旧文号>]… [--supersedes-text <原文>]` | 登记原件：字节指纹、获取方式、生效期。同一位置、相同字节时复用；同一位置、不同字节时以退出码 2 结束，提示补充版次段。`--supersedes` 依据印刷线索直接建立取代关系 |
 | `ingest --kind <kind> --from <候选.json> [--source <src_id>] [--extractor-version <版本>]` | 拼接 key、计算指纹，写入 staging。`--source` 要求每条记录的 `sources[]` 包含该 id 且该 id 已登记。本轮 0 条而上一轮不为 0 时以退出码 2 结束 |
-| `reconcile --kind <kind> [--against <上一版注册表根目录>]` | 四态对账。存在无法配对的条目时写入对账文件与待裁定队列，以退出码 2 结束，不写入已对账产物 |
+| `reconcile --kind <kind> [--against <上一版注册表根目录>]` | 四态对账。存在无法配对的条目时写入对账文件与待裁定队列，以退出码 2 结束，不写入已对账产物。新增条目的 key 与某个已注销条目相同时，输出并写入对账文件一条线索（旧 id 与注销理由），不阻塞 |
 | `validate --kind <kind> [--report json]` | 验收已对账产物；没有时验收已写入的条目。存在 error 时以退出码 1 结束 |
 | `commit --kind <kind>` | 写入注册表。核对已对账产物对应当前 staging，重新验收，存在 error 时以退出码 2 结束 |
 | `index build --kind <kind>` | 建立索引。已注销的条目不进入索引 |
@@ -110,7 +110,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 |---|---|
 | `get <id> [--version <版本 id>]` | 条目与伴随信息。给出版本 id 时取回那一版的完整记录，不在该对象历史中时返回 `version-not-found`。未命中或范围外时以退出码 2 结束 |
 | `history <id>` | 一个对象的全部版本，按时间顺序：版本 id、上一版、时刻、变化范围（`added`、`content`、`metadata`）、指纹 |
-| `resolve <ref>… [--as-of <日期>]` | 批量读取引用的现状，默认与日期无关；`--as-of` 只指生效时间，见[引用](protocol.md#引用)。`<ref>` 为 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id；状态见[引用](protocol.md#引用)。有任何一条需要处理时以退出码 2 结束：不是现行、记录在引用之后改过（`changed`）、引用的版本查不到、带有警示、kind 写错、冲突、尚未生效（只在给出 `--as-of` 时判断），或取代链成环。继任者尚未生效（`pendingSuccessor`）和废止尚未生效（`pendingRetirement`）只是预告，不算 |
+| `resolve <ref>… [--as-of <日期>]` | 批量读取引用的现状，默认与日期无关；`--as-of` 只指生效时间，见[引用](protocol.md#引用)。`<ref>` 为 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id；状态见[引用](protocol.md#引用)。有任何一条需要处理时以退出码 2 结束：不是现行、现行记录与引用的那一版不同（`changed`）、引用的版本查不到、带有警示、kind 写错、冲突、尚未生效（只在给出 `--as-of` 时判断），或取代链成环。继任者尚未生效（`pendingSuccessor`）和废止尚未生效（`pendingRetirement`）只是预告，不算 |
 | `view <容器 id> [--as-of <日期>]` | 容器的现行视图。默认与日期无关；给出日期时按那一天的生效期取舍子项 |
 
 ## 入口层（插件 `@kedge-agentic/resourcify-findability`）
@@ -145,6 +145,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 | `nominate --list` | 事实队列 |
 | `nominate --apply <裁定.json>` | 按 `{ by, accept[], reject[] }` 裁定 |
 | `kg audit [--as-of <日期>] [--format json]` | 同一主体·属性有多条未被取代的事实、事实候选队列；给出 `--as-of` 时另报那一天有效期已过但仍为现行的事实。有需要决定的事时以退出码 2 结束 |
+| `kg kinds [--json]` | 哪些 kind 声明了 `asserts`（设立事实）与 `mentions`（参与反查），并检查这两项的形状；形状不对时以退出码 1 结束。核心的 `describe` 不显示这两项 |
 
 ## 变更
 

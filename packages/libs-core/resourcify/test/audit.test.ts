@@ -88,7 +88,7 @@ describe('段位不足', () => {
 
 describe('队列与适用性', () => {
   /**
-   * 用数据库写博客是合法的，只是通常不划算。四条判据全中才提示：任何一条不成立，
+   * 用数据库写博客是合法的，只是通常不划算。三条判据全中才提示：任何一条不成立，
    * 都说明这一种资源已经在使用框架的某个机制。
    */
   it('某一种资源没有用到任何机制时给出适用性提示', async () => {
@@ -96,7 +96,7 @@ describe('队列与适用性', () => {
     await ctx.store.entries('note').write([{ id: 'note_1', key: '组/名', kind: 'note', title: 'n', fingerprint: 'f', sources: [{ sourceId: 'src_1' }], provenance: { 'data.text': 'human' } }]);
     const r = await audit(ctx);
     expect(r.fitness.map((f) => f.kind)).toContain('note');
-    expect(r.fitness[0].reasons).toHaveLength(4);
+    expect(r.fitness[0].reasons).toHaveLength(3);
   });
 
   it('有取代关系时不再提示适用性', async () => {

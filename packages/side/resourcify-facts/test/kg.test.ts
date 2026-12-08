@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { Kinds, type Entry } from '@kedge-agentic/resourcify';
 import { isCurrent, isLiveAt, affectedNames, assertFact, currentValue, resolveEntity, type Kg } from '../src/model.js';
+import { assertsOf, declarations, mentionKindsFor } from '../src/declare.js';
 import { admissibleAdvisory, sortNominations, sweepMentions, type Nominated } from '../src/nominations.js';
 
 const KINDS = {
@@ -29,15 +30,25 @@ const F = { evidence: 'src_1', provenance: 'printed' as const };
 
 describe('设立性与提及性（§10.3.2）', () => {
   it('只有声明了 asserts 的 kind 有设立权', () => {
-    expect(K.assertsOf('kg-notice')).toEqual(['role-holder']);
+    expect(assertsOf(K, 'kg-notice')).toEqual(['role-holder']);
     // 不区分时，任何一份旧文件被重新处理都会把事实库回退到旧状态。
-    expect(K.assertsOf('kg-sop')).toEqual([]);
-    expect(K.assertsOf('kg-fig')).toEqual([]);
+    expect(assertsOf(K, 'kg-sop')).toEqual([]);
+    expect(assertsOf(K, 'kg-fig')).toEqual([]);
   });
 
   it('反查范围由 mentions 声明限定：成本随语料线性增长', () => {
-    expect(K.mentionKindsFor('role-holder')).toEqual(['kg-sop']);
-    expect(K.mentionKindsFor('没人声明的属性')).toEqual([]);
+    expect(mentionKindsFor(K, 'role-holder')).toEqual(['kg-sop']);
+    expect(mentionKindsFor(K, '没人声明的属性')).toEqual([]);
+  });
+
+  it('两项声明归本插件所有：核心原样保存，形状由这里检查，写错时报错而不当作未声明', () => {
+    const bad = new Kinds({ 'kg-bad': { prefix: 'kbad', asserts: 'role-holder', mentions: [''] } });
+    expect(bad.spec('kg-bad')?.asserts).toBe('role-holder');
+    expect(() => assertsOf(bad, 'kg-bad')).toThrow(/非空字符串的数组/);
+    expect(() => mentionKindsFor(bad, 'role-holder')).toThrow(/mentions/);
+    const d = declarations(bad.toJSON());
+    expect(d.problems).toHaveLength(2);
+    expect(declarations(KINDS).kinds.find((k) => k.kind === 'kg-notice')).toEqual({ kind: 'kg-notice', asserts: ['role-holder'], mentions: [] });
   });
 });
 

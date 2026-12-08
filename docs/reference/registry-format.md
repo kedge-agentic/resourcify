@@ -53,11 +53,10 @@
 | `fingerprint.fields` | 参与指纹的字段，点号路径；`:n4` 后缀将数字格式化为 4 位小数 |
 | `fingerprint.external` | 指纹输入不在条目中时写明口径。框架不计算、不校验，候选记录必须自带 `fingerprint` |
 | `conflictPolicy` | 只接受 `none`，可省略。冲突一律交由人工裁定；`latest-effective` 已删除，声明它时整份拒绝 |
-| `asserts` | 该 kind 能设立哪些事实属性；未声明时没有设立权 |
-| `mentions` | 该 kind 参与哪些事实属性的反查 |
 | `fields` | 资源描述：这一种条目可以取到哪些字段。字段名 → 字段声明，见下文 |
+| 其余各项 | 归插件所有，例如事实库插件的 `asserts`（该 kind 能设立哪些事实属性）与 `mentions`（参与哪些事实属性的反查）。核心原样保存、原样返回，不解释、不校验其含义，`describe` 不显示，迁移时一律按安全处理。含义与形状检查由声明它的插件负责（事实库插件：`resourcify kg kinds`），见 [facts.md](facts.md) |
 
-同一份声明重复注册幂等；同名 kind 使用不同声明时报错。`fields` 的书写顺序不影响是否为同一份声明。
+同一份声明重复注册幂等；同名 kind 使用不同声明时报错，插件拥有的项的取值不同也算不同的声明。`fields` 的书写顺序不影响是否为同一份声明。
 
 ### 资源描述 `fields`
 
@@ -178,7 +177,7 @@
   _staging/<kind>.minted.json    已生成但未提交的 key → id
   _pending/<kind>.json           内容类待裁定队列
   _pending/facts.json            事实类待裁定队列（事实插件）
-  _reports/<kind>-<时间>.md      对账文件
+  _reports/<kind>-<时间>.md      对账文件（无法配对的记录；新增条目占用已注销条目位置的线索）
   _decisions/<名称>-<时间>.json  裁定记录
   _derived/closure.json          传递闭包，可重建
   _derived/entry.json            入口层，可重建（入口层插件）

@@ -97,7 +97,7 @@ describe('注销一条条目', () => {
   it('废止且无替代：不再进入索引，但仍然按 id 取得到', async () => {
     const ctx = await ctxOf();
     const r = await capture(ctx, input('要被注销的一条。', 'T1'));
-    await retire(ctx, { id: r.entry.id });
+    await retire(ctx, { id: r.entry.id, basis: '不再需要' });
     expect((await ctx.store.entries('note').read()).map((e) => e.id)).toEqual([r.entry.id]);
     // 注销后索引整体重建；该分片不再有现行条目时整份分片不再生成。
     expect((await ctx.store.index('note').file('人事/复核人变更.tsv')) ?? '').not.toContain(r.entry.id);
@@ -116,7 +116,7 @@ describe('注销一条条目', () => {
   it('替代者必须是一条已登记的条目', async () => {
     const ctx = await ctxOf();
     const r = await capture(ctx, input('一条。', 'T1'));
-    await expect(retire(ctx, { id: r.entry.id, supersededBy: 'note_不存在' })).rejects.toThrow(/不是一条已登记的条目/);
+    await expect(retire(ctx, { id: r.entry.id, supersededBy: 'note_不存在', basis: '合并' })).rejects.toThrow(/不是一条已登记的条目/);
   });
 });
 

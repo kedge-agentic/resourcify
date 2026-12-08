@@ -9,6 +9,7 @@ export * from './model.js';
 export * from './nominations.js';
 export * from './facts.js';
 export * from './view.js';
+export * from './declare.js';
 export { kgDoc, queueDoc, KG_PATH, QUEUE_PATH } from './store.js';
 export { seedFacts } from './seed.js';
 export { cmdKg, cmdNominate } from './cli.js';

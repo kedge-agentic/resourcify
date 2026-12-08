@@ -212,7 +212,7 @@ describe('四条注销路径的变更记录与索引一致', () => {
   it('retire：写入 status 变更，索引不再列出', async () => {
     const ctx = await noteCtx();
     const a = await capture(ctx, note('甲', 't1'));
-    await retire(ctx, { id: a.entry.id });
+    await retire(ctx, { id: a.entry.id, basis: '测试' });
     expect(await statusChanges(ctx)).toEqual([a.entry.id]);
     expect(await indexText(ctx, 'note')).not.toContain(a.entry.id);
   });

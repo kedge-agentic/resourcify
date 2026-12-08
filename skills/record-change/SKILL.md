@@ -35,7 +35,7 @@ Writing the same position again is a revision of the entry, and the earlier capt
 
 ### 2. Extract the structured fact
 
-From the captured text, determine: subject, attribute, value, effective date, and which kind may establish this attribute. Run `resourcify describe` to see which kinds declare `asserts` and which are swept for mentions.
+From the captured text, determine: subject, attribute, value, effective date, and which kind may establish this attribute. Run `resourcify kg kinds` (facts plugin) to see which kinds declare `asserts` and which are swept for mentions; the core `describe` does not show them.
 
 Ask the person for anything missing. Report exactly which field is unknown rather than proposing a placeholder. If the effective date is unknown, say so; the date a remark was made is not the date a fact changed.
 

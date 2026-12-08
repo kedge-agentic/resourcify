@@ -5,6 +5,7 @@ import type { CandidateFile } from '../domain/entry.js';
 import { runFixture, type FixtureResult } from '../domain/validate.js';
 import type { Adjudication } from '../domain/adjudicate.js';
 import { needsAttention } from '../domain/ref.js';
+import { describeReused } from '../domain/reconcile.js';
 import { commit, indexBuild, ingest, keystat, reconcileStaged, sourceAdd, validateStaged } from '../app/ingest.js';
 import { applyAdjudication, pendingOf } from '../app/adjudicate.js';
 import { Blocked } from '../app/context.js';
@@ -43,15 +44,10 @@ export const cmdSourceAdd: Command = async (root, a) => {
   if (r.status === 'existing') {
     console.log(`同一份材料已登记为 ${r.entry.id}，无需重复登记。`);
     for (const e of r.edges) console.log(`  已核对关系（印刷来源）：${e.from} —supersededBy→ ${e.to}   依据：${e.doc}。上次登记中途失败时，缺少的关系、状态与索引已补齐。`);
-    console.log('请继续检查场景 external 契约中的待处理更新与证据依赖；资源已登记不代表外部处理完成。');
     return;
   }
   const d = r.entry.data as { extent: number };
   console.log(`${r.entry.id}\t${r.entry.key}\t字节 sha256 ${r.entry.fingerprint.slice(0, 16)}…\t${d.extent} 字节`);
-  if (r.asserts.length) {
-    console.log(`  此 kind 可提供 ${r.asserts.join(' / ')} 的设立依据。请参考场景 external 契约，向已授权的提供方提交候选；仅在本地事实库承担维护职责时使用 kg assert。`);
-  }
-  console.log('  资源登记不代表外部处理完成。请按场景 external 契约检查事实、提及映射和证据依赖，并记录处理状态。');
   for (const e of r.edges) console.log(`  建立关系（印刷来源）：${e.from} —supersededBy→ ${e.to}   依据：${e.doc}`);
 };
 
@@ -67,6 +63,11 @@ export const cmdReconcile: Command = async (root, a) => {
   const kind = need(a, 'kind');
   const against = one(a, 'against');
   const r = await reconcileStaged(await openContext(root), { kind, against: against ? new FsStore(against) : undefined });
+  if (r.reused.length) {
+    console.log('线索（不阻塞）：新增条目占用了已注销条目留下的位置。');
+    for (const u of r.reused) console.log(`  ${describeReused(u).replace(/`/g, '')}`);
+    if (r.notes) console.log(`  已写入：${r.notes}`);
+  }
   if (r.report) {
     throw new Blocked(`${r.line}\n\n对账报告：${r.report}\n不写入。无法配对的每一条都需要人工裁定。\n下一步：resourcify reconcile --pending --kind ${kind}`);
   }
@@ -131,7 +132,6 @@ export const cmdCommit: Command = async (root, a) => {
     `写入 ${r.written} 条${r.kept ? ` + 已注销留档 ${r.kept} 条` : ''} / ${r.shards} 个分片（先清空，再写入）\n` +
       `闭包重算：${r.relations} 条关系\n下一步：resourcify index build --kind ${kind}`,
   );
-  console.log('请按场景 external 契约处理本批新增、修订及退役资源的外部更新，保留证据版本与处理回执。');
 };
 
 export const cmdIndexBuild: Command = async (root, a) => {

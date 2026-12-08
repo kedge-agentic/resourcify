@@ -6,6 +6,7 @@ import { allEntries, allIds, stamp, withLock, type Context, type Entry, type Pro
 import { affectedNames, assertFact, currentValue, type Fact } from './model.js';
 import { isNomination, sortNominations, sweepMentions, type Nominated } from './nominations.js';
 import { kgDoc, queueDoc } from './store.js';
+import { assertsOf, mentionKindsFor } from './declare.js';
 
 export const listFacts = async (ctx: Context, subject?: string): Promise<Fact[]> => (await kgDoc(ctx.store).read()).facts.filter((f) => !subject || f.subject === subject);
 
@@ -27,7 +28,7 @@ export function assertFactFor(ctx: Context, input: AssertInput): Promise<{ fact:
 }
 
 async function assertFactForLocked(ctx: Context, input: AssertInput): Promise<{ fact: Fact; retired: Fact[] }> {
-  const declared = ctx.kinds.assertsOf(input.kind);
+  const declared = assertsOf(ctx.kinds, input.kind);
   if (!declared.includes(input.attribute)) {
     throw new Error(
       `'${input.kind}' 未声明对 '${input.attribute}' 的设立权（已声明：${declared.join(' / ') || '无'}）。\n` +
@@ -66,7 +67,7 @@ export function sweep(ctx: Context, subject: string, attribute: string): Promise
 }
 
 async function sweepLocked(ctx: Context, subject: string, attribute: string): Promise<SweepResult> {
-  const scope = ctx.kinds.mentionKindsFor(attribute);
+  const scope = mentionKindsFor(ctx.kinds, attribute);
   if (!scope.length) throw new Error(`没有任何 kind 声明 mentions: ["${attribute}"]，反查范围为空。该范围由人工设定，设定过窄会漏报。`);
   const kg = await kgDoc(ctx.store).read();
   const fact = currentValue(kg, subject, attribute);

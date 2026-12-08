@@ -175,7 +175,7 @@ export async function applyItem(ctx: Context, item: ProposalItem): Promise<Appli
     case 'revise':
       return applyCapture(ctx, p);
     case 'retire':
-      return applyRetire(ctx, p);
+      return applyRetire(ctx, p, item.why);
     case 'correct':
       throw new Error('更正不再建立 correctedBy 关系：更正就是同一对象的新版本。请改用 revise。');
     case 'supersede':
@@ -251,10 +251,13 @@ async function applyCapture(ctx: Context, p: Record<string, unknown>): Promise<A
   return { ids: [r.entry.id, r.source.id], note: r.created ? '新增' : '已修订' };
 }
 
-async function applyRetire(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
+/** 注销必须写明理由：载荷的 basis，没有时取这一项的 why。两者都没有时不执行。 */
+async function applyRetire(ctx: Context, p: Record<string, unknown>, why?: string): Promise<Applied> {
   const id = pick(p, 'id');
   if (!id) throw new Error('载荷缺少 id');
-  const r = await retire(ctx, { id, ...(pick(p, 'supersededBy') ? { supersededBy: pick(p, 'supersededBy') as string } : {}), ...(pick(p, 'basis') ? { basis: pick(p, 'basis') as string } : {}) });
+  const basis = pick(p, 'basis') ?? (why?.trim() ? why : undefined);
+  if (!basis) throw new Error('注销需要理由：载荷缺少 basis，这一项也没有 why。');
+  const r = await retire(ctx, { id, basis, ...(pick(p, 'supersededBy') ? { supersededBy: pick(p, 'supersededBy') as string } : {}) });
   return { ids: [r.entry.id] };
 }
 

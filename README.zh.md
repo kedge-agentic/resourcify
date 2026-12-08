@@ -132,7 +132,7 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 | `not-found` | 本注册表中没有这个 id |
 | `out-of-scope` | id 属于这个实例没有挂载的种类 |
 
-结果还可能带 `version`（现行版本 id）、`changed`（引用之后正文改过为 `content`，只有标题、出处、来源改过为 `metadata`）、`versionNotFound`（引用的版本不在这个资源的历史中）、`inherited`（取代来自被整体取代的容器，不是逐条对应）、`advisory`（警示：条目提及的事实已经变化，例如写到的人已经离任）与 `conflict`（与另一条冲突，需要向读者说明）。任何一条需要处理时 CLI 以退出码 2 结束：不是现行、记录改过、引用的版本查不到、带警示、kind 写错，或存在冲突。完整字段见[协议](docs/reference/protocol.md#引用)。
+结果还可能带 `version`（现行版本 id）、`changed`（现行记录与引用的那一版相比：正文不同为 `content`，只有标题、出处、来源不同为 `metadata`；改过又改回则不出现）、`versionNotFound`（引用的版本不在这个资源的历史中）、`inherited`（取代来自被整体取代的容器，不是逐条对应）、`advisory`（警示：条目提及的事实已经变化，例如写到的人已经离任）与 `conflict`（与另一条冲突，需要向读者说明）。任何一条需要处理时 CLI 以退出码 2 结束：不是现行、记录改过、引用的版本查不到、带警示、kind 写错，或存在冲突。完整字段见[协议](docs/reference/protocol.md#引用)。
 
 读取与日期无关。登记的取代立即成立，生效期只作为描述返回。`--as-of <日期>` 显式询问生效时间：继任者在那一天尚未生效时报告 `pendingSuccessor`，条目本身尚未生效时报告 `notYetEffective`。它不还原旧正文，旧正文按版本 id 取回。
 

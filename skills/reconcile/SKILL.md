@@ -56,6 +56,7 @@ Record the reviewer, timestamp, evidence, and action for each item.
 - When a container is replaced as a whole and its children cannot be matched one by one, decide the children with `inherit`: they are retired and answer through the container. Apply the container decision first; `inherit` is rejected when no container above the entry has been replaced.
 - Retired entries retain their last key, fingerprint, and source references.
 - IDs are never reused.
+- To retire a single committed entry outside a reconcile batch (for example one side of a resolved conflict), run `resourcify retire <id> --basis '<reason>' [--superseded-by <id>]`. The reason is required; the command fails without `--basis`.
 - Unmatched records are not automatically classified as additions.
 - Batch inheritance is permitted only after the owner approves the container decision and confirms the complete affected-child list.
 

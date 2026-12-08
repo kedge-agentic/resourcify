@@ -31,6 +31,7 @@ resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-facts
 | `kg assert …` | 登记事实。只有声明了 `asserts` 的 kind 可以设立 |
 | `kg sweep --subject --attribute` | 反查提及，产出警示候选。已有依据同一事实的警示时不再提名 |
 | `kg audit [--as-of]` | 未被取代的多条事实与事实候选队列；给出 `--as-of` 时另报那一天已过期的事实 |
+| `kg kinds [--json]` | 哪些 kind 声明了 `asserts` 与 `mentions`，并检查形状。核心原样保存这两项、不解释它们 |
 | `nominate …` | 候选入口与事实负责人裁定 |
 
 ## 库接口

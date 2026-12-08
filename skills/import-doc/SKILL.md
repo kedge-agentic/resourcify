@@ -47,7 +47,7 @@ Do not force material into the nearest kind. A wrong kind is not a smaller error
 
 Use the source registration and publication procedure in [ingest](../ingest/SKILL.md). Preserve existing registrations and complete reconciliation and validation before publication.
 
-For source documents, supply document number and effective date when present. Use `--supersedes` only for an explicit replacement statement in the material, such as a listed document number. Record the kind's `asserts` declaration for the next step.
+For source documents, supply document number and effective date when present. Use `--supersedes` only for an explicit replacement statement in the material, such as a listed document number. Record the kind's `asserts` declaration for the next step; `source add` does not print it, so read it with `resourcify kg kinds` (facts plugin).
 
 Resource publication does not itself establish or update an external fact.
 

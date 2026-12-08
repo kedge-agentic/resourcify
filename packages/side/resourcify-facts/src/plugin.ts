@@ -18,6 +18,7 @@ const plugin: Plugin = {
                                             登记事实。旧事实注销并建立取代关系，登记即成立，不静默覆盖
   kg sweep --subject <s> --attribute <a>     反查提及，产出警示候选而不是警示
   kg audit [--as-of <日期>] [--format json]  未被取代的多条事实、事实候选队列；给出日期时另查那天已过期的事实
+  kg kinds [--json]                         哪些 kind 声明了 asserts（设立事实）与 mentions（参与反查），并检查形状
   nominate --type fact|entity-link|advisory --basis <依据> --evidence <id> …
                                             候选入口。分析器没有直接写入权限
   nominate --from <候选文件>                 批量提交候选（事实判定规则运行完成后一次提交一批）

@@ -50,16 +50,18 @@ export const cmdAdd: Command = async (root, a) => {
   console.log(`${r.entry.id}\t${r.entry.key}\t${r.created ? '新增' : '已修订'}`);
   console.log(`原件 ${r.source.id}\t${r.source.key}${r.sourceExisted ? '（同一份字节，未重复登记）' : ''}`);
   if (r.supersededSource) console.log(`此前那一次捕获 ${r.supersededSource} 已被本次取代并注销，仍然按 id 取得到。`);
-  console.log('事实与警示的证据指向原件，不指向派生条目：条目可以被修订，原件不可以。');
+  console.log('需要引用这句话当时的原文时，引用原件：条目可以被修订，原件不可以。');
 };
 
 export const cmdRetire: Command = async (root, a) => {
   const id = a._[1];
-  if (!id) throw new Error('用法：resourcify retire <id> [--superseded-by <id>] [--basis <理由>] [--from <日期>]');
+  if (!id) throw new Error("用法：resourcify retire <id> --basis '<理由>' [--superseded-by <id>] [--from <日期>]");
+  const basis = one(a, 'basis');
+  if (!basis?.trim()) throw new Error("缺少 --basis。注销是一项决定，理由必须写得下来：resourcify retire <id> --basis '<理由>'");
   const r = await retire(await openContext(root), {
     id,
+    basis,
     ...(one(a, 'superseded-by') ? { supersededBy: need(a, 'superseded-by') } : {}),
-    ...(one(a, 'basis') ? { basis: need(a, 'basis') } : {}),
     ...(one(a, 'from') ? { from: need(a, 'from') } : {}),
   });
   console.log(`${r.entry.id}\t${r.entry.key}\t已注销`);

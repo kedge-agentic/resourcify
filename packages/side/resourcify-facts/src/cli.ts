@@ -5,6 +5,7 @@ import { isCurrent } from './model.js';
 import { admissibleAdvisory, isNomination, type FactNomination, type Nominated } from './nominations.js';
 import { applyFactDecisions, assertFactFor, enqueueNominations, factQueue, listFacts, sweep } from './facts.js';
 import { factAudit } from './view.js';
+import { declarations } from './declare.js';
 
 const readJsonFile = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
 
@@ -58,6 +59,23 @@ export const cmdKg: Command = async (root, a) => {
     );
     return;
   }
+  if (sub === 'kinds') {
+    // 核心不解释 asserts 与 mentions，它们的呈现与形状检查在这里。
+    const d = declarations(ctx.kinds.toJSON());
+    if (a.flags.has('json')) {
+      console.log(JSON.stringify(d, null, 2));
+      return d.problems.length ? 1 : 0;
+    }
+    const used = d.kinds.filter((k) => k.asserts.length || k.mentions.length);
+    if (!used.length && !d.problems.length) console.log('没有任何 kind 声明 asserts 或 mentions：kg assert 没有可用的设立依据，kg sweep 没有反查范围。');
+    for (const k of used) {
+      console.log(k.kind);
+      if (k.asserts.length) console.log(`  设立事实：${k.asserts.join('、')}`);
+      if (k.mentions.length) console.log(`  参与反查：${k.mentions.join('、')}`);
+    }
+    for (const p of d.problems) console.error(`✗ ${p}`);
+    return d.problems.length ? 1 : 0;
+  }
   if (sub === 'audit') {
     const r = await factAudit(ctx, await openRegistry(ctx), { asOf: one(a, 'as-of') });
     if (one(a, 'format') === 'json') return void console.log(JSON.stringify(r, null, 2));
@@ -75,7 +93,7 @@ export const cmdKg: Command = async (root, a) => {
     if (r.factNominations) console.log(`事实候选 ${r.factNominations} 条。下一步：resourcify nominate --list`);
     return 2;
   }
-  throw new Error('用法：resourcify kg facts|assert|sweep|audit');
+  throw new Error('用法：resourcify kg facts|assert|sweep|audit|kinds');
 };
 
 function parseFactNomination(a: Args): FactNomination {
