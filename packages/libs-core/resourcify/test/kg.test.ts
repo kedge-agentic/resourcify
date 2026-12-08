@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { Kinds } from '../src/domain/kind.js';
 import type { Entry } from '../src/domain/entry.js';
 import { isLiveAt, affectedNames, assertFact, currentValue, resolveEntity, type Kg } from '../src/domain/facts.js';
-import { admissibleAdvisory, diffEntries, sortNominations, sweepMentions, type Nominated } from '../src/domain/support.js';
+import { admissibleAdvisory, sortNominations, sweepMentions, type Nominated } from '../src/domain/support.js';
 
 const KINDS = {
   /** 设立性：任免通知设立「谁在任」这一事实。 */
@@ -152,19 +152,6 @@ describe('候选的规则（§10.4）', () => {
     expect(admissibleAdvisory(n('human'))).toBe(true);
     expect(admissibleAdvisory(n('derived'))).toBe(false);
     expect(admissibleAdvisory(n('model:per-item'))).toBe(false);
-  });
-});
-
-describe('变更订阅（§10.4）', () => {
-  const e = (id: string, fp: string): Entry => ({ id, key: `k/${id}`, kind: 'kg-sop', title: 't', fingerprint: fp });
-
-  it('只报告新增与指纹变化：伴随信息的变化不算材料变化', () => {
-    const before = [e('a', '1'), e('b', '2')];
-    const after = [e('a', '1'), e('b', 'CHANGED'), e('c', '3')];
-    expect(diffEntries(before, after, 'T').map((c) => [c.id, c.what])).toEqual([
-      ['b', 'fingerprint'],
-      ['c', 'added'],
-    ]);
   });
 });
 

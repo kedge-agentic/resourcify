@@ -5,6 +5,7 @@
  * 它产生候选与 advisory，不产生裁定，因此它的误差不会绕过人工裁定。
  */
 import { isProvenance, type Entry, type Provenance } from './entry.js';
+import type { VersionRecord, VersionScope } from './version.js';
 import { isIsoDate } from './facts.js';
 
 // ---------------------------------------------------------------- 变更订阅
@@ -13,22 +14,35 @@ export interface Change {
   kind: string;
   id: string;
   key: string;
-  what: 'added' | 'fingerprint' | 'status' | 'source-added';
+  /**
+   * `version`：条目记录产生了一个新版本，`scope` 说明变化范围。
+   * `added` 与 `fingerprint` 是版本历史出现之前的写法，旧日志中仍然存在，不再新写。
+   */
+  what: 'version' | 'status' | 'source-added' | 'added' | 'fingerprint';
   at: string;
   /** 产生这条记录的那一次 commit。重新执行同一次 commit 时据此不重复追加。 */
   batch?: string;
+  /** `what: 'version'` 时：新版本与上一版。 */
+  version?: string;
+  previous?: string;
+  scope?: VersionScope;
 }
 
-/** 比较两批条目，产出变更记录。只比较 fingerprint 与条目是否存在；伴随信息的变化另行处理。 */
-export function diffEntries(before: readonly Entry[], after: readonly Entry[], at: string): Change[] {
-  const prev = new Map(before.map((e) => [e.id, e]));
-  const out: Change[] = [];
-  for (const e of after) {
-    const b = prev.get(e.id);
-    if (!b) out.push({ kind: e.kind, id: e.id, key: e.key, what: 'added', at });
-    else if (b.fingerprint !== e.fingerprint) out.push({ kind: e.kind, id: e.id, key: e.key, what: 'fingerprint', at });
-  }
-  return out;
+/** 新版本对应的变更记录。补记的版本不是一次变化，不产生记录。 */
+export function versionChanges(records: readonly VersionRecord[]): Change[] {
+  return records
+    .filter((r) => !r.backfill)
+    .map((r) => ({
+      kind: r.kind,
+      id: r.id,
+      key: r.key,
+      what: 'version' as const,
+      at: r.at,
+      version: r.version,
+      ...(r.previous ? { previous: r.previous } : {}),
+      scope: r.scope,
+      ...(r.batch ? { batch: r.batch } : {}),
+    }));
 }
 
 // ---------------------------------------------------------------- 候选入口

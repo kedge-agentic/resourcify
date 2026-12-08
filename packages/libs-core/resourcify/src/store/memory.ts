@@ -12,8 +12,10 @@ import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination
 import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
 import type { Change, Nominated } from '../domain/support.js';
+import type { VersionRecord } from '../domain/version.js';
 import type { Dismissal, Doc, DocCodec, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Rejection, Store, Unlock } from './store.js';
 import { byShard, entriesFile, extensionPath, renderIndex, shardOf } from './layout.js';
+import { historyPath, versioned } from './versioned.js';
 
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 
@@ -111,15 +113,15 @@ export class MemoryStore implements Store {
 
   entries(kind: string): EntriesDoc {
     const prefix = `${kind}/entries/`;
-    return {
+    return versioned({
       read: async () => this.shards(prefix).flatMap((k) => clone((this.docs.get(k) as { entries: Entry[] }).entries)),
-      write: async (entries, extractorVersion) => {
+      replace: async (entries, extractorVersion) => {
         for (const k of this.shards(prefix)) this.docs.delete(k); // 先清空，再写入
         const shards = byShard(entries);
         for (const [shard, list] of shards) this.docs.set(`${prefix}${shard}.json`, clone(entriesFile(kind, list, extractorVersion)));
         return shards.size;
       },
-      upsert: async (entry, extractorVersion) => {
+      put: async (entry, extractorVersion) => {
         const shard = shardOf(entry.key);
         const key = `${prefix}${shard}.json`;
         const current = (this.docs.get(key) as { entries: Entry[] } | undefined)?.entries ?? [];
@@ -127,7 +129,7 @@ export class MemoryStore implements Store {
         this.docs.set(key, clone(entriesFile(kind, [...rest, entry].sort(compareKey), extractorVersion)));
         return { shard, created: rest.length === current.length };
       },
-    };
+    }, this.jsonl<VersionRecord>(historyPath(kind)));
   }
 
   index(kind: string): IndexDoc {

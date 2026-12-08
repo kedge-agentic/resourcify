@@ -34,6 +34,11 @@ export interface Entry {
    * `model:page-transcription`（实测误配率 17 至 27 个百分点）与 `model:per-item`（0 至 1 个百分点）在数据中的形态完全相同。
    */
   provenance?: Record<string, Provenance>;
+  /**
+   * 现行版本 id（`ver_` + ULID）。由存储层在写入时确定，调用方不填；不属于记录内容，比较时不计入。
+   * 历史出现之前写入的条目没有这一项，直到下一次写入时补记。
+   */
+  version?: string;
 }
 
 /** 判定规则提交的一条候选记录。框架负责拼接 key、计算指纹、生成 id；抽取器不自行拼接。 */

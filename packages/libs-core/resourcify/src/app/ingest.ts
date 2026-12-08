@@ -9,7 +9,7 @@ import { hasDiscrepancies, reconcile, renderReport, resolvedOf, summaryLine } fr
 import { assertSupersession, buildClosure, indexable, withRetired } from '../domain/companion.js';
 import { hasErrors, summarize, validateKind, type Finding, type Summary } from '../domain/validate.js';
 import { toPending } from '../domain/adjudicate.js';
-import { diffEntries } from '../domain/support.js';
+import { versionChanges } from '../domain/support.js';
 import type { Store } from '../store/store.js';
 import { fingerprint } from '../domain/kind.js';
 import { allIds, Blocked, day, stamp, withLock, type Context } from './context.js';
@@ -88,7 +88,7 @@ async function sourceAddLocked(ctx: Context, input: SourceAddInput): Promise<Sou
     relations = [...relations, { from: e.from, type: 'supersededBy' as const, to: e.to, provenance: 'printed' as const, basis: input.supersedesText ?? `废止条款提到 ${e.doc}` }];
   }
 
-  if (!hit) await store.entries(input.kind).write(all);
+  if (!hit) await store.changes.append(versionChanges((await store.entries(input.kind).write(all, { at })).versions));
   if (!(await store.changes.read()).some((c) => c.id === entry.id && c.what === 'source-added')) {
     await store.changes.append([{ kind: input.kind, id: entry.id, key, what: 'source-added', at }]);
   }
@@ -258,9 +258,12 @@ async function commitLocked(ctx: Context, kind: string): Promise<CommitResult> {
   if (errors.length) throw new Blocked(`提交验收失败：${errors.length} 项错误。\n${summarize(errors).map((row) => `${row.check}: ${row.sample}`).join('\n')}`);
 
   const batch = fingerprint(`${resolved.stagedFingerprint}|${before.map((e) => `${e.id}:${e.fingerprint}`).sort().join(',')}`);
-  const logged = (await store.changes.read()).some((c) => c.batch === batch);
-  if (!logged) await store.changes.append(diffEntries(before, resolved.entries, stamp(ctx)).map((c) => ({ ...c, batch }))); // 变更订阅
-  const shards = await store.entries(kind).write(toWrite, resolved.extractorVersion);
+  // 先写条目（存储层同时追加版本历史），再按历史补写变更记录。两步之间崩溃时，历史里带 batch 的
+  // 版本尚未出现在变更记录中，下一次 commit 据此补上；按历史补写而不是按本次的返回值，正是为了这一种情况。
+  const { shards } = await store.entries(kind).write(toWrite, { extractorVersion: resolved.extractorVersion, at: stamp(ctx), batch });
+  const logged = new Set((await store.changes.read()).flatMap((c) => (c.batch ? [c.batch] : [])));
+  const unlogged = (await store.entries(kind).history()).filter((r) => r.batch && !logged.has(r.batch));
+  if (unlogged.length) await store.changes.append(versionChanges(unlogged)); // 变更订阅
   const relations = await store.relations.read();
   await store.closure.write(buildClosure(relations)); // 闭包在此处整层物化，不缓存。
   await store.minted(kind).write({}); // 进入注册表后不再需要这张表。保留会形成第二份 id 声明。

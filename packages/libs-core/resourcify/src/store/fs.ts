@@ -24,8 +24,10 @@ import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination
 import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
 import type { Change, Nominated } from '../domain/support.js';
+import type { VersionRecord } from '../domain/version.js';
 import type { Dismissal, Doc, DocCodec, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Rejection, Store, Unlock } from './store.js';
 import { byShard, entriesFile, extensionPath, renderIndex, shardOf } from './layout.js';
+import { historyPath, versioned } from './versioned.js';
 
 export { shardOf } from './layout.js';
 
@@ -363,10 +365,10 @@ export class FsStore implements Store {
 
   entries(kind: string): EntriesDoc {
     const dir = join(this.root, kind, 'entries');
-    return {
+    return versioned({
       read: async () =>
         readDir(dir, (live) => walk(live, '.json').flatMap((f) => (JSON.parse(readFileSync(f, 'utf8')) as { entries: Entry[] }).entries), [] as Entry[]),
-      write: async (entries, extractorVersion) => {
+      replace: async (entries, extractorVersion) => {
         // 产出目录由这里独占：整体替换，不留上一次的分片。
         const shards = byShard(entries);
         replaceDir(dir, (into) => {
@@ -374,7 +376,7 @@ export class FsStore implements Store {
         });
         return shards.size;
       },
-      upsert: async (entry, extractorVersion) => {
+      put: async (entry, extractorVersion) => {
         recoverDir(dir);
         const shard = shardOf(entry.key);
         const file = join(dir, `${shard}.json`);
@@ -383,7 +385,7 @@ export class FsStore implements Store {
         writeJson(file, entriesFile(kind, [...rest, entry].sort(compareKey), extractorVersion));
         return { shard, created: rest.length === current.length };
       },
-    };
+    }, this.jsonl<VersionRecord>(historyPath(kind)));
   }
 
   index(kind: string): IndexDoc {

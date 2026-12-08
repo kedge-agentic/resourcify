@@ -84,8 +84,8 @@ describe.each(BACKENDS)('Store 契约 · %s', (_name, make) => {
 
   it('entries：先清空再写入，上一轮的分片不残留', async () => {
     const s = make();
-    expect(await s.entries('k').write([e('rst_1', 'a/b/1'), e('rst_2', 'c/d/2')])).toBe(2);
-    expect(await s.entries('k').write([e('rst_1', 'a/b/1')])).toBe(1);
+    expect((await s.entries('k').write([e('rst_1', 'a/b/1'), e('rst_2', 'c/d/2')])).shards).toBe(2);
+    expect((await s.entries('k').write([e('rst_1', 'a/b/1')])).shards).toBe(1);
     expect((await s.entries('k').read()).map((x) => x.id)).toEqual(['rst_1']);
     expect(await s.entries('nothing').read()).toEqual([]);
   });

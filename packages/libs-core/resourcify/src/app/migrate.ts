@@ -11,6 +11,7 @@ import { conflictsWith, planChanges, tierOf, type MigrationChange, type Migratio
 import { indexable } from '../domain/companion.js';
 import type { Entry } from '../domain/entry.js';
 import { Blocked, withLock, type Context } from './context.js';
+import { versionChanges } from '../domain/support.js';
 
 export interface DeclareResult {
   kind: string;
@@ -171,7 +172,9 @@ export async function applyMigration(ctx: Context, plan: MigrationPlan): Promise
       return computable ? { ...moved, fingerprint: kinds.fingerprintOf(plan.kind, moved) } : moved;
     });
     if (plan.rekey.length || plan.refingerprint) {
-      await ctx.store.entries(plan.kind).write(rewritten);
+      // 改 key、重算指纹都是条目记录的变化：存储层为变了的条目各记一个新版本，这里把它们写入变更记录。
+      const { versions } = await ctx.store.entries(plan.kind).write(rewritten, { at: ctx.now().toISOString() });
+      await ctx.store.changes.append(versionChanges(versions));
       await ctx.store.index(plan.kind).build(indexable(rewritten, (await ctx.store.marks.read()).status ?? {}));
     }
 

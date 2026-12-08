@@ -165,6 +165,7 @@
   kinds.json                     类型声明
   coverage.json                  场景覆盖声明，同时作为评估集
   <kind>/entries/<分片>.json      条目全文；分片路径的前两段即 key 的前两段
+  <kind>/history.jsonl           版本历史，只追加
   <kind>/index/<分片>.tsv         索引：id、key、title、fingerprint 四列，正文不在其中
   relations.json                 关系层
   marks.json                     伴随信息：状态与警示
@@ -209,7 +210,8 @@
 | `_derived/closure.json` | `{ schema: "resourcify/closure/1", superseded: { [id]: { target, chain, cycle?, ambiguous? } }, ambiguous: { [id]: id[] }, corrected: { [id]: id[] }, conflicts: { [id]: id[] } }`。`ambiguous` 是有多个直接继任者的条目 |
 | `_derived/entry.json` | `{ aliases, axes, entrypoints }` |
 | `entry/misses.jsonl` | 每行 `{ purpose, path, result, at }` |
-| `_changes/log.jsonl` | 每行 `{ kind, id, key, what: "added" \| "fingerprint" \| "status" \| "source-added", at, batch? }`。`batch` 标识产生它的那一次 commit，重新执行同一次 commit 时不重复追加 |
+| `<kind>/history.jsonl` | 每行一个版本：`{ at, kind, id, key, version, previous?, scope, fingerprint, entry, batch?, backfill? }`。`version` 是 `ver_` 加 ULID；`scope` 为 `added`、`content`（指纹变化）或 `metadata`（指纹未变、记录的其他字段变化）；`entry` 是这一版的完整记录。条目记录的任何变化都追加一行，回退到旧内容也得到新的版本 id。只追加，不修改。历史出现之前写入的条目在首次写入时补记，带 `backfill: true` |
+| `_changes/log.jsonl` | 每行 `{ kind, id, key, what, at, batch?, version?, previous?, scope? }`。新版本写作 `what: "version"`，带新旧版本 id 与 `scope`；`status`、`source-added` 照旧。`added` 与 `fingerprint` 是版本历史出现之前的写法，只出现在旧日志中。`batch` 标识产生它的那一次 commit，重新执行同一次 commit 时不重复追加 |
 
 ## 存储端口
 

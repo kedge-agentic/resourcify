@@ -19,6 +19,7 @@ import type { PendingFile } from '../domain/adjudicate.js';
 import type { Coverage, EntryLayer, Miss, Nomination } from '../domain/findability.js';
 import type { Kg } from '../domain/facts.js';
 import type { Change, Nominated } from '../domain/support.js';
+import type { VersionRecord } from '../domain/version.js';
 
 export interface Doc<T> {
   read(): Promise<T>;
@@ -83,17 +84,33 @@ export interface ResolvedFile {
   entries: Entry[];
 }
 
+export interface WriteOptions {
+  extractorVersion?: string;
+  /** 版本记录的时刻。缺省取当前时间。 */
+  at?: string;
+  /** 产生这批写入的那一次 commit。记入历史，重新执行时据此补写变更记录。 */
+  batch?: string;
+}
+
+/**
+ * 条目的现行视图与版本历史。
+ *
+ * 每一次写入都先与历史中的最新一版比较：记录有任何变化（包括回退到更早的内容）就追加一个新版本，
+ * 否则沿用原版本 id。版本 id 由这里确定，调用方传入的 `version` 字段被忽略。
+ */
 export interface EntriesDoc {
   read(): Promise<Entry[]>;
-  /** 先清空再写入。只写不删会交付上一次的产物。返回分片数。 */
-  write(entries: readonly Entry[], extractorVersion?: string): Promise<number>;
+  /** 先清空再写入。只写不删会交付上一次的产物。返回分片数与本次新增的版本。 */
+  write(entries: readonly Entry[], opts?: WriteOptions): Promise<{ shards: number; versions: VersionRecord[] }>;
   /**
    * 单条写入：只重写受影响的那一个分片，其余分片不动。
    *
    * **仅供人工单条写入使用。** 抽取器的批量产出必须走 `write`：只跳过、不清理的脚本会交付
    * 上一次的产物，这一条有过真实事故。两者的风险结构不同，边界由 `test/layering.test.ts` 钉死。
    */
-  upsert(entry: Entry, extractorVersion?: string): Promise<{ shard: string; created: boolean }>;
+  upsert(entry: Entry, opts?: WriteOptions): Promise<{ shard: string; created: boolean; version: string; recorded?: VersionRecord }>;
+  /** 版本历史，按追加顺序。给出 `id` 时只返回这一个对象的各版。 */
+  history(id?: string): Promise<VersionRecord[]>;
 }
 
 export interface IndexDoc {

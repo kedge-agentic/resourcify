@@ -21,7 +21,7 @@
 import type { Segment } from '../domain/kind.js';
 import { compareKey, type Entry, type Provenance } from '../domain/entry.js';
 import { assertSupersession, buildClosure, indexable, type Status } from '../domain/companion.js';
-import { diffEntries } from '../domain/support.js';
+import { versionChanges } from '../domain/support.js';
 import { hasErrors, summarize, validateKind } from '../domain/validate.js';
 import { Blocked, allEntries, allIds, type Context, withLock } from './context.js';
 import { settleStatus } from './status.js';
@@ -95,12 +95,12 @@ async function captureLocked(ctx: Context, input: CaptureInput): Promise<Capture
 
   // 取代关系先核对再写入条目：会形成环或第二个继任者时，什么都不写。
   const prior = await priorToSupersede(ctx, existing, source.entry.id, known);
-  const before = existing ? [existing] : [];
-  const { shard, created } = await store.entries(input.kind).upsert(entry);
-  await store.changes.append(diffEntries(before, [entry], stamp(ctx)));
-  await refreshIndex(ctx, input.kind, entry);
+  const { shard, created, version, recorded } = await store.entries(input.kind).upsert(entry, { at: stamp(ctx) });
+  if (recorded) await store.changes.append(versionChanges([recorded]));
+  const current: Entry = { ...entry, version };
+  await refreshIndex(ctx, input.kind, current);
   const replaced = prior ? await supersedePriorCapture(ctx, prior, source.entry.id) : undefined;
-  return { source: source.entry, sourceExisted: source.existed, entry, created, shard, ...(replaced ? { supersededSource: replaced } : {}) };
+  return { source: source.entry, sourceExisted: source.existed, entry: current, created, shard, ...(replaced ? { supersededSource: replaced } : {}) };
 }
 
 /**
@@ -161,10 +161,10 @@ async function registerSource(ctx: Context, input: CaptureInput): Promise<{ entr
     provenance: { fingerprint: 'derived', 'data.locator': 'human' },
     data: { locator: input.locator, extent: input.bytes.extent, acquiredAt: ctx.now().toISOString().slice(0, 10), mediaType: null, docNumber: null, validity: { from: null, to: null, basis: null } },
   };
-  await store.entries(input.sourceKind).upsert(entry);
-  await store.changes.append([{ kind: input.sourceKind, id: entry.id, key: entry.key, what: 'source-added', at: stamp(ctx) }]);
-  await refreshIndex(ctx, input.sourceKind, entry);
-  return { entry, existed: false };
+  const { recorded, version } = await store.entries(input.sourceKind).upsert(entry, { at: stamp(ctx) });
+  await store.changes.append([...(recorded ? versionChanges([recorded]) : []), { kind: input.sourceKind, id: entry.id, key: entry.key, what: 'source-added', at: stamp(ctx) }]);
+  await refreshIndex(ctx, input.sourceKind, { ...entry, version });
+  return { entry: { ...entry, version }, existed: false };
 }
 
 export interface RetireInput {

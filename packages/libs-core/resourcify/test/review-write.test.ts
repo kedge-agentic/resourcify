@@ -131,8 +131,35 @@ describe('缺陷 4 · 写入原子性', () => {
     await expect(commit(ctx, 'step')).rejects.toThrow(/磁盘已满/);
     await commit(ctx, 'step');
     const changes = (await mem.changes.read()).filter((c) => c.kind === 'step');
-    expect(changes.map((c) => c.what)).toEqual(['added']);
+    expect(changes.map((c) => [c.what, c.scope])).toEqual([['version', 'added']]);
     expect(await mem.entries('step').read()).toHaveLength(1);
+  });
+
+  it('条目与版本已写入、变更记录尚未追加时崩溃，重新执行 commit 补上记录，且只补一次', async () => {
+    const mem = new MemoryStore(KINDS);
+    let crash = false;
+    const flaky: Store = Object.create(mem, {
+      entries: {
+        value: (kind: string) => {
+          const doc = mem.entries(kind);
+          return { ...doc, write: async (...args: Parameters<typeof doc.write>) => {
+            const out = await doc.write(...args);
+            if (kind === 'step' && crash) { crash = false; throw new Error('进程退出'); }
+            return out;
+          } };
+        },
+      },
+    });
+    const ctx = await fresh(flaky);
+    await round(ctx, [rec('01', 'a')]);
+    crash = true;
+    await expect(commit(ctx, 'step')).rejects.toThrow(/进程退出/);
+    expect((await mem.changes.read()).filter((c) => c.kind === 'step')).toEqual([]);
+    await commit(ctx, 'step');
+    await commit(ctx, 'step');
+    const changes = (await mem.changes.read()).filter((c) => c.kind === 'step');
+    expect(changes.map((c) => [c.what, c.scope])).toEqual([['version', 'added']]);
+    expect(changes[0].version).toBe((await mem.entries('step').read())[0].version);
   });
 });
 
