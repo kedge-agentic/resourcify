@@ -43,7 +43,7 @@
   "status": "active" }
 ```
 
-登记规则：新事实生效时，同主体同属性仍在有效期内的旧事实注销并建立取代关系，有效期截止到新事实生效日。重复提交同一条事实返回原 id。与相同或更晚起点重叠的历史补录需要先裁定。同一时点存在两条有效事实时报错并要求裁定。这两种情况抛出 `FactConflict`，列出对端事实：CLI 以退出码 2 结束，REST 返回 409 `CONFLICT`。
+登记规则：同主体同属性起点更早的现行事实注销并建立取代关系，取代关系登记即成立，与新事实是否已经生效无关；旧事实的有效期截止到新事实生效日。历史补录若早于时间线上已有的事实，登记时即被那一条取代。因此每个主体·属性至多一条 `status: active`。重复提交同一条事实返回原 id。与相同或更晚起点重叠的历史补录需要先裁定。同一时点存在两条有效事实时报错并要求裁定。这两种情况抛出 `FactConflict`，列出对端事实：CLI 以退出码 2 结束，REST 返回 409 `CONFLICT`。
 
 ## 三个接口
 
@@ -52,7 +52,7 @@
 | 接口 | 内容 | REST | MCP |
 |---|---|---|---|
 | 变更订阅 | 新原件入库、条目产生新版本或状态变化时可查询 | `GET /changes?since=` | |
-| 事实查询 | 某主体某属性在某时点的取值；查询不到返回 404，不返回空对象 | `GET /kg/facts?subject=&attribute=&asOf=` | `current-value` |
+| 事实查询 | 某主体某属性的现行值。不给 `asOf` 时与日期无关，返回登记状态为现行的那一条，生效期作为描述返回；给出 `asOf` 时按那一天的有效期取舍。查询不到返回 404，不返回空对象 | `GET /kg/facts?subject=&attribute=&asOf=` | `current-value` |
 | 候选入口 | 提交候选边、候选事实、候选实体链接、警示候选，每条附依据与来源等级 | `GET` / `POST /nominations` | |
 
 写入权限规则：分析器对关系层与事实库没有直接写入权限，只能提交候选，不产出决定。唯一的例外是印刷线索。
@@ -61,9 +61,11 @@
 
 警示示例：
 
-> 本条提及的「李明」已于 2026-07-01 变更，跨境订单财务复核人现行为王芳，证据 `src_…`
+> 本条提及的「李明」已登记由 王芳 继任（跨境订单财务复核人；事实 `fact_…`，自 2026-07-01 生效，证据 `src_…`）
 
-警示附加在条目 id 上，条目正文和指纹不变。警示带 `from`（所依据的事实生效之日）与 `fact`（事实 id）：给出查询日期（`asOf`）且早于 `from` 时不返回，因为那时材料上写的仍然是对的；不给日期时照常返回。`kg sweep` 产生的候选自动填入这两项；手工提交的候选用 `nominate --type advisory --from <日期> --fact <事实 id>`。缺少 `from` 的警示对任何查询日期都返回。警示的精度要求高于召回：来源等级为 `derived` 或 `model:*` 的警示候选只进入队列，不随条目返回。
+警示文字与日期无关：只陈述登记了什么、依据哪一条事实、自何日生效，不写「现行为」这类会随时间失效的判断。之后再登记一位继任者时，这条警示仍然为真；现行值向事实查询接口取得。
+
+警示附加在条目 id 上，条目正文和指纹不变。警示带 `from`（所依据的事实生效之日）与 `fact`（事实 id）：给出查询日期（`asOf`）且早于 `from` 时不返回，因为那时材料上写的仍然是对的；不给日期时照常返回。`kg sweep` 依据登记状态为现行的事实产生候选，不读取当前时间，自动填入这两项；同一条目已有依据同一事实的警示（已裁定或仍在队列中）时不再提名，重复运行不产生重复候选。手工提交的候选用 `nominate --type advisory --from <日期> --fact <事实 id>`。缺少 `from` 的警示对任何查询日期都返回。警示的精度要求高于召回：来源等级为 `derived` 或 `model:*` 的警示候选只进入队列，不随条目返回。
 
 ## 反查提及
 
@@ -74,9 +76,10 @@
 ## 命令
 
 ```bash
-resourcify kg facts  --subject <s> [--as-of <日期>]
+resourcify kg facts  --subject <s> [--as-of <日期>]             # ● 为现行；不给日期时按登记状态
 resourcify kg assert --kind <设立性 kind> --subject <s> --attribute <a> --value <v> --from <日期> --evidence <src_id>
 resourcify kg sweep  --subject <s> --attribute <a>              # 产出警示候选
+resourcify kg audit  [--as-of <日期>]                            # 未被取代的多条事实；给出日期时另查已过期的事实
 resourcify nominate  --type fact|entity-link|advisory --basis <依据> --evidence <id> …
 resourcify nominate  --from 候选.json                            # 分析器一次提交一批
 resourcify nominate  --list

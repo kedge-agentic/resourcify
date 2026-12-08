@@ -109,7 +109,7 @@ await reg.indexFile(kind, path)               // string | null
 await reg.changes(since?)
 ```
 
-入口层与事实库由插件提供，用法与核心相同：先打开注册表，再交给插件，例如 `openFindability(ctx, reg).find(purpose, { log })`（`@kedge-agentic/resourcify-findability`）、`openFacts(ctx, reg).currentValue(subject, attribute, asOf?)`（`@kedge-agentic/resourcify-facts`）。
+入口层与事实库由插件提供，用法与核心相同：先打开注册表，再交给插件，例如 `openFindability(ctx, reg).find(purpose, { log })`（`@kedge-agentic/resourcify-findability`）、`openFacts(ctx, reg).currentValue(subject, attribute, asOf?)`（`@kedge-agentic/resourcify-facts`）。`currentValue` 与核心读取同一原则：不给 `asOf` 时返回登记状态为现行（未被取代）的那一条，不读取当前时间；`asOf` 只指生效时间。
 
 写入路径是 `app/` 中的用例函数：`sourceAdd`、`ingest`、`reconcileStaged`、`validateStaged`、`commit`、`indexBuild`、`keystat`、`pendingOf`、`applyAdjudication`、`capture`、`retire`、`declareKind`、`planMigration`、`applyMigration`。它们接收 `Context`（由 `createContext(store)` 或 `openContext(root)` 创建）和输入参数，返回结果对象；需要人工裁定时抛出 `Blocked`。
 

@@ -9,7 +9,7 @@ import { kgDoc } from '../src/store.js';
 const KINDS: Record<string, KindSpec> = { notice: { prefix: 'ntc', position: { segments: ['体系', '文号'] }, asserts: ['role-holder'] } };
 
 describe('事实时效', () => {
-  it('有效期已过而状态仍为现行的事实必须被报告；尚未生效的不算过期', async () => {
+  it('给出日期时，那一天有效期已过而状态仍为现行的事实必须被报告；尚未生效的不算过期', async () => {
     const ctx = await createContext(new MemoryStore(KINDS));
     await ctx.store.entries('notice').write([{ id: 'ntc_1', key: '体系/1号', kind: 'notice', title: '通知', fingerprint: 'f' }]);
     await kgDoc(ctx.store).write({
@@ -20,8 +20,10 @@ describe('事实时效', () => {
         { id: 'fact_next', subject: '经办人', attribute: 'role-holder', value: '赵敏', from: '2999-01-01', to: null, evidence: 'ntc_1', provenance: 'printed', status: 'active' },
       ],
     });
-    const r = await factAudit(ctx, await openRegistry(ctx));
-    expect(r.expiredFacts.map((f) => f.id)).toEqual(['fact_past']);
+    const reg = await openRegistry(ctx);
+    expect((await factAudit(ctx, reg, { asOf: '2026-09-15' })).expiredFacts.map((f) => f.id)).toEqual(['fact_past']);
+    // 不给日期时不按今天判断：有效期只作描述，这一项检查不进行。
+    expect((await factAudit(ctx, reg)).expiredFacts).toEqual([]);
   });
 
   it('证据不在挂载范围内的事实不出现在审计中', async () => {
@@ -29,7 +31,7 @@ describe('事实时效', () => {
     const ctx = await createContext(new MemoryStore(kinds));
     await ctx.store.entries('notice').write([{ id: 'ntc_1', key: '体系/1号', kind: 'notice', title: '通知', fingerprint: 'f' }]);
     await kgDoc(ctx.store).write({ entities: [], facts: [{ id: 'fact_past', subject: '复核人', attribute: 'role-holder', value: '李明', from: '2024-01-01', to: '2025-01-01', evidence: 'ntc_1', provenance: 'printed', status: 'active' }] });
-    expect((await factAudit(ctx, await openRegistry(ctx, { kinds: ['step'] }))).expiredFacts).toEqual([]);
+    expect((await factAudit(ctx, await openRegistry(ctx, { kinds: ['step'] }), { asOf: '2026-09-15' })).expiredFacts).toEqual([]);
   });
 });
 

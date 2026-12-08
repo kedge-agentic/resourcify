@@ -74,7 +74,7 @@ reg.get(id);                                   // { entry, companion, containers
 reg.view(containerId);                         // 不给日期时与日期无关；给出日期只按生效期过滤
 await reg.history(id);                         // 全部版本
 await openFindability(ctx, reg).find(purpose, { log: true });   // 入口层插件
-await openFacts(ctx, reg).currentValue(subject, attribute);     // 事实库插件
+await openFacts(ctx, reg).currentValue(subject, attribute);     // 事实库插件；不给日期时按登记状态，与日期无关
 ```
 
 挂载范围只由 `openRegistry` 判断，插件视图使用它的结果。路由、鉴权、用户与租户由宿主负责。完整 API 见 [api.md](../reference/api.md)。

@@ -23,7 +23,10 @@ export interface Fact {
   /** 证据：由哪一条 `source` 或条目陈述。没有证据的事实不予接收。 */
   evidence: string;
   provenance: Provenance;
-  /** `retired` 表示已被新事实取代。id 永不复用，旧事实留档。 */
+  /**
+   * `retired` 表示已被取代：取代关系登记即成立，与生效日期无关，预先登记的继任事实同样如此。
+   * 不给日期读取时，现行事实就是 `active` 的那一条。id 永不复用，旧事实留档。
+   */
   status: 'active' | 'retired';
   supersededBy?: string;
 }
@@ -56,6 +59,7 @@ export class FactConflict extends Blocked {
 
 /**
  * 登记一条事实。旧事实注销并建立取代关系，不静默覆盖，与注册表遵循同一套治理规则。
+ * 同一主体·属性登记后至多一条 `active`：起点更早的现行事实被新事实取代，历史补录被时间线上更晚的事实取代。
  * `asserts` 的检查在调用方：只有设立性的 kind 能够到达这里（§10.3.2）。
  */
 export function assertFact(kg: Kg, f: Omit<Fact, 'id' | 'status'>, opts: MintOptions = {}): { fact: Fact; retired: Fact[] } {
@@ -76,31 +80,63 @@ export function assertFact(kg: Kg, f: Omit<Fact, 'id' | 'status'>, opts: MintOpt
     );
   }
   const fact: Fact = { ...f, assertedTo: f.to, id: `fact_${ulid(opts)}`, status: 'active' };
-  const retired = kg.facts.filter((x) => x.status === 'active' && x.subject === f.subject && x.attribute === f.attribute && (x.to === null || x.to > f.from));
+  // 取代关系登记即成立，与生效日期无关：更早起点的现行事实一律注销，即使新事实尚未生效。
+  // 生效期只作描述；需要按生效时间回答时，查询方显式给出日期。
+  const retired = related.filter((x) => x.status === 'active' && x.from < f.from);
   for (const old of retired) {
     old.status = 'retired';
     old.supersededBy = fact.id;
-    old.to = f.from; // 旧事实的有效期截止到新事实生效之日。旧事实不删除，它在那段时间内是成立的。
+    // 旧事实的有效期截止到新事实生效之日。旧事实不删除，它在那段时间内是成立的。
+    if (old.to === null || old.to > f.from) old.to = f.from;
+  }
+  // 历史补录：时间线上已有更晚的事实（上面的检查保证二者不重叠），补录的一条登记时即被它取代。
+  const next = related.filter((x) => x.from > f.from).sort((a, b) => (a.from < b.from ? -1 : 1))[0];
+  if (next) {
+    fact.status = 'retired';
+    fact.supersededBy = next.id;
   }
   kg.facts.push(fact);
   return { fact, retired };
 }
 
-/** 某主体的某属性在某个时点的取值。查询不到即返回空，不推测。`evidenceIds` 限定可见的证据（I7）。 */
-/** 某一天是否落在事实的有效区间 `[from, to)` 内。呈现与查询共用同一条规则。 */
+/** 某一天是否落在事实的有效区间 `[from, to)` 内。只在查询方显式给出日期时使用。 */
 export function isLiveAt(fact: Pick<Fact, 'from' | 'to'>, at: string): boolean {
   return fact.from <= at && (fact.to === null || fact.to > at);
 }
 
+/** 呈现与查询共用的「现行」判断：不给日期时按登记状态，给出日期时按有效区间。 */
+export const isCurrent = (fact: Pick<Fact, 'from' | 'to' | 'status'>, asOf?: string): boolean => (asOf === undefined ? fact.status === 'active' : isLiveAt(fact, asOf));
+
+/**
+ * 某主体的某属性的现行事实。查询不到即返回空，不推测。`evidenceIds` 限定可见的证据（I7）。
+ *
+ * 不给 `asOf` 时与日期无关：现行事实是登记状态为 `active`（未被取代）的那一条，生效期只作描述返回，
+ * 不读取当前时间。给出 `asOf` 时只指生效时间，按有效区间 `[from, to)` 取舍。
+ * 两种读法下有多条候选时都抛出 `FactConflict`，不从中任选一项。
+ */
 export function currentValue(kg: Kg, subject: string, attribute: string, asOf?: string, evidenceIds?: ReadonlySet<string>): Fact | null {
-  const at = asOf ?? new Date().toISOString().slice(0, 10);
-  if (!isIsoDate(at)) throw new Error(`日期的写法不对：${at}。应为 YYYY-MM-DD。`);
-  const matches = kg.facts.filter((f) => f.subject === subject && f.attribute === attribute && isLiveAt(f, at));
-  if (matches.length > 1) throw new FactConflict(`${subject}·${attribute} 在 ${at} 有 ${matches.length} 项有效的事实（${matches.map((x) => x.id).join('、')}），不从中任选一项，需要事实负责人裁定。`, matches.map((x) => x.id));
+  if (asOf !== undefined && !isIsoDate(asOf)) throw new Error(`日期的写法不对：${asOf}。应为 YYYY-MM-DD。`);
+  const related = kg.facts.filter((f) => f.subject === subject && f.attribute === attribute);
+  const matches = related.filter((f) => isCurrent(f, asOf));
+  if (matches.length > 1) {
+    const where = asOf === undefined ? '有' : `在 ${asOf} 有`;
+    throw new FactConflict(`${subject}·${attribute} ${where} ${matches.length} 项${asOf === undefined ? '未被取代' : '有效'}的事实（${matches.map((x) => x.id).join('、')}），不从中任选一项，需要事实负责人裁定。`, matches.map((x) => x.id));
+  }
   const fact = matches[0];
   // 先解析时间线，再检查权限：一条不可见的继任事实不得使旧取值重新生效。
   if (!fact || (evidenceIds && !evidenceIds.has(fact.evidence))) return null;
   return evidenceIds ? hideUnseenSuccessor(fact, kg, evidenceIds) : fact;
+}
+
+/** 同一主体·属性有多条未被取代的事实：与日期无关的问题，不给日期时的现行值无法确定。 */
+export function unresolvedFacts(facts: readonly Fact[]): Array<{ subject: string; attribute: string; facts: string[] }> {
+  const groups = new Map<string, Fact[]>();
+  for (const f of facts) {
+    if (f.status !== 'active') continue;
+    const k = JSON.stringify([f.subject, f.attribute]);
+    groups.set(k, [...(groups.get(k) ?? []), f]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1).map((g) => ({ subject: g[0].subject, attribute: g[0].attribute, facts: g.map((f) => f.id) }));
 }
 
 function hideUnseenSuccessor(fact: Fact, kg: Kg, evidenceIds: ReadonlySet<string>): Fact {

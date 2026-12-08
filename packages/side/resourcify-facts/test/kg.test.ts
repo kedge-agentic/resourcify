@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Kinds, type Entry } from '@kedge-agentic/resourcify';
-import { isLiveAt, affectedNames, assertFact, currentValue, resolveEntity, type Kg } from '../src/model.js';
+import { isCurrent, isLiveAt, affectedNames, assertFact, currentValue, resolveEntity, type Kg } from '../src/model.js';
 import { admissibleAdvisory, sortNominations, sweepMentions, type Nominated } from '../src/nominations.js';
 
 const KINDS = {
@@ -170,12 +170,12 @@ describe('有效区间的呈现', () => {
 
   /**
    * 呈现层曾经在缺少查询日期时把每一条都标为现行，包括已被取代且有效期已过的那些：
-   * 界面说它现行，数据说它不是，而没有任何检查会报告。查询日期缺省时必须取今天，
-   * 不能退化成「一律为真」。
+   * 界面说它现行，数据说它不是，而没有任何检查会报告。现在不给日期时按登记状态判断，
+   * 给出日期时按有效区间判断，两者都不退化成「一律为真」。
    */
   it('缺省日期不得退化为一律有效', () => {
-    const at = '2026-09-15';
-    expect(isLiveAt(fact, at)).toBe(false);
-    expect(isLiveAt({ from: '2026-07-01', to: null }, at)).toBe(true);
+    expect(isCurrent({ ...fact, status: 'retired' })).toBe(false);
+    expect(isCurrent({ from: '2027-07-01', to: null, status: 'active' })).toBe(true);
+    expect(isCurrent({ ...fact, status: 'active' }, '2026-09-15')).toBe(false);
   });
 });

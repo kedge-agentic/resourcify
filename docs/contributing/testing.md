@@ -35,7 +35,7 @@ node scripts/review-check.mjs                        # 评审回归
 
 | 包 | 测试 | 覆盖范围 |
 |---|---|---|
-| `resourcify-facts` | `kg.test.ts`、`advisory-from.test.ts`、`audit.test.ts`、`demo.test.ts` | 设立性与提及性、事实时效与取代、反查、候选排序；警示的起算日；事实库审计；示范数据补写 |
+| `resourcify-facts` | `kg.test.ts`、`advisory-from.test.ts`、`audit.test.ts`、`date-free.test.ts`、`demo.test.ts` | 设立性与提及性、事实时效与取代、反查、候选排序；警示的起算日；事实库审计；不给日期时读取、反查、审计与系统时钟无关；示范数据补写 |
 | `resourcify-findability` | `findability.test.ts`、`audit.test.ts`、`demo.test.ts` | 四条检索路径、S5 空结果类型、三项指标；覆盖缺口与反复出现的未命中；示范数据补写 |
 | `resourcify-proposals` | `proposal.test.ts`、`moved.test.ts` | 变更提案的产出、裁定与受阻 |
 | `resourcify-gateway` | `http.test.ts`、`review-rest.test.ts` | 挂载范围、状态码、支持性系统的接口、路径限制、端口占用时的退出；按 key 查询与分页 |

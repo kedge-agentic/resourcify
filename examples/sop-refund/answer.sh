@@ -69,6 +69,16 @@ const v=JSON.parse(require('fs').readFileSync(0));
 r get "${TARGET}" | node -pe "
 const d=JSON.parse(require('fs').readFileSync(0));
 '    正文：'+d.entry.data.text+'\n    伴随：'+d.companion.advisory[0].text"
+cat <<'NOTE'
+  警示只陈述登记了什么、依据哪一条事实、自何日生效，不写会过时的「现行为」。
+  现行值向事实库查询；不给日期时按登记状态回答，与查询当天无关。
+NOTE
+node --input-type=module -e "
+import {openContext,openRegistry} from '$ROOT/packages/libs-core/resourcify/dist/index.js';
+import {openFacts} from '$ROOT/packages/side/resourcify-facts/dist/index.js';
+const ctx=await openContext('$REG');
+const f=await openFacts(ctx,await openRegistry(ctx)).currentValue('跨境订单财务复核人','role-holder');
+console.log(f?'    事实库：现行为 '+f.value+'（'+f.id+'，自 '+f.from+' 生效，证据 '+f.evidence+'）':'    事实库：not-found')"
 
 h "第五步 · 超出覆盖范围的问题，明确回答不覆盖"
 cat <<'NOTE'
@@ -85,7 +95,7 @@ cat <<ANSWER
 
   以下三项必须一并说明：
     · 引用的是取代之后的版本。原「受理」阶段已被「初审」整体取代（${OLD} → 见前向指针）。
-    · 该条提及的复核人已于 2026-07-01 变更，现行为王芳（证据见伴随信息）。
+    · 该条提及的复核人已于 2026-07-01 变更，现行为王芳（事实库按登记状态回答，证据见伴随信息）。
       规程正文未作修改，其记载的是该规程在发布日的表述。
     · 月结分录不在本库覆盖范围内，需另行查证。
 

@@ -4,15 +4,15 @@
  * 可见性依据核心 `Registry.evidenceIds`：证据不在范围内的事实与候选不可见。范围判断仍然只在
  * 核心的 `openRegistry` 中进行，这里只使用它的结果。
  */
-import { stamp, withLock, type Context, type Registry } from '@kedge-agentic/resourcify';
-import { isLiveAt as liveAt } from './model.js';
-import { currentValue, visibleFacts, type Fact } from './model.js';
+import { isIsoDate, stamp, withLock, type Context, type Registry } from '@kedge-agentic/resourcify';
+import { currentValue, isLiveAt, unresolvedFacts, visibleFacts, type Fact } from './model.js';
 import { nominationInScope, sortNominations, type Nominated } from './nominations.js';
 import { kgDoc, queueDoc } from './store.js';
 
 export interface FactsView {
   /** 证据不在范围内的事实不可见。 */
   facts(filter?: { subject?: string | null; attribute?: string | null }): Promise<Fact[]>;
+  /** 不给 `asOf` 时与日期无关，按登记状态取现行的那一条；`asOf` 只指生效时间。 */
   currentValue(subject: string, attribute: string, asOf?: string): Promise<Fact | null>;
   nominations(): Promise<Nominated[]>;
   /** 候选入口，是分析器唯一可以写入的位置。调用方先校验形状与范围。 */
@@ -74,20 +74,33 @@ export interface ExpiredFact {
 }
 
 export interface FactAudit {
-  /** 有效期已过而状态仍为 active。尚未生效的不算：预先登记的任免是正常情况。 */
+  /** 审计所依据的生效日期。不给日期时为 `null`，审计只检查与日期无关的问题。 */
+  asOf: string | null;
+  /** 只在给出 `asOf` 时检查：那一天有效期已过而状态仍为 active。尚未生效的不算：预先登记的任免是正常情况。 */
   expiredFacts: ExpiredFact[];
+  /** 与日期无关：同一主体·属性有多条未被取代的事实，不给日期时的现行值无法确定，需要裁定。 */
+  unresolved: Array<{ subject: string; attribute: string; facts: string[] }>;
   factNominations: number;
 }
 
-/** 过期的事实库会使自动化程序以为已经核对过，这比没有事实库更糟，因此必须主动报告。 */
-export async function factAudit(ctx: Context, reg: Registry): Promise<FactAudit> {
-  const today = ctx.now().toISOString().slice(0, 10);
+/**
+ * 过期的事实库会使自动化程序以为已经核对过，这比没有事实库更糟，因此必须主动报告。
+ * 与核心的读取同一原则：不给 `asOf` 时与日期无关，不读取当前时间；`asOf` 只指生效时间。
+ */
+export async function factAudit(ctx: Context, reg: Registry, opts: { asOf?: string } = {}): Promise<FactAudit> {
+  const { asOf } = opts;
+  if (asOf !== undefined && !isIsoDate(asOf)) throw new Error(`日期的写法不对：${asOf}。应为 YYYY-MM-DD。`);
   const view = openFacts(ctx, reg);
   const [facts, queued] = await Promise.all([view.facts(), view.nominations()]);
   return {
-    expiredFacts: facts
-      .filter((f) => f.status === 'active' && !liveAt(f, today) && f.from <= today)
-      .map((f) => ({ id: f.id, subject: f.subject, attribute: f.attribute, value: f.value, to: f.to })),
+    asOf: asOf ?? null,
+    expiredFacts:
+      asOf === undefined
+        ? []
+        : facts
+            .filter((f) => f.status === 'active' && !isLiveAt(f, asOf) && f.from <= asOf)
+            .map((f) => ({ id: f.id, subject: f.subject, attribute: f.attribute, value: f.value, to: f.to })),
+    unresolved: unresolvedFacts(facts),
     factNominations: queued.length,
   };
 }

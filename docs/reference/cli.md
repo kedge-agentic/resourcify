@@ -60,7 +60,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 
 **id 在任何一级迁移中都不改变。** 迁移改的是位置与指纹口径，不是身份。
 
-`describe` 回答「现在里面有什么」，`audit` 回答「有哪些事等着决定」。核心的审计覆盖未归档材料的聚类、段位区分不了版次的位置，以及没有用到框架任何机制的资源种类。反复出现的未命中与覆盖缺口由入口层插件的 `findability audit` 查看，有效期已过但仍标为现行的事实由事实插件的 `kg audit` 查看，待处理的提案由 `proposals` 查看。
+`describe` 回答「现在里面有什么」，`audit` 回答「有哪些事等着决定」。核心的审计覆盖未归档材料的聚类、段位区分不了版次的位置，以及没有用到框架任何机制的资源种类。反复出现的未命中与覆盖缺口由入口层插件的 `findability audit` 查看，现行值无法确定的事实（以及给出 `--as-of` 时那一天有效期已过但仍标为现行的事实）由事实插件的 `kg audit` 查看，待处理的提案由 `proposals` 查看。
 
 **聚类阈值是 2：出现一次先不提，等它再出现。** 一份样本推不出稳定的段位，一次未命中也说明不了是不是系统性问题。阈值设得过低就退回到「依据一份样本建模」这个风险。
 
@@ -137,14 +137,14 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 
 | 命令 | 说明 |
 |---|---|
-| `kg facts [--subject <主体>] [--as-of <日期>]` | 列出事实；无结果时以退出码 2 结束 |
+| `kg facts [--subject <主体>] [--as-of <日期>]` | 列出事实，`●` 为现行。不给 `--as-of` 时与日期无关：现行即登记状态为 `active`（未被取代）的那一条，生效期只作描述；给出日期时按那一天的有效期标记。无结果时以退出码 2 结束 |
 | `kg assert --kind <kind> --subject <主体> --attribute <属性> --value <取值> --from <日期> [--to <日期>] --evidence <id> [--provenance <来源>]` | 登记事实。kind 必须声明了该属性的设立权，证据必须是已登记的条目 |
-| `kg sweep --subject <主体> --attribute <属性>` | 在声明了 `mentions` 的 kind 中反查提及，产出警示候选 |
+| `kg sweep --subject <主体> --attribute <属性>` | 在声明了 `mentions` 的 kind 中反查提及，依据登记状态为现行的事实产出警示候选。已有依据同一事实的警示（已裁定或在队列中）的条目不再提名 |
 | `nominate --type fact\|entity-link\|advisory --basis <依据> --evidence <id> [字段]…` | 提交一条候选 |
 | `nominate --from <候选.json>` | 批量提交候选 |
 | `nominate --list` | 事实队列 |
 | `nominate --apply <裁定.json>` | 按 `{ by, accept[], reject[] }` 裁定 |
-| `kg audit [--format json]` | 过期事实与事实候选队列。有需要决定的事时以退出码 2 结束 |
+| `kg audit [--as-of <日期>] [--format json]` | 同一主体·属性有多条未被取代的事实、事实候选队列；给出 `--as-of` 时另报那一天有效期已过但仍为现行的事实。有需要决定的事时以退出码 2 结束 |
 
 ## 变更
 
