@@ -193,6 +193,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
   }
   if (!cmd) {
+    // 未知命令多半是没有声明的插件命令：在标准错误中说明，用法仍打印在标准输出。核心不列举插件名。
+    if (a._.length) console.error(`resourcify: 未知的命令 '${head}'。如果它由插件提供，先在注册表清单 resourcify.json 的 plugins 中声明该插件（resourcify init --plugin <包名>）。`);
     console.log(usage(loaded));
     return a._.length ? 1 : 0;
   }

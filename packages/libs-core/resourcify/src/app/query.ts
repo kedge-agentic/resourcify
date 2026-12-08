@@ -128,6 +128,11 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
   for (const k of mountedNames) for (const r of await store.entries(k).history()) cited.set(r.version, { id: r.id, fingerprint: r.fingerprint });
   const index = indexEntries(entries, (id) => marks.status?.[id] === 'retired');
   const sourceValidity = await readSourceValidity(ctx, entries, new Set(mountedNames));
+  // 挂载范围外的容器 kind：只为取代的继承读取，不经由任何读取返回。
+  const outsideKinds = [...new Set(mountedNames.flatMap((k) => kinds.containerKinds(k)))].filter((k) => !(k in mounted));
+  const outsideContainers = outsideKinds.length
+    ? indexEntries((await Promise.all(outsideKinds.map((k) => store.entries(k).read()))).flat(), (id) => marks.status?.[id] === 'retired')
+    : undefined;
   const byId = index.byId;
   const evidenceIds = new Set(entries.map((e) => e.id));
   const cctx = (kind?: string, asOf?: string): CompanionContext => ({
@@ -137,6 +142,7 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     containerKinds: (k) => kinds.containerKinds(k),
     asOf,
     sourceValidity,
+    ...(outsideContainers ? { outsideContainers } : {}),
   });
   // 向上移动只经过声明为容器的 kind。containerKinds 总是包含 kind 本身（取代的继承需要它）；
   // 导航时只有该 kind 经由 fields 能到达自身，才把同 kind 的上级算作容器。

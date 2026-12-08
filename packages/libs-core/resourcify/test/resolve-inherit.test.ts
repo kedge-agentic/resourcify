@@ -25,7 +25,7 @@ const S3 = e('sop_3', 'sop-step', '退款/受理/03');
 const A2 = e('sop_a2', 'sop-step', '退款/审批/02');
 const RELS: Relation[] = [{ from: 'stg_old', type: 'supersededBy', to: 'stg_new', provenance: 'human' }];
 
-async function registry(marks: Marks) {
+async function registry(marks: Marks, scope: { kinds?: string[] } = {}) {
   const store = new MemoryStore(KINDS);
   const ctx = await createContext(store);
   await store.entries('sop-stage').write([OLD, NEW]);
@@ -33,7 +33,7 @@ async function registry(marks: Marks) {
   await store.relations.write(RELS);
   await store.closure.write(buildClosure(RELS));
   await store.marks.write(marks);
-  return openRegistry(ctx);
+  return openRegistry(ctx, scope);
 }
 
 describe('resolve', () => {
@@ -87,5 +87,20 @@ describe('裁定：retire 与 inherit', () => {
   it('没有任何一级容器被取代时，inherit 被拒绝', () => {
     expect(() => decide({ kind: 'sop-step', by: '负责人', decisions: [{ key: '退款/受理/01', action: 'inherit' }] },
       pending(['退款/受理/01']), [OLD, NEW, S1], [], {})).toThrow(/没有被取代/);
+  });
+});
+
+describe('容器不在挂载范围内（Q22）', () => {
+  it('经由容器继承的取代仍报 superseded，并标明继任者不在范围内', async () => {
+    const marks: Marks = { status: { stg_old: 'retired', sop_1: 'retired' } };
+    const reg = await registry(marks, { kinds: ['sop-step'] });
+    const [r] = await reg.resolve(['sop_1']);
+    expect(r).toMatchObject({ state: 'superseded', supersededBy: 'stg_new', successorOutOfScope: true });
+  });
+  it('明确废止且无替代的仍报 retired', async () => {
+    const marks: Marks = { status: { stg_old: 'retired', sop_3: 'retired' }, noSuccessor: { sop_3: {} } };
+    const reg = await registry(marks, { kinds: ['sop-step'] });
+    const [r] = await reg.resolve(['sop_3']);
+    expect(r.state).toBe('retired');
   });
 });

@@ -126,7 +126,12 @@ export function find(purpose: string, layer: EntryLayer, all: readonly Entry[], 
   const declared = bestMatch(coverage.scenarios, (s) => s.scenario, purpose);
   return declared && !declared.covered
     ? { via: null, candidates: [], empty: { result: 'not-covered', because: `覆盖声明：「${declared.scenario}」不在本轮覆盖范围内` } }
-    : { via: null, candidates: [], empty: { result: 'not-found', because: '在覆盖范围内，但本次未找到' } };
+    : {
+        via: null,
+        candidates: [],
+        // 理由只陈述依据：有声明说明在覆盖范围内时才这样说，没有声明时不替它断言。
+        empty: { result: 'not-found', because: declared ? `覆盖声明：「${declared.scenario}」在覆盖范围内，但本次未找到` : '没有覆盖声明涉及这一目的，本次未找到' },
+      };
 }
 
 // ---------------------------------------------------------------- 度量

@@ -206,6 +206,11 @@ export interface CompanionContext {
    * 规程上的一个步骤在规程施行之日生效，这个日期印在规程上，不在步骤上。
    */
   sourceValidity?: (sourceId: string) => Validity | undefined;
+  /**
+   * 不在挂载范围内的容器，只用于取代的继承。容器被整体取代时，挂载范围不包含容器也不能把下级报为废止：
+   * 继承照样成立，继任者不在范围内，由读取方报 `successorOutOfScope`。不经由它返回任何条目。
+   */
+  outsideContainers?: EntryIndex;
 }
 
 export interface Validity { from?: string | null; to?: string | null; basis?: string | null }
@@ -248,7 +253,7 @@ export function containersOf(entry: Entry, entries: EntryIndex, kinds: readonly 
 function inheritedOf(entry: Entry, ctx: CompanionContext): Pick<Companion, 'supersededBy' | 'ambiguousSuccessors'> | undefined {
   for (const ak of ancestorKeys(entry.key)) {
     const hits = ctx.containerKinds(entry.kind)
-      .map((k) => ctx.entries.at(k, ak))
+      .map((k) => ctx.entries.at(k, ak) ?? ctx.outsideContainers?.at(k, ak))
       .filter((a): a is Entry => !!a && !!(ctx.closure.superseded[a.id] || ctx.closure.ambiguous[a.id]));
     if (!hits.length) continue;
     const only = hits.length === 1 ? ctx.closure.superseded[hits[0].id] : undefined;

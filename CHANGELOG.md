@@ -86,6 +86,7 @@
 - 文档引用资源的写法定为 `[名称](ref://<kind>/<id>?v=<版本 id>)`，新增 `parseRef`、`formatRef`、`formatRefLink`。
 - 新增 `Registry.resolve`，在 CLI（`resourcify resolve`）、REST（`POST /resolve`）、MCP（`resolve`）、dsh（`resourcify_resolve`）上提供，用于一次核对一份文档中的全部引用。
 - `resolve` 与现行视图使用同一组规则：只把查询日期已生效的继任者当作取代（尚未生效时本条仍为 `current`，带 `pendingSuccessor`）；生效期已过且没有替代时为 `retired`；冲突带 `conflict`（对端、是否按策略裁定、选中者）；继任者不在挂载范围时带 `successorOutOfScope`。`asOf` 写法不对时整次调用失败。
+- 修正：挂载范围不包含容器时，经由容器继承的取代仍报 `superseded` 并带 `successorOutOfScope`，不再报为 `retired`；未知命令在标准错误中提示可能是未声明的插件命令；入口层插件的 `not-found` 理由只在有覆盖声明时才说“在覆盖范围内”。
 - 修正：`migrate` 不再重算原件的字节指纹（`provenance.fingerprint` 为 `derived`），只改 key 的迁移记为 metadata 版本；引用中含空白时报形状不对；`changes --since` 按时刻比较；`describe` 只在存在既有更正关系时显示其数目；裁定记录写入 `retire` 的 `from`。
 - 废止且无替代可以记下生效日期：裁定的 `retire` 与 `resourcify retire` 接受 `from`（`--from`）。显式给出 `--as-of` 且早于这一天时，这一条仍为 `current`，带 `pendingRetirement`，现行视图也保留它；不给日期时注销立即成立。
 - `explore` skill 说明如何核对已有引用、如何在文档中写引用。
