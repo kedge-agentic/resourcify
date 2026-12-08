@@ -61,3 +61,23 @@ describe('缺陷 12 · REST 的空挂载范围', () => {
   });
 });
 
+
+describe('只暴露已声明的插件', () => {
+  it('未声明插件时，插件接口返回 PLUGIN_NOT_DECLARED，自述与审计不含插件部分', async () => {
+    for (const [url, plugin] of [
+      ['/kg/facts', 'facts'],
+      ['/nominations', 'facts'],
+      ['/find?q=x', 'findability'],
+      ['/proposals', 'proposals'],
+    ] as const) {
+      const r = await call(url);
+      expect(r).toMatchObject({ code: 404, body: { code: 'PLUGIN_NOT_DECLARED', plugin: `@kedge-agentic/resourcify-${plugin}` } });
+    }
+    for (const url of ['/describe', '/audit']) {
+      const r = await call(url);
+      expect(r.code).toBe(200);
+      expect(r.body).not.toHaveProperty('facts');
+      expect(r.body).not.toHaveProperty('findability');
+    }
+  });
+});

@@ -42,7 +42,7 @@ describe('存储', () => {
 describe('挂载范围', () => {
   it('propose 拒绝空列表，不当作「全部」', async () => {
     const ctx = await createContext(new MemoryStore(NOTE_KINDS), { now });
-    await expect(propose(ctx, { by: 'agent', scope: { kinds: [] }, items: [{ mode: 'retire', payload: { id: 'nte_x' } }] })).rejects.toThrow(/挂载范围为空/);
+    await expect(propose(ctx, { by: 'agent', scope: { kinds: [] }, items: [{ mode: 'retire', payload: { id: 'nte_x', basis: '测试' } }] })).rejects.toThrow(/挂载范围为空/);
   });
 });
 
@@ -88,5 +88,12 @@ describe('类型声明变更之后的旧提案', () => {
     expect(r1.outcomes[0].reason).toMatch(/类型声明在提案生成之后已经变更/);
     const r2 = await decideProposal(after, { id: other.proposal.id, accept: [1] });
     expect(r2.outcomes[0]).toMatchObject({ status: 'accepted' });
+  });
+});
+
+describe('注销提案必须写理由', () => {
+  it('retire 既没有 basis 也没有 why 时，提交即被拒绝', async () => {
+    const ctx = await createContext(new MemoryStore(NOTE_KINDS), { now });
+    await expect(propose(ctx, { by: 'agent', items: [{ mode: 'retire', payload: { id: 'nte_x' } }] })).rejects.toThrow(/理由/);
   });
 });

@@ -77,7 +77,7 @@ describe('裁定：retire 与 inherit', () => {
 
   it('retire 记为废止且无替代，inherit 只注销', () => {
     const d = decide({ kind: 'sop-step', by: '负责人', decisions: [
-      { key: '退款/受理/01', action: 'inherit' },
+      { key: '退款/受理/01', action: 'inherit', reason: '测试' },
       { key: '退款/受理/03', action: 'retire', reason: '无对应步骤' },
     ] }, pending(['退款/受理/01', '退款/受理/03']), [OLD, NEW, S1, S3], RELS, {});
     expect(d.marks.status).toMatchObject({ sop_1: 'retired', sop_3: 'retired' });
@@ -85,7 +85,7 @@ describe('裁定：retire 与 inherit', () => {
   });
 
   it('没有任何一级容器被取代时，inherit 被拒绝', () => {
-    expect(() => decide({ kind: 'sop-step', by: '负责人', decisions: [{ key: '退款/受理/01', action: 'inherit' }] },
+    expect(() => decide({ kind: 'sop-step', by: '负责人', decisions: [{ key: '退款/受理/01', action: 'inherit', reason: '测试' }] },
       pending(['退款/受理/01']), [OLD, NEW, S1], [], {})).toThrow(/没有被取代/);
   });
 });

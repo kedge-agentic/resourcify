@@ -72,6 +72,20 @@
 - 删除未使用的导出 `PROVENANCE_VALUES`。
 - 容器关系改由 `fields` 推出，不再按段位名称推断：A 声明了以 B 为单元的字段，A 才是 B 的容器（可传递）。祖先继承（S3）与现行视图的直接下级（S4）随之改变。**依赖旧推断的实例必须给容器 kind 补上 `fields` 声明**，否则阶段被取代时步骤不再继承，`view` 也列不出步骤；SOP 示范与 `demo` 已经补上。`StructuralPosition.segments` 的名称此后只用于报错与文档。
 
+- 插件同样遵守核心的原则，以下修正改变了插件的行为：
+  - 事实库：`currentValue`、`kg facts`、扫描与审计不给 `asOf` 时与日期无关，取登记的最新值并报告其生效日期；给出 `asOf` 时取那一天生效的值。审计增加 `unresolved`，扫描增加 `skipped`：无法判断的条目显式列出。
+  - 提案：Agent 提交的 `assert-fact` 不再自动写入事实库，一律等人裁定；`correct` 模式被拒绝；`retire` 项的载荷缺少 `basis` 且没有 `why` 时被拒绝。
+- 核心不再解释插件的声明。`KindSpec` 接受插件自己的键；核心只校验 `CORE_SPEC_KEYS`。`assertsOf`、`mentionKindsFor` 移到事实库插件，新增 `resourcify kg kinds [--json]`。`describe` 不再打印「设立事实」与「参与反查」；`source add`、`commit` 不再提示外部契约。
+- 版本核对按记录比较。`resolve` 记下被引用那一版的完整记录，现行记录与它相同时不带 `changed`，即使版本 id 更新（例如改动后又改回）。此前只比较指纹。
+- 注销必须写理由。`resourcify retire` 必须给出 `--basis`；裁定中 `retire` 与 `inherit` 必须填写 `reason`，与 `keep` 相同，写不出理由时选 `skip`。
+- 对账复用已注销条目留下的位置时，`reconcileStaged` 返回 `reused`，CLI 打印线索，待裁定文件增加 `_reports` 段。线索不阻塞提交。
+- 接入方式只暴露已声明的插件：
+  - MCP：七个核心工具始终注册；`find`、`current-value`、`proposals` 与 `propose` 只在清单 `plugins` 声明对应插件时注册。search/fetch 外壳在未声明入口层插件时启动失败。
+  - dsh：八个核心工具始终注册，插件工具按声明注册，系统提示词只提到已注册的工具。
+  - REST：插件路由未声明时返回 404，正文 `code` 为 `PLUGIN_NOT_DECLARED`；`/describe` 与 `/audit` 只合并已声明插件的部分。
+  - 核心导出 `declaredPackages(root)`：把清单中的插件声明（包名或相对路径）解析为包名。三个接入方式共用它，不再各自解析清单。
+- REST 增加 `GET /history/<id>` 与 `GET /entries/<id>?version=<版本 id>`，经 REST 接入的消费方也能取回被引用的那一版。版本不在历史中时 404，正文 `result` 为 `version-not-found`。
+
 ### 资源描述
 
 - `kinds.json` 的 kind 可以声明 `fields`：这一种条目有哪些字段可以取到，每个字段的单元 kind、说明、格式、粒度标签、定位方案（闭表）与内容位置。单元按 key 前缀归属到资源，只比较 key 的取值。见 [registry-format.md](docs/reference/registry-format.md#资源描述-fields)。

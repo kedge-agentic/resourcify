@@ -34,6 +34,8 @@
 
 请求体上限 1 MB。不提供关系查询接口。
 
+插件接口只在注册表清单 `resourcify.json` 的 `plugins` 声明了对应插件时可用：`GET /find` 需要入口层插件，`/kg/facts` 与 `/nominations` 需要事实库插件，`/proposals` 需要提案插件。未声明时返回 404，正文为 `{ code: "PLUGIN_NOT_DECLARED", plugin, message }`，`plugin` 是需要声明的包名。`GET /describe` 与 `GET /audit` 只合并已声明插件的 `facts`、`findability` 部分。清单每个请求读取一次，修改后不需要重启。
+
 **三个门面都把提案的产出方固定为 `agent`，它不是参数。** 自动与否取决于产出方：让调用方自称人工，等于把唯一一个绕过人工裁定的开关交出去。因此 Agent 提交的取代、更正、注销与警示一律进入提案等人裁定，无论它声明的来源等级是什么。
 
 ## MCP

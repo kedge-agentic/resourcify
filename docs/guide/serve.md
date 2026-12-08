@@ -14,6 +14,7 @@ resourcify serve --registry /srv/registry --kinds sop-stage,sop-step --token <to
 - 不指定 `--kinds` 时挂载全部已声明的 kind；给出 `--kinds` 但其中没有任何 kind 时启动失败。范围外的 id 返回 `out-of-scope`，与 `not-found` 区分。
 - `--token` 启用 Bearer 鉴权；不指定时不鉴权，只适用于本机与内网。隔离依靠挂载范围，不依靠 token。
 - 端口被占用时进程以非零退出码结束。每个请求重新读取注册表，`commit` 之后不需要重启。
+- 插件接口只在清单声明了对应插件时可用，未声明时返回 404 与 `PLUGIN_NOT_DECLARED`，正文给出需要声明的包名。
 
 验证：
 

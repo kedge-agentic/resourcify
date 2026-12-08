@@ -191,7 +191,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     {
       title: '事实的现行值',
       description:
-        'Query the local fact store at a specified date. This tool does not call external providers. Use it only when the scenario assigns authority to this store. Verify entity, dates, and evidence versions; absence of an advisory does not waive verification. Missing facts leave the dependent conclusion unresolved.',
+        'Query the local fact store. Without asOf the answer does not depend on today: the latest registered value applies, and its from date is reported. With asOf it gives the value effective on that date. This tool does not call external providers. Use it only when the scenario assigns authority to this store. Verify entity, dates, and evidence versions; absence of an advisory does not waive verification. Missing facts leave the dependent conclusion unresolved.',
       inputSchema: { subject: z.string().describe('主体，如「跨境订单财务复核人」'), attribute: z.string().describe('属性，如 role-holder'), asOf },
     },
     async ({ subject, attribute, asOf: at }) => {

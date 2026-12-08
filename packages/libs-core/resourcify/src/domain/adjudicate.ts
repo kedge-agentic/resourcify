@@ -209,6 +209,7 @@ export function decide(
       throw new Error(d.action !== 'retire' ? `'${d.key}' 给出了 from，但 from 只用于 retire。` : `'${d.key}' 的 from 写法不对：${d.from}。应为 YYYY-MM-DD。`);
     }
     if (d.action === 'retire' || d.action === 'inherit') {
+      if (!d.reason?.trim()) throw new Error(`'${d.key}' 选择了 ${d.action} 但未填写 reason。注销是一项决定，理由必须写得下来；无法写出理由时应选择 skip。`);
       status[id] = 'retired';
       delete kept[id];
       if (d.action === 'retire') noSuccessor[id] = { ...(d.reason ? { reason: d.reason } : {}), by: adj.by, ...(at ? { at } : {}), ...(d.from ? { from: d.from } : {}) };

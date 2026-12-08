@@ -204,7 +204,7 @@ describe('四条注销路径的变更记录与索引一致', () => {
     await indexBuild(ctx, 'step');
     const gone = await idAt(ctx, 'step', 'A/02');
     await round(ctx, [rec('01', 'a')]);
-    await applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', action: 'retire' }] });
+    await applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', action: 'retire', reason: '测试' }] });
     expect(await statusChanges(ctx)).toContain(gone);
     expect(await indexText(ctx, 'step')).not.toContain(gone);
   });
@@ -275,7 +275,7 @@ describe('keep 只对裁定时的那一次缺失有效', () => {
       by: 'owner',
       decisions: [
         { key: 'A/02', id: 'stp_X', action: 'keep', reason: '这一条有效' },
-        { key: 'A/02', id: 'stp_Y', action: 'retire' },
+        { key: 'A/02', id: 'stp_Y', action: 'retire', reason: '测试' },
       ],
     });
     expect((await round(ctx, [rec('01', 'a')])).unmatched).toBe(0);

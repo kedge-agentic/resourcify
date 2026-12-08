@@ -23,6 +23,7 @@ import {
 import { describeFacts, factAudit, FactConflict, factUses, isNomination, nominationInScope, openFacts } from '@kedge-agentic/resourcify-facts';
 import { describeFindability, findabilityAudit, openFindability } from '@kedge-agentic/resourcify-findability';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
+import { declaredPlugins, PLUGIN_PACKAGES, type PluginName } from './plugins.js';
 
 export interface ServeOptions extends Scope {
   root: string;
@@ -30,7 +31,16 @@ export interface ServeOptions extends Scope {
   host?: string;
   /** Bearer token。未指定时不鉴权（本机或内网使用）。隔离不依据它，依据挂载范围（I7）。 */
   token?: string;
+  /** 已声明的插件。未指定时按 `root` 下 resourcify.json 的 plugins 读取；只有声明的插件才暴露接口。 */
+  plugins?: ReadonlySet<PluginName>;
 }
+
+/**
+ * 插件未声明时，它的接口按「不存在」处理并带类型返回。核心不替未声明的插件作答，
+ * 也不返回无类型的空结果：调用方据此知道要在 resourcify.json 中声明哪个包。
+ */
+const notDeclared = (res: ServerResponse, name: PluginName): void =>
+  json(res, 404, { code: 'PLUGIN_NOT_DECLARED', plugin: PLUGIN_PACKAGES[name], message: `本注册表没有声明 ${PLUGIN_PACKAGES[name]}，该接口不可用。在 resourcify.json 的 plugins 中声明后重试。` });
 
 const json = (res: ServerResponse, code: number, body: unknown): void => {
   const s = JSON.stringify(body, null, 2);
@@ -81,6 +91,9 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   const q = (name: string) => url.searchParams.get(name);
   // 空列表不是「全部」：openRegistry 与这里共用 assertScope 的判断，范围为空时两者都报错。
   const scope: Scope = opts.kinds ? { kinds: opts.kinds } : {};
+  const plugins = opts.plugins ?? declaredPlugins(opts.root);
+  const has = (name: PluginName): boolean => plugins.has(name);
+  const uses = async () => (has('facts') ? factUses(ctx, reg) : undefined);
 
   if (opts.token && req.headers.authorization !== `Bearer ${opts.token}`) return json(res, 401, { code: 'UNAUTHORIZED', message: '缺少 Authorization: Bearer' });
   if (url.searchParams.has('asOf') && !isIsoDate(q('asOf'))) return json(res, 400, { code: 'BAD_REQUEST', message: 'asOf must be a valid YYYY-MM-DD date.' });
@@ -135,6 +148,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   }
   // 入口层：从任务的用词出发。S5 的两种空结果对应两个状态码；合并为一个时，消费方只能从 body 推测。
   if (seg[0] === 'find') {
+    if (!has('findability')) return notDeclared(res, 'findability');
     const purpose = q('q');
     if (!purpose) return json(res, 400, { code: 'BAD_REQUEST', message: '缺少 ?q=<任务原话>' });
     const r = await openFindability(ctx, reg).find(purpose, { log: true });
@@ -147,6 +161,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   if (seg[0] === 'changes') return json(res, 200, { changes: await reg.changes(q('since') ?? undefined) });
   // 二 · 事实库查询。只读；写入事实必须经由候选。
   if (seg[0] === 'kg' && seg[1] === 'facts') {
+    if (!has('facts')) return notDeclared(res, 'facts');
     const subject = q('subject');
     const attribute = q('attribute');
     if (subject && attribute) {
@@ -165,7 +180,13 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   }
   // 自述与未归档清单走同一条读取路径，因此挂载范围同样生效：范围之外的结构不出现在这里。
   // 事实库在插件中：自述与审计在这里合并它那一部分，形状与拆分之前相同。
-  if (seg.length === 1 && seg[0] === 'describe') return json(res, 200, { ...(await describeRegistry(ctx, scope, await factUses(ctx, reg))), facts: await describeFacts(ctx, reg), findability: await describeFindability(ctx, reg) });
+  if (seg.length === 1 && seg[0] === 'describe') {
+    return json(res, 200, {
+      ...(await describeRegistry(ctx, scope, await uses())),
+      ...(has('facts') ? { facts: await describeFacts(ctx, reg) } : {}),
+      ...(has('findability') ? { findability: await describeFindability(ctx, reg) } : {}),
+    });
+  }
   // 一个资源的描述。该 kind 没有声明 fields 时 404 并带类型：它不是一个被描述的资源，不是不存在。
   if (seg.length === 2 && seg[0] === 'describe') {
     const r = reg.describe(seg[1]);
@@ -182,9 +203,15 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     }
     return 'result' in r ? json(res, 404, r) : json(res, 200, r);
   }
-  if (seg.length === 1 && seg[0] === 'audit') return json(res, 200, { ...(await audit(ctx, scope, await factUses(ctx, reg))), facts: await factAudit(ctx, reg), findability: await findabilityAudit(ctx, reg) });
+  if (seg.length === 1 && seg[0] === 'audit') {
+    return json(res, 200, {
+      ...(await audit(ctx, scope, await uses())),
+      ...(has('facts') ? { facts: await factAudit(ctx, reg) } : {}),
+      ...(has('findability') ? { findability: await findabilityAudit(ctx, reg) } : {}),
+    });
+  }
   if (seg.length === 1 && seg[0] === 'inbox') {
-    const list = await unfiled(ctx, scope, await factUses(ctx, reg));
+    const list = await unfiled(ctx, scope, await uses());
     return json(res, 200, { count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
   }
 
@@ -194,6 +221,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
    * 让调用方自称人工等于把绕过裁定的开关交出去。
    */
   if (seg[0] === 'proposals') {
+    if (!has('proposals')) return notDeclared(res, 'proposals');
     if (req.method === 'GET') {
       if (seg.length === 2) {
         const one = await getProposal(ctx, seg[1], scope);
@@ -217,6 +245,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
 
   // 三 · 候选入口。这是分析器唯一可以写入的位置，只产生候选，不产生裁定。
   if (seg[0] === 'nominations') {
+    if (!has('facts')) return notDeclared(res, 'facts');
     if (req.method === 'GET') return json(res, 200, { nominations: await openFacts(ctx, reg).nominations() });
     if (req.method === 'POST') {
       return body(req, res, async (parsed) => {

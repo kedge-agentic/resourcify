@@ -30,6 +30,7 @@ const get = (p: string, init?: RequestInit) => fetch(`${base}${p}`, init);
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'resourcify-http-'));
   writeFileSync(join(root, 'kinds.json'), JSON.stringify(KINDS));
+  writeFileSync(join(root, 'resourcify.json'), JSON.stringify({ plugins: ['@kedge-agentic/resourcify-facts', '@kedge-agentic/resourcify-findability', '@kedge-agentic/resourcify-proposals', '@kedge-agentic/resourcify-gateway'] }));
   writeFileSync(join(root, 'coverage.json'), JSON.stringify({ scenarios: [{ scenario: '月结规则', covered: false }] }));
   const K = new Kinds(KINDS);
   const store = new FsStore(root);

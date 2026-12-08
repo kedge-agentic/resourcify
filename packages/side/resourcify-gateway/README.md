@@ -21,6 +21,8 @@ resourcify 的 REST 门面，作为插件挂到 `resourcify serve`。
 
 `--kinds` 是挂载范围，给出时不得为空。启动时打印路由清单。
 
+插件路由只在清单声明了对应插件时可用：`/find` 需要 `@kedge-agentic/resourcify-findability`，`/kg/facts` 与 `/nominations` 需要 `@kedge-agentic/resourcify-facts`，`/proposals` 需要 `@kedge-agentic/resourcify-proposals`。未声明时返回 404，正文 `code` 为 `PLUGIN_NOT_DECLARED`，`plugin` 是需要声明的包名。`/describe` 与 `/audit` 只合并已声明插件的部分。
+
 ## 版本历史与按版本取回
 
 被引用的每一版都取得回来。经 REST 接入的消费方用以下两个路由取回引用时的那一版：

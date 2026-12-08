@@ -53,4 +53,4 @@ export * from './app/adjudicate.js';
 export * from './open.js';
 // 插件契约与命令行参数的辅助函数：插件挂到 `resourcify` 命令下，需要与核心命令相同的参数解析。
 export { all, kindsFlag, need, one, parse, type Args, type Command } from './cli/args.js';
-export { PLUGIN_API, type Plugin } from './cli/plugin.js';
+export { PLUGIN_API, declaredPackages, type Plugin } from './cli/plugin.js';

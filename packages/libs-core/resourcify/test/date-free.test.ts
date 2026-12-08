@@ -109,9 +109,9 @@ describe('废止无替代可以带生效日期（Q16）', () => {
 
   it('from 只用于 retire，且必须是 YYYY-MM-DD', () => {
     const pending = { kind: 'step', items: [{ key: '退款/受理/3', reason: 'missing', side: 'previous', entries: [{ id: 'sop_G', fingerprint: 'f' }], nearby: [] }] } as unknown as PendingFile;
-    expect(() => decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'retire', from: '2026/05/01' }] }, pending, all, [], {})).toThrow(/YYYY-MM-DD/);
-    expect(() => decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'inherit', from: '2026-05-01' }] }, pending, all, [], {})).toThrow(/只用于 retire/);
-    const d = decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'retire', from: '2026-05-01' }] }, pending, all, [], {});
+    expect(() => decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'retire', from: '2026/05/01', reason: '测试' }] }, pending, all, [], {})).toThrow(/YYYY-MM-DD/);
+    expect(() => decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'inherit', from: '2026-05-01', reason: '测试' }] }, pending, all, [], {})).toThrow(/只用于 retire/);
+    const d = decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'retire', from: '2026-05-01', reason: '测试' }] }, pending, all, [], {});
     expect(d.marks.noSuccessor?.sop_G?.from).toBe('2026-05-01');
   });
 });

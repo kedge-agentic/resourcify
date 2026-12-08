@@ -67,7 +67,7 @@ describe('缺陷 2 · 已注销的 id 不得沿用', () => {
     const retired = await idAt(ctx, 'A/02');
     await round(ctx, [rec('02', 'b')]); // 受阻：01 缺失
     await round(ctx, [rec('01', 'a')]); // 受阻：02 缺失
-    await applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', action: 'retire' }] });
+    await applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', action: 'retire', reason: '测试' }] });
     expect((await round(ctx, [rec('01', 'a'), rec('02', '全新内容')])).unmatched).toBe(0);
     // 只看对账结果：新内容是新增，必须得到新 id。（同一位置在注销后能否再次写入由 V01 另行判断。）
     const fresh02 = (await ctx.store.resolved('step').read())!.entries.filter((e) => e.key === 'A/02');
@@ -83,7 +83,7 @@ describe('缺陷 3 · 位置冲突的裁定不落到正常条目上', () => {
     await commit(ctx, 'step');
     const live = await idAt(ctx, 'A/01');
     expect((await round(ctx, [rec('01', 'a'), rec('01', '重复')])).unmatched).toBe(1);
-    await expect(applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/01', action: 'retire' }] })).rejects.toThrow(/位置冲突/);
+    await expect(applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/01', action: 'retire', reason: '测试' }] })).rejects.toThrow(/位置冲突/);
     expect((await ctx.store.marks.read()).status?.[live]).toBeUndefined();
   });
 });
@@ -196,7 +196,7 @@ describe('缺陷 11 · 状态变化进入变更记录', () => {
     await commit(ctx, 'step');
     const gone = await idAt(ctx, 'A/02');
     await round(ctx, [rec('01', 'a')]);
-    await applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', action: 'retire' }] });
+    await applyAdjudication(ctx, { kind: 'step', by: 'owner', decisions: [{ key: 'A/02', action: 'retire', reason: '测试' }] });
     await sourceAdd(ctx, { kind: 'source', segments: ['规程', '2026'], locator: 'y', bytes: { hash: 'h2', extent: 1 }, docNumber: 'RF-2026', supersedes: ['RF-2024'] });
     const status = (await ctx.store.changes.read()).filter((c) => c.what === 'status').map((c) => c.id);
     expect(status).toContain(gone);

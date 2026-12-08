@@ -8,9 +8,9 @@
  * 插件只增加命令（以及示范语料中属于自己的那一部分）。读取路径仍然只有 `openRegistry` 一条，
  * 插件不能改变核心命令的行为。
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Command } from './args.js';
 import type { SeedExtension } from '../demo/seed.js';
@@ -107,4 +107,29 @@ export async function loadPlugins(root: string, coreCommands: readonly string[])
     out.plugins.push(p);
   }
   return out;
+}
+
+/** 路径所在的包名：从该路径向上找到第一个 `package.json`，取其中的 `name`。找不到时为 undefined。 */
+function packageOf(path: string): string | undefined {
+  for (let dir = existsSync(path) && statSync(path).isDirectory() ? path : dirname(path); ; dir = dirname(dir)) {
+    const p = join(dir, 'package.json');
+    if (existsSync(p)) {
+      try {
+        const name = (JSON.parse(readFileSync(p, 'utf8')) as { name?: unknown }).name;
+        return typeof name === 'string' ? name : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/**
+ * 注册表清单中声明的插件，按包名给出：包名原样返回，路径声明换成它所在包的名称（找不到时原样返回路径）。
+ * 门面（MCP、dsh、REST 插件）据此决定暴露哪些插件的工具与路由。核心只读声明，不认识任何具体插件。
+ * 清单损坏时报错，不当作没有插件。
+ */
+export function declaredPackages(root: string): string[] {
+  return declaredPlugins(root).map((spec) => (spec.startsWith('.') || isAbsolute(spec) ? packageOf(resolve(root, spec)) ?? spec : spec));
 }
