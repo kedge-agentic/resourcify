@@ -11,6 +11,15 @@
  *
  * `url` 是 `ref://<kind>/<id>?v=<版本 id>`：引用写下的是哪一版，之后可以用 `resolve` 核对，也可以取回那一版。
  * 历史出现之前写入、尚未再次写入的条目没有版本 id，退回旧写法，写指纹。
+ *
+ * `search` 由入口层插件 `@kedge-agentic/resourcify-findability` 回答。注册表清单没有声明它时，
+ * 本外壳启动即失败，不改用核心能力拼出一个检索：
+ *
+ * - 从一句任务原话找到资源是入口层的职责。在门面里用标题或索引做子串匹配，等于在插件之外
+ *   另立一条判定规则，而且它的命中与入口层的命中不同，消费方无从得知用的是哪一种。
+ * - 空结果必须带类型。`not-covered` 与 `not-found` 的区分来自入口层的覆盖声明；没有它，
+ *   空结果只能是无类型的，而这正是本外壳要避免的。
+ * - 这类客户端只认两个工具，不能少一个，也不能让 `search` 每次调用都报错。启动失败最早暴露问题。
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -18,6 +27,7 @@ import { z } from 'zod';
 import { formatRef, openContext, openRegistry, unitContent, unitForms, type Entry } from '@kedge-agentic/resourcify';
 import { openFindability } from '@kedge-agentic/resourcify-findability';
 import type { McpOptions } from './index.js';
+import { declaredPlugins, PLUGIN_PACKAGES } from './plugins.js';
 
 const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] });
 const urlOf = (e: Entry) => formatRef({ kind: e.kind, id: e.id, version: e.version ?? e.fingerprint });
@@ -27,6 +37,9 @@ export async function createSearchFetchServer(opts: McpOptions): Promise<McpServ
   const open = () => openRegistry(opts.root, { kinds: opts.kinds });
   // 启动时打开一次：范围不成立（空列表、未声明的 kind）时立即失败，而不是等到第一次调用。
   await open();
+  if (!declaredPlugins(opts.root).has('findability')) {
+    throw new Error(`--shell search-fetch 需要入口层插件：search 由它回答。先在注册表清单 resourcify.json 的 plugins 中声明它（resourcify init --path <注册表> --plugin ${PLUGIN_PACKAGES.findability}）。`);
+  }
   const specs = async () => (await openContext(opts.root)).kinds.toJSON();
 
   server.registerTool(

@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { FsStore, Kinds, type Entry } from '@kedge-agentic/resourcify';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { FsStore, Kinds, newManifest, type Entry } from '@kedge-agentic/resourcify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { kgDoc } from '@kedge-agentic/resourcify-facts';
 
@@ -42,6 +43,8 @@ beforeAll(async () => {
     join(root, 'coverage.json'),
     JSON.stringify({ scenarios: [{ scenario: '月结规则', covered: false }] }),
   );
+  // 插件工具只在清单声明了对应插件时注册。这里声明三个：事实库、入口层、变更提案。
+  writeFileSync(join(root, 'resourcify.json'), JSON.stringify({ ...newManifest({ at: '2026-01-01T00:00:00Z' }), plugins: ['@kedge-agentic/resourcify-facts', '@kedge-agentic/resourcify-findability', '@kedge-agentic/resourcify-proposals', '@kedge-agentic/resourcify-gateway'] }));
   const K = new Kinds(KINDS);
   const store = new FsStore(root);
 
@@ -182,6 +185,74 @@ describe('工具', () => {
     const r = await client.callTool({ name: 'resolve', arguments: { refs: [stepIds[0], 'nope_01X'] } });
     const d = JSON.parse((r.content as Array<{ text: string }>)[0].text) as Array<{ id: string; state: string }>;
     expect(d.map((x) => [x.id, x.state])).toEqual([[stepIds[0], 'current'], ['nope_01X', 'not-found']]);
+  });
+});
+
+describe('插件工具按清单声明注册', () => {
+  let bare = '';
+  let c: Client;
+  const tools = async (cl: Client) => (await cl.listTools()).tools.map((x) => x.name).sort();
+
+  beforeAll(async () => {
+    // 同样的内容，清单没有声明任何插件。
+    bare = mkdtempSync(join(tmpdir(), 'resourcify-mcp-bare-'));
+    writeFileSync(join(bare, 'kinds.json'), JSON.stringify(KINDS));
+    writeFileSync(join(bare, 'resourcify.json'), JSON.stringify(newManifest({ at: '2026-01-01T00:00:00Z' })));
+    const K = new Kinds(KINDS);
+    const e: Entry = { id: K.mintId('mcp-step'), key: K.composeKey('mcp-step', ['退款', '初审', '01']), kind: 'mcp-step', title: '核对订单号', data: { text: '核对' }, fingerprint: '' };
+    e.fingerprint = K.fingerprintOf('mcp-step', e);
+    const store = new FsStore(bare);
+    await store.entries('mcp-step').write([e]);
+    await store.index('mcp-step').build([e]);
+    c = new Client({ name: 'test-bare', version: '0' });
+    await c.connect(new StdioClientTransport({ command: 'node', args: [BIN, '--registry', bare] }));
+  }, 30_000);
+  afterAll(async () => {
+    await c?.close();
+    if (bare) rmSync(bare, { recursive: true, force: true });
+  });
+
+  it('没有声明插件时只有核心工具，插件工具不出现在 tools/list 中', async () => {
+    expect(await tools(c)).toEqual(['audit', 'describe', 'history', 'inbox', 'list', 'resolve', 'view']);
+  });
+
+  it('自述与审计不含未声明插件的那一部分', async () => {
+    const read = async (name: string) => JSON.parse(((await c.callTool({ name, arguments: {} })).content as Array<{ text: string }>)[0].text) as Record<string, unknown>;
+    const d = await read('describe');
+    expect(d.entries).toBe(1);
+    expect(d).not.toHaveProperty('facts');
+    expect(d).not.toHaveProperty('findability');
+    const a = await read('audit');
+    expect(a).not.toHaveProperty('facts');
+    expect(a).not.toHaveProperty('findability');
+  });
+
+  it('只声明部分插件时只注册这一部分；路径声明按所在的包识别', async () => {
+    const { createServer } = await import('../src/index.js');
+    const { declaredPlugins } = await import('../src/plugins.js');
+    writeFileSync(join(bare, 'resourcify.json'), JSON.stringify({ ...newManifest({ at: '2026-01-01T00:00:00Z' }), plugins: ['@kedge-agentic/resourcify-proposals'] }));
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await (await createServer({ root: bare })).connect(st);
+    const mem = new Client({ name: 'test-mem', version: '0' });
+    await mem.connect(ct);
+    const names = await tools(mem);
+    await mem.close();
+    expect(names).toEqual(['audit', 'describe', 'history', 'inbox', 'list', 'proposals', 'propose', 'resolve', 'view']);
+    const facts = fileURLToPath(new URL('../../../side/resourcify-facts', import.meta.url));
+    writeFileSync(join(bare, 'resourcify.json'), JSON.stringify({ ...newManifest({ at: '2026-01-01T00:00:00Z' }), plugins: [facts] }));
+    expect([...declaredPlugins(bare)]).toEqual(['facts']);
+  });
+
+  it('清单中的 plugins 形状不对时启动失败，不当作没有插件', async () => {
+    const { createServer } = await import('../src/index.js');
+    writeFileSync(join(bare, 'resourcify.json'), JSON.stringify({ ...newManifest({ at: '2026-01-01T00:00:00Z' }), plugins: 'facts' }));
+    await expect(createServer({ root: bare })).rejects.toThrow(/plugins 必须是/);
+  });
+
+  it('search-fetch 外壳在入口层插件未声明时启动失败', async () => {
+    const { createSearchFetchServer } = await import('../src/index.js');
+    writeFileSync(join(bare, 'resourcify.json'), JSON.stringify(newManifest({ at: '2026-01-01T00:00:00Z' })));
+    await expect(createSearchFetchServer({ root: bare })).rejects.toThrow(/入口层插件/);
   });
 });
 

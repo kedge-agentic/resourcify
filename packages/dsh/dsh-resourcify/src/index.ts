@@ -1,7 +1,8 @@
 /**
  * `@kedge-agentic/dsh-resourcify` — the resourcify bundle for DeepSeek Harness.
  *
- * Three contributions, all thin: five tools over the registry's shared read path, one
+ * Three contributions, all thin: up to thirteen tools over the registry's shared read path (eight
+ * core tools, plus the tools of each plugin the registry's manifest declares), one
  * system-prompt section carrying the S5 discipline, and the nine resourcify skills as a
  * bundled `ctx.skills` provider. Ingestion is not a tool: the skills run the `resourcify` CLI
  * through the host's shell, and the two human gates (`reconcile --apply`, `nominate --apply`)
@@ -14,12 +15,14 @@ import Schema from '@deepseek-ai/schemastery';
 import type {} from '@deepseek-ai/dsh-system-prompt';
 import type {} from '@deepseek-ai/dsh-skill';
 import { openContext, openRegistry } from '@kedge-agentic/resourcify';
-import { registerTools, TOOL_NAMES } from './tools.js';
-import { PROMPT_ORDER, PROMPT_TEXT } from './prompt.js';
+import { registerTools } from './tools.js';
+import { PROMPT_ORDER, promptText } from './prompt.js';
 import { createSkillProvider } from './skills.js';
+import { declaredPlugins } from './plugins.js';
 
-export { TOOL_NAMES } from './tools.js';
-export { PROMPT_TEXT } from './prompt.js';
+export { PLUGIN_TOOLS, TOOL_NAMES, toolNames, type ToolName } from './tools.js';
+export { PROMPT_TEXT, promptText } from './prompt.js';
+export { declaredPlugins, PLUGIN_PACKAGES, type PluginName } from './plugins.js';
 export { createSkillProvider, listSkills, parseSkill } from './skills.js';
 
 export const name = 'resourcify';
@@ -47,12 +50,16 @@ export function apply(ctx: Context, config: Config): void {
   // 每次调用重新打开注册表，不缓存。commit 之后不需要重启，下一次调用读取到的即是新内容。
   const open = () => openRegistry(root, { kinds });
   const openCtx = () => openContext(root);
+  // 插件工具按注册表清单的 plugins 声明注册。清单损坏时 apply 立即抛出，不当作没有插件。
+  const plugins = declaredPlugins(root);
+  const text = promptText(plugins);
 
   ctx.systemPrompt.section({
     name: 'tool:resourcify',
     order: PROMPT_ORDER,
-    text: ({ scope }) => (ctx.tools.get(TOOL_NAMES[0], scope) === undefined ? '' : PROMPT_TEXT),
+    // resourcify_get 是核心工具，始终注册；以它判断工具在当前范围内是否可见。
+    text: ({ scope }) => (ctx.tools.get('resourcify_get', scope) === undefined ? '' : text),
   });
-  registerTools(ctx, open, openCtx, kinds ? { kinds } : {});
+  registerTools(ctx, open, openCtx, kinds ? { kinds } : {}, plugins);
   if (config.skills !== false) ctx.skills.registerProvider(() => createSkillProvider());
 }

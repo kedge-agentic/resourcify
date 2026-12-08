@@ -24,6 +24,8 @@ export const cmdServe: Command = async (root, a) => {
       `鉴权：${one(a, 'token') ? 'Bearer' : '无。隔离依据挂载范围，不依据 token'}\n` +
       `  GET  /kinds\n` +
       `  GET  /entries/<id>                   条目与伴随信息（I4）\n` +
+      `  GET  /entries/<id>?version=<版本 id>  取回那一版的完整记录 · 不在历史中 → 404 version-not-found\n` +
+      `  GET  /history/<id>                   全部版本，按时间顺序\n` +
       `  GET  /entries?kind=&keyPrefix=&cursor=\n` +
       `  GET  /keys/<key>?kind=<kind>\n` +
       `  GET  /containers/<id>/view?asOf=     现行视图（S4）\n` +

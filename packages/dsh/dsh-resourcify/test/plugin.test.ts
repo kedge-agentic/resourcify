@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { SkillProvider } from '@deepseek-ai/dsh-skill';
-import { FsStore, Kinds, type Entry } from '@kedge-agentic/resourcify';
+import { FsStore, Kinds, newManifest, type Entry } from '@kedge-agentic/resourcify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { apply, Config, PROMPT_TEXT, TOOL_NAMES } from '../src/index.js';
+import { apply, Config, PROMPT_TEXT, promptText, TOOL_NAMES } from '../src/index.js';
 import { kgDoc } from '@kedge-agentic/resourcify-facts';
 
 const KINDS = {
@@ -28,8 +28,11 @@ const tools: ToolDefinition[] = [];
 const sections: Array<{ name: string; text: string | ((c: { scope?: unknown }) => string) }> = [];
 const providers: SkillProvider[] = [];
 
+const manifest = (plugins?: unknown) => JSON.stringify({ ...newManifest({ at: '2026-01-01T00:00:00Z' }), ...(plugins === undefined ? {} : { plugins }) });
+const ALL_PLUGINS = ['@kedge-agentic/resourcify-facts', '@kedge-agentic/resourcify-findability', '@kedge-agentic/resourcify-proposals'];
+
 /** 只模拟三个注册接口；其余 Cordis 行为不在本测试的范围内。 */
-const ctx = {
+const stub = (tools: ToolDefinition[], sections: Array<{ name: string; text: string | ((c: { scope?: unknown }) => string) }>, providers: SkillProvider[]) => ({
   tools: {
     register: (d: ToolDefinition) => {
       tools.push(d);
@@ -49,7 +52,8 @@ const ctx = {
       return () => {};
     },
   },
-} as unknown as Context;
+} as unknown as Context);
+const ctx = stub(tools, sections, providers);
 
 const call = (name: (typeof TOOL_NAMES)[number], args: unknown) => tools.find((t) => t.name === name)!.execute(args, {} as ToolRunContext);
 
@@ -57,6 +61,8 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'dsh-resourcify-'));
   writeFileSync(join(root, 'kinds.json'), JSON.stringify(KINDS));
   writeFileSync(join(root, 'coverage.json'), JSON.stringify({ scenarios: [{ scenario: '月结规则', covered: false }] }));
+  // 插件工具只在清单声明了对应插件时注册。这里声明三个。
+  writeFileSync(join(root, 'resourcify.json'), manifest(ALL_PLUGINS));
   const K = new Kinds(KINDS);
   const store = new FsStore(root);
   const e: Entry = { id: K.mintId('web-step'), key: K.composeKey('web-step', ['退款', '01']), kind: 'web-step', title: '核对订单号', data: { text: '核对订单号与收款账户。' }, fingerprint: '' };
@@ -103,6 +109,42 @@ describe('注册接口', () => {
     const text = s.text as (c: { scope?: unknown }) => string;
     expect(text({})).toBe(PROMPT_TEXT);
     expect(PROMPT_TEXT).toContain('not-covered');
+  });
+});
+
+describe('插件工具按清单声明注册', () => {
+  const run = (plugins?: unknown) => {
+    writeFileSync(join(root, 'resourcify.json'), manifest(plugins));
+    const t: ToolDefinition[] = [];
+    const s: Array<{ name: string; text: string | ((c: { scope?: unknown }) => string) }> = [];
+    try {
+      apply(stub(t, s, []), Config({ registry: root, kinds: ['web-step'], skills: false }));
+    } finally {
+      writeFileSync(join(root, 'resourcify.json'), manifest(ALL_PLUGINS));
+    }
+    return { names: t.map((x) => x.name).sort(), prompt: (s[0].text as (c: { scope?: unknown }) => string)({}), call: (name: string, args: unknown) => t.find((x) => x.name === name)!.execute(args, {} as ToolRunContext) };
+  };
+
+  it('没有声明插件时只注册八个核心工具，提示词不提插件工具', async () => {
+    const r = run();
+    expect(r.names).toEqual(['resourcify_audit', 'resourcify_describe', 'resourcify_get', 'resourcify_history', 'resourcify_inbox', 'resourcify_list', 'resourcify_resolve', 'resourcify_view']);
+    expect(r.prompt).toBe(promptText(new Set()));
+    expect(r.prompt).not.toMatch(/resourcify_find|resourcify_current_value|resourcify_nominate/);
+    const d = (await r.call('resourcify_describe', {})) as Record<string, unknown>;
+    expect(d).not.toHaveProperty('facts');
+    expect(d).not.toHaveProperty('findability');
+    expect(await r.call('resourcify_audit', {})).not.toHaveProperty('facts');
+  });
+
+  it('只声明部分插件时只注册这一部分；本包不认识的插件忽略', () => {
+    expect(run(['@kedge-agentic/resourcify-findability', '@kedge-agentic/resourcify-gateway']).names).toContain('resourcify_find');
+    expect(run(['@kedge-agentic/resourcify-findability']).names).not.toContain('resourcify_current_value');
+    expect(run(['@kedge-agentic/resourcify-proposals']).names).toEqual(expect.arrayContaining(['resourcify_proposals', 'resourcify_propose']));
+    expect(run(['@kedge-agentic/resourcify-proposals']).names).toHaveLength(10);
+  });
+
+  it('清单中的 plugins 形状不对时 apply 立即抛出，不当作没有插件', () => {
+    expect(() => run('facts')).toThrow(/plugins 必须是/);
   });
 });
 

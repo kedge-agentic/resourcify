@@ -7,7 +7,7 @@
 # the whole `config` value, so restate every key you need. When `registry` is
 # unset the plugin reads $RESOURCIFY_REGISTRY, the same convention as the CLI.
 #
-# One registry per composition: the five tool names are fixed. Serve a second
+# One registry per composition: the tool names are fixed. Serve a second
 # audience (a different mount scope) from a second profile or agent preset.
 - insert:
     - id: resourcify

@@ -21,7 +21,11 @@ resourcify serve --registry /srv/registry --kinds sop-stage,sop-step --token <to
 curl -H 'Authorization: Bearer <token>' localhost:8787/kinds
 curl -H 'Authorization: Bearer <token>' 'localhost:8787/find?q=客户说钱退不回来'
 curl -H 'Authorization: Bearer <token>' localhost:8787/entries/<id>
+curl -H 'Authorization: Bearer <token>' localhost:8787/history/<id>
+curl -H 'Authorization: Bearer <token>' 'localhost:8787/entries/<id>?version=<版本 id>'
 ```
+
+后两条列出一个对象的全部版本，并取回引用时的那一版。版本不在该对象的历史中时返回 404 与 `version-not-found`。
 
 接口清单见 [api.md](../reference/api.md)。
 
@@ -35,9 +39,13 @@ curl -H 'Authorization: Bearer <token>' localhost:8787/entries/<id>
 
 包尚未发布到 npm，`command` 用 node 运行源码仓库中的构建产物。`resourcify connect claude-code` 或 `connect claude-desktop` 打印填好路径的配置。发布之后改为 `"command": "npx", "args": ["-y", "@kedge-agentic/resourcify-mcp", …]`。
 
-使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有十一个：`find`、`view`、`resolve`、`history`、`current-value`、`describe`、`list`、`inbox`、`audit`、`proposals`、`propose`。远程传输与认证需要另行适配。
+使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。核心工具有七个，始终注册：`view`、`resolve`、`history`、`describe`、`list`、`inbox`、`audit`。插件工具按注册表清单 `resourcify.json` 的 `plugins` 声明注册：入口层插件提供 `find`，事实库插件提供 `current-value`，提案插件提供 `proposals` 与 `propose`。三个插件都声明时共有十一个工具。未声明的插件，其工具不出现在工具列表中。修改 `plugins` 之后重启服务。远程传输与认证需要另行适配。
 
-只接受 `search` 与 `fetch` 两个工具的客户端，在 `args` 末尾加上 `"--shell", "search-fetch"`。见 [API 参考](../reference/api.md#search--fetch-外壳)。
+```bash
+resourcify init --path /srv/registry --plugin @kedge-agentic/resourcify-findability --plugin @kedge-agentic/resourcify-facts --plugin @kedge-agentic/resourcify-proposals
+```
+
+只接受 `search` 与 `fetch` 两个工具的客户端，在 `args` 末尾加上 `"--shell", "search-fetch"`。`search` 由入口层插件回答，注册表没有声明它时外壳启动失败。见 [API 参考](../reference/api.md#search--fetch-外壳)。
 
 ## DeepSeek Harness
 
@@ -55,7 +63,7 @@ dsh plugin --profile web add link:<仓库>/packages/dsh/dsh-resourcify   # 发�
     kinds: [sop-stage, sop-step]
 ```
 
-使用 `dsh web --dump-config | grep resourcify` 核对配置，然后向 Agent 提出一个注册表覆盖的问题。Agent 获得十三个工具（`resourcify_find`、`resourcify_get`、`resourcify_view`、`resourcify_history`、`resourcify_resolve`、`resourcify_current_value`、`resourcify_nominate`、`resourcify_describe`、`resourcify_list`、`resourcify_inbox`、`resourcify_audit`、`resourcify_proposals`、`resourcify_propose`）、一段系统提示词和九个 skill。一个组合对应一个注册表；另一类受众使用另一个 profile 或 agent preset。
+使用 `dsh web --dump-config | grep resourcify` 核对配置，然后向 Agent 提出一个注册表覆盖的问题。Agent 获得八个核心工具（`resourcify_get`、`resourcify_view`、`resourcify_history`、`resourcify_resolve`、`resourcify_describe`、`resourcify_list`、`resourcify_inbox`、`resourcify_audit`）、一段系统提示词和九个 skill。插件工具与 MCP 一样按清单的 `plugins` 声明注册：入口层插件提供 `resourcify_find`，事实库插件提供 `resourcify_current_value` 与 `resourcify_nominate`，提案插件提供 `resourcify_proposals` 与 `resourcify_propose`；三个插件都声明时共有十三个工具。一个组合对应一个注册表；另一类受众使用另一个 profile 或 agent preset。
 
 dsh 的 MCP 客户端只桥接工具，不呈现 `resource://` 与 `index://` 资源，因此在 dsh 中使用 bundle 而不是标准 MCP。详见 [packages/dsh/dsh-resourcify](../../packages/dsh/dsh-resourcify/README.zh.md)。
 

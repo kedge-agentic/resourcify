@@ -17,12 +17,19 @@
  *
  * ## tool
  *
- * `find` 与 `view` 无法用 resource 表达：前者的输入是一句任务原话，后者需要 `asOf`。
- * `current-value` 查询本地事实库。`describe` 与 `inbox` 回答「这里面有什么」与「哪些材料还没处理」，
+ * 核心工具始终注册：`view`、`history`、`resolve`、`describe`、`list`、`inbox`、`audit`。
+ * `view` 无法用 resource 表达，它需要 `asOf`。`describe` 与 `inbox` 回答「这里面有什么」与「哪些材料还没处理」，
  * 客户端连上一份陌生的注册表时第一件事应当是问它，而不是从检索结果里猜。
  * `describe` 给出 id 时描述一个资源有哪些字段；`list` 列出某个字段下的单元，只含身份，正文经资源模板取得。
- * `proposals` 与 `propose` 是变更的唯一入口。不增加 `relations`：前向指针与闭包末端已经随每一次
- * 返回给出，单独的关系接口会引导调用方沿指针逐跳查询。
+ * 不增加 `relations`：前向指针与闭包末端已经随每一次返回给出，单独的关系接口会引导调用方沿指针逐跳查询。
+ *
+ * 插件工具只在注册表清单 `resourcify.json` 的 `plugins` 声明了对应插件时注册（见 `plugins.ts`）：
+ *
+ * | 插件 | 工具 | 另外合并的部分 |
+ * |---|---|---|
+ * | `@kedge-agentic/resourcify-findability` | `find`（输入是一句任务原话） | `describe`、`audit` 中的 `findability` |
+ * | `@kedge-agentic/resourcify-facts` | `current-value`（查询本地事实库） | `describe`、`audit` 中的 `facts`；`describe`、`inbox`、`audit` 把事实证据算作已被引用 |
+ * | `@kedge-agentic/resourcify-proposals` | `proposals`、`propose`（变更的唯一入口） | 无 |
  *
  * ## 写入
  *
@@ -30,7 +37,7 @@
  * 只有机械的那几种（新增、修订、条件满足的事实）不经人工。**`by` 固定为 agent，不是参数**：
  * 自动与否取决于产出方，让调用方自称人工等于把绕过裁定的开关交出去。
  *
- * 取数与范围判断全部在核心包的 `openRegistry` 中完成。本层只做协议转换，不访问文件系统。
+ * 取数与范围判断全部在核心包的 `openRegistry` 中完成。本层只做协议转换，除了清单中的插件声明，不读取文件系统。
  */
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -47,8 +54,10 @@ import {
 import { describeFacts, factAudit, factUses, openFacts } from '@kedge-agentic/resourcify-facts';
 import { describeFindability, findabilityAudit, openFindability } from '@kedge-agentic/resourcify-findability';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
+import { declaredPlugins } from './plugins.js';
 
 export { createSearchFetchServer } from './search-fetch.js';
+export { declaredPlugins, PLUGIN_PACKAGES, type PluginName } from './plugins.js';
 
 export interface McpOptions extends Scope {
   root: string;
@@ -68,6 +77,13 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
   // 空列表不是「全部」：openRegistry 与提案共用 assertScope，范围为空时启动即报错。
   const scope: Scope = opts.kinds ? { kinds: opts.kinds } : {};
   const mounted = Object.keys((await open()).mounted);
+  const plugins = declaredPlugins(opts.root);
+  // 插件没有声明时，它那一部分不出现，核心部分照常返回。
+  const uses = async (ctx: Awaited<ReturnType<typeof openCtx>>, reg: Awaited<ReturnType<typeof open>>) => (plugins.has('facts') ? await factUses(ctx, reg) : {});
+  const extras = async (ctx: Awaited<ReturnType<typeof openCtx>>, reg: Awaited<ReturnType<typeof open>>, what: 'describe' | 'audit') => ({
+    ...(plugins.has('facts') ? { facts: what === 'describe' ? await describeFacts(ctx, reg) : await factAudit(ctx, reg) } : {}),
+    ...(plugins.has('findability') ? { findability: what === 'describe' ? await describeFindability(ctx, reg) : await findabilityAudit(ctx, reg) } : {}),
+  });
 
   server.registerResource(
     'index',
@@ -118,7 +134,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
   const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] });
   const asOf = z.string().refine(isIsoDate, 'Expected a valid YYYY-MM-DD date').optional().describe('YYYY-MM-DD, effective date only. Omit it to read without regard to dates: a registered successor applies at once and validity is only reported.');
 
-  server.registerTool(
+  if (plugins.has('findability')) server.registerTool(
     'find',
     {
       title: '依据任务原话查找资源',
@@ -170,7 +186,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
   );
 
   /** §10.5：需要现行值时查询此处，不修改原条目。材料中的陈述作为带日期的陈述读取。 */
-  server.registerTool(
+  if (plugins.has('facts')) server.registerTool(
     'current-value',
     {
       title: '事实的现行值',
@@ -189,14 +205,15 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     {
       title: '注册表自述与资源描述',
       description:
-        'Without id: what this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule, declared fields and entry count, relation counts, fact-store state including which kinds may assert facts and which are swept for mentions, the entry layer, the coverage declaration, queue depths and unfiled material. Ask this first on an unfamiliar registry. '
+        'Without id: what this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule, declared fields and entry count, relation counts, the content queue depth and unfiled material; the fact store (facts) and the entry layer with the coverage declaration (findability) only when the registry declares those plugins. Ask this first on an unfamiliar registry. '
         + 'With id: the description of one resource (for example a textbook): each field it offers, with its description, unit kind, granularity, format, locator scheme and unit count. Units of a field are entries of the unit kind whose key starts with the resource key. A field whose unit kind is outside the mounted scope is marked out-of-scope instead of counted. A kind without declared fields returns not-described. Respects the mounted scope.',
       inputSchema: { id: z.string().optional().describe('资源的 id；省略时返回注册表自述') },
     },
     async ({ id }) => {
       if (id) return text((await open()).describe(id));
-      const { ctx, reg } = await withFacts();
-      return text({ ...(await describeRegistry(ctx, scope, await factUses(ctx, reg))), facts: await describeFacts(ctx, reg), findability: await describeFindability(ctx, reg) });
+      const ctx = await openCtx();
+      const reg = await openRegistry(ctx, scope);
+      return text({ ...(await describeRegistry(ctx, scope, await uses(ctx, reg))), ...(await extras(ctx, reg, 'describe')) });
     },
   );
 
@@ -226,8 +243,8 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
       inputSchema: {},
     },
     async () => {
-      const { ctx, reg } = await withFacts();
-      const list = await unfiled(ctx, scope, await factUses(ctx, reg));
+      const ctx = await openCtx();
+      const list = await unfiled(ctx, scope, await uses(ctx, await openRegistry(ctx, scope)));
       return text({ count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
     },
   );
@@ -237,16 +254,17 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     {
       title: '定期审计',
       description:
-        'What has piled up that needs a decision: unfiled material clustered by shape, positions where key segments cannot tell editions apart, recurring misses, queue depths, facts past their validity but still marked current, coverage gaps, and kinds that exercise none of the framework mechanisms. A cluster seen only once is held rather than reported. Read-only.',
+        'What has piled up that needs a decision: unfiled material clustered by shape, positions where key segments cannot tell editions apart, and kinds that exercise none of the framework mechanisms; recurring misses and coverage gaps (findability) and facts past their validity but still marked current (facts) only when the registry declares those plugins. A cluster seen only once is held rather than reported. Read-only.',
       inputSchema: {},
     },
     async () => {
-      const { ctx, reg } = await withFacts();
-      return text({ ...(await audit(ctx, scope, await factUses(ctx, reg))), facts: await factAudit(ctx, reg), findability: await findabilityAudit(ctx, reg) });
+      const ctx = await openCtx();
+      const reg = await openRegistry(ctx, scope);
+      return text({ ...(await audit(ctx, scope, await uses(ctx, reg))), ...(await extras(ctx, reg, 'audit')) });
     },
   );
 
-  server.registerTool(
+  if (plugins.has('proposals')) server.registerTool(
     'proposals',
     {
       title: '未决提案',
@@ -262,7 +280,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     },
   );
 
-  server.registerTool(
+  if (plugins.has('proposals')) server.registerTool(
     'propose',
     {
       title: '提交变更提案',

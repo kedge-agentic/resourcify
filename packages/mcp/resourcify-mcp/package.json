@@ -1,7 +1,7 @@
 {
   "name": "@kedge-agentic/resourcify-mcp",
   "version": "0.1.0",
-  "description": "MCP server over a resourcify registry: index:// for grep-based discovery, resource://{kind}/{id} for entry + companion info, find/view tools. Mount scope is per-instance.",
+  "description": "MCP server over a resourcify registry: index:// for grep-based discovery, resource://{kind}/{id} for entry + companion info, core tools plus the tools of the plugins the registry declares. Mount scope is per-instance.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

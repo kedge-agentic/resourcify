@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../packages/mcp/resourcify-mcp/dist/index.js';
 import { handle } from '../packages/side/resourcify-gateway/dist/index.js';
-import { openContext, FsStore, Kinds, writeJson, openRegistry, currentView, indexEntries } from '../packages/libs-core/resourcify/dist/index.js';
+import { openContext, FsStore, Kinds, writeJson, openRegistry, currentView, indexEntries, newManifest } from '../packages/libs-core/resourcify/dist/index.js';
 import { assertFact, currentValue, kgDoc } from '../packages/side/resourcify-facts/dist/index.js';
 
 const root = mkdtempSync(join(tmpdir(), 'resourcify-review-'));
@@ -21,6 +21,8 @@ const client = new Client({ name: 'review', version: '1' });
 let server;
 try {
   writeJson(join(root, 'kinds.json'), kinds);
+  // current-value 属于事实库插件，只在清单声明了它时注册。
+  writeJson(join(root, 'resourcify.json'), { ...newManifest({ at: '2026-01-01T00:00:00Z' }), plugins: ['@kedge-agentic/resourcify-facts'] });
   const K = new Kinds(kinds);
   const store = new FsStore(root);
   const secret = { kind: 'review-private', id: K.mintId('review-private'), key: 'secret/01', title: 'PRIVATE_TITLE', fingerprint: 'x' };

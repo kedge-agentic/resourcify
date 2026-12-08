@@ -88,9 +88,22 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   // 挂载范围本身必须可以查询。调用方据此得知可以查询的内容，而不是通过尝试得知。
   if (seg.length === 0 || (seg.length === 1 && seg[0] === 'kinds')) return json(res, 200, { root: reg.root, mounted: reg.mounted, count: reg.entries.length });
 
-  // I4：条目与伴随信息在同一个返回中。
+  // I4：条目与伴随信息在同一个返回中。给出 version 时取回那一版的完整记录，与 CLI 的 get --version 相同：
+  // 引用钉住的那一版始终取得回来。版本不在该对象的历史中时 404 并带类型 version-not-found，
+  // 不退回现行版本：退回等于把旧引用当作未改过。
   if (seg[0] === 'entries' && seg.length === 2) {
+    if (url.searchParams.has('version')) {
+      const v = q('version');
+      if (!v) return json(res, 400, { code: 'BAD_REQUEST', message: 'version must be a version id such as ver_01M1….' });
+      const r = await reg.version(seg[1], v);
+      return 'result' in r ? json(res, 404, r) : json(res, 200, r);
+    }
     const r = reg.get(seg[1]);
+    return 'result' in r ? json(res, MISS_CODE[r.result], r) : json(res, 200, r);
+  }
+  // 一个对象的全部版本，按时间顺序，与 CLI 的 history 相同。每一版都可以用 /entries/<id>?version= 取回。
+  if (seg[0] === 'history' && seg.length === 2) {
+    const r = await reg.history(seg[1]);
     return 'result' in r ? json(res, MISS_CODE[r.result], r) : json(res, 200, r);
   }
   // 摘要列表。不含正文，正文按 id 取得。

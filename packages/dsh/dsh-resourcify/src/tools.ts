@@ -12,6 +12,10 @@
  *
  * Every call reopens the registry through the same read path the CLI, REST and MCP use, so the
  * companion information cannot go missing here.
+ *
+ * Core tools are always registered. A plugin's tools are registered only when the registry's
+ * manifest (`resourcify.json`, `plugins`) declares that plugin; see `PLUGIN_TOOLS`. The plugin's
+ * share of describe, inbox and audit is merged under the same condition.
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { defineTool, type InferValue, type JsonValueSchemaSpec } from '@deepseek-ai/dsh-tools';
@@ -26,10 +30,12 @@ import {
 import { describeFacts, factAudit, factUses, isNomination, nominationInScope, openFacts, type Nominated } from '@kedge-agentic/resourcify-facts';
 import { describeFindability, findabilityAudit, openFindability } from '@kedge-agentic/resourcify-findability';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
+import type { PluginName } from './plugins.js';
 
 /** dsh 的 JSON 值类型，通过其导出的推断类型取得，不直接依赖 dsh-util-values。 */
 type JsonValue = InferValue<JsonValueSchemaSpec>;
 
+/** Every tool this bundle can register. Which of them are registered depends on the declared plugins. */
 export const TOOL_NAMES = [
   'resourcify_find',
   'resourcify_get',
@@ -46,6 +52,21 @@ export const TOOL_NAMES = [
   'resourcify_audit',
 ] as const;
 
+export type ToolName = (typeof TOOL_NAMES)[number];
+
+/** Tools that belong to a plugin. Every other name in `TOOL_NAMES` is a core tool, always registered. */
+export const PLUGIN_TOOLS: Record<PluginName, readonly ToolName[]> = {
+  findability: ['resourcify_find'],
+  facts: ['resourcify_current_value', 'resourcify_nominate'],
+  proposals: ['resourcify_proposals', 'resourcify_propose'],
+};
+
+/** The tool names registered for a set of declared plugins, in `TOOL_NAMES` order. */
+export function toolNames(plugins: ReadonlySet<PluginName>): ToolName[] {
+  const off = new Set(Object.entries(PLUGIN_TOOLS).flatMap(([p, names]) => (plugins.has(p as PluginName) ? [] : names)));
+  return TOOL_NAMES.filter((n) => !off.has(n));
+}
+
 const json = (v: unknown): JsonValue => v as JsonValue;
 const OUTPUT = {
   schema: { type: 'json' } as const,
@@ -58,13 +79,21 @@ function checkAsOf(asOf: string | undefined): string | undefined {
   return asOf;
 }
 
-export function registerTools(ctx: Context, open: () => Promise<Registry>, openCtx: () => Promise<RegistryContext>, scope: { kinds?: string[] } = {}): void {
+export function registerTools(ctx: Context, open: () => Promise<Registry>, openCtx: () => Promise<RegistryContext>, scope: { kinds?: string[] } = {}, plugins: ReadonlySet<PluginName> = new Set()): void {
   // 事实库在插件中。范围判断仍由 openRegistry 完成，事实视图只用它的结果。
   const withFacts = async () => {
     const [c, reg] = await Promise.all([openCtx(), open()]);
     return { ctx: c, reg, facts: openFacts(c, reg) };
   };
-  ctx.tools.register(defineTool({
+  // 插件没有声明时，它的工具不注册，它在自述、未归档清单与审计中的那一部分也不出现。
+  const on = new Set<string>(toolNames(plugins));
+  const tools = { register: (d: Parameters<Context['tools']['register']>[0]) => (on.has(d.name) ? ctx.tools.register(d) : undefined) };
+  const uses = async (c: RegistryContext, reg: Registry) => (plugins.has('facts') ? await factUses(c, reg) : {});
+  const extras = async (c: RegistryContext, reg: Registry, what: 'describe' | 'audit') => ({
+    ...(plugins.has('facts') ? { facts: what === 'describe' ? await describeFacts(c, reg) : await factAudit(c, reg) } : {}),
+    ...(plugins.has('findability') ? { findability: what === 'describe' ? await describeFindability(c, reg) : await findabilityAudit(c, reg) } : {}),
+  });
+  tools.register(defineTool({
     name: 'resourcify_find',
     description:
       'Find candidate resource ids from the task in the user\'s own words. Tries scenario entrypoints, aliases and topic axes before the index. '
@@ -77,7 +106,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_get',
     description:
       'Read one resource by id together with its companion: status, validity, supersededBy (already the end of the chain), correctedBy, conflictsWith, advisory. containers lists the enclosing resources, nearest first: get one of them to move up, describe/list to move down. '
@@ -89,7 +118,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_history',
     description:
       'Without version: every version of one resource, oldest first (version id, time, scope added/content/metadata). With version: the full record of that version, as it was when cited. '
@@ -105,7 +134,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_resolve',
     description:
       'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<version id> or a bare id (an older ref may carry a fingerprint in v). '
@@ -125,7 +154,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_view',
     description:
       'The current view of a container (a stage, a section, a document) at a date: its direct children with supersession applied, '
@@ -140,7 +169,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_current_value',
     description:
       'The current value of a fact (subject + attribute) at a date from the local fact store, with validity and evidence. Only facts whose evidence is in this mount scope are visible. '
@@ -157,7 +186,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_nominate',
     description:
       'Propose facts, entity links, or advisories for human review. Each item needs `n` (type fact | entity-link | advisory), a written `basis`, and an `evidence` resource id in this mount scope. '
@@ -181,10 +210,10 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_describe',
     description:
-      'What this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule and entry count, relation counts, fact-store state including which kinds may assert and which are swept, the entry layer, the coverage declaration, queue depths and unfiled material. '
+      'What this registry contains: storage and fingerprint version, every kind with its key segments, fingerprint rule and entry count, relation counts, the content queue depth and unfiled material; the fact store (facts plugin) and the entry layer with the coverage declaration (findability plugin) only when the registry declares them. '
       + 'Ask this first when the registry is unfamiliar, rather than guessing from search results. Respects the mount scope: kinds outside it do not appear. '
       + 'Pass id to describe one resource instead (for example a textbook): each field it offers, with description, unit kind, granularity, format, locator scheme and unit count. '
       + 'A field whose unit kind is outside the mount scope is marked out-of-scope instead of counted; a kind without declared fields returns not-described.',
@@ -192,12 +221,12 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     output: OUTPUT,
     async execute(args) {
       if (args.id) return json((await open()).describe(args.id));
-      const { ctx: c, reg } = await withFacts();
-      return json({ ...(await describeRegistry(c, scope, await factUses(c, reg))), facts: await describeFacts(c, reg), findability: await describeFindability(c, reg) });
+      const [c, reg] = await Promise.all([openCtx(), open()]);
+      return json({ ...(await describeRegistry(c, scope, await uses(c, reg))), ...(await extras(c, reg, 'describe')) });
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_list',
     description:
       'Units of one field of a resource, sorted by key: id, key and title only, no body. Read field names from resourcify_describe with id first; fetch a unit with resourcify_get. '
@@ -214,33 +243,33 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_inbox',
     description:
       'Material registered as an original that has produced no derived entries yet. It means "zero derived output" and is not a completeness check: partial extraction and wrong-but-complete extraction do not show up here.',
     parameters: {},
     output: OUTPUT,
     async execute() {
-      const { ctx: c, reg } = await withFacts();
-      const list = await unfiled(c, scope, await factUses(c, reg));
+      const [c, reg] = await Promise.all([openCtx(), open()]);
+      const list = await unfiled(c, scope, await uses(c, reg));
       return json({ count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_audit',
     description:
-      'What has piled up that needs a decision: unfiled material clustered by shape, positions where the key segments cannot tell editions apart, recurring misses, queue depths, facts past their validity but still marked current, coverage gaps, and kinds that exercise none of the framework\'s mechanisms. '
+      'What has piled up that needs a decision: unfiled material clustered by shape, positions where the key segments cannot tell editions apart, and kinds that exercise none of the framework\'s mechanisms; recurring misses and coverage gaps (findability plugin) and facts past their validity but still marked current (facts plugin) only when the registry declares them. '
       + 'A cluster seen only once is held rather than reported: one sample cannot establish stable segments. Read-only.',
     parameters: {},
     output: OUTPUT,
     async execute() {
-      const { ctx: c, reg } = await withFacts();
-      return json({ ...(await audit(c, scope, await factUses(c, reg))), facts: await factAudit(c, reg), findability: await findabilityAudit(c, reg) });
+      const [c, reg] = await Promise.all([openCtx(), open()]);
+      return json({ ...(await audit(c, scope, await uses(c, reg))), ...(await extras(c, reg, 'audit')) });
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_proposals',
     description: 'Open proposals: changes that could not be decided mechanically and are waiting for a person. Pass an id to read one in full.',
     parameters: { id: { type: 'string', description: 'A proposal id such as prop_01M2... Omit to list all open proposals.' } },
@@ -256,7 +285,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
   }));
 
-  ctx.tools.register(defineTool({
+  tools.register(defineTool({
     name: 'resourcify_propose',
     description:
       'Submit a change proposal. Every item needs a `mode` from the closed set (add, revise, supersede, correct, retire, conflict, advise, assert-fact, link-entity, alias, axis, entrypoint, declare-kind, migrate-kind, out-of-coverage) and a `payload`. '

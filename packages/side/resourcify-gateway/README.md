@@ -19,4 +19,15 @@ resourcify 的 REST 门面，作为插件挂到 `resourcify serve`。
    resourcify serve --port 8787 --kinds a,b --token <t>
    ```
 
-`--kinds` 是挂载范围，给出时不得为空。路由见 `resourcify` 的用法说明。
+`--kinds` 是挂载范围，给出时不得为空。启动时打印路由清单。
+
+## 版本历史与按版本取回
+
+被引用的每一版都取得回来。经 REST 接入的消费方用以下两个路由取回引用时的那一版：
+
+| 路由 | 返回 |
+|---|---|
+| `GET /history/<id>` | 全部版本，按时间顺序，与 `resourcify history` 相同 |
+| `GET /entries/<id>?version=<版本 id>` | 那一版的完整记录，与 `resourcify get --version` 相同。版本不在该对象的历史中时 404，正文为 `{ "result": "version-not-found", "id", "version" }` |
+
+对象不存在或不在挂载范围内时，两个路由与 `GET /entries/<id>` 相同：404，正文为 `not-found` 或 `out-of-scope`。全部路由见 [API 参考](../../../docs/reference/api.md#rest)。

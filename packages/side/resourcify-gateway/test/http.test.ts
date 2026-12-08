@@ -102,6 +102,45 @@ describe('I4 · 条目与伴随信息在同一个返回中', () => {
   });
 });
 
+/** 被引用的每一版都取得回来。经 REST 接入的消费方同样需要取回引用时的那一版。 */
+describe('版本历史与按版本取回', () => {
+  it('/history/<id> 列出各版，与 CLI history 相同', async () => {
+    const r = await get(`/history/${stepId}`, auth);
+    expect(r.status).toBe(200);
+    const h = (await r.json()) as Array<{ version: string; scope: string; key: string }>;
+    expect(h.map((x) => x.scope)).toEqual(['added']);
+    expect(h[0]).toMatchObject({ key: '退款/01' });
+    expect(h[0].version).toMatch(/^ver_/);
+  });
+
+  it('/entries/<id>?version= 取回那一版的完整记录', async () => {
+    const [v] = (await (await get(`/history/${stepId}`, auth)).json()) as Array<{ version: string }>;
+    const r = await get(`/entries/${stepId}?version=${v.version}`, auth);
+    expect(r.status).toBe(200);
+    expect((await r.json()) as unknown).toMatchObject({ id: stepId, version: v.version, scope: 'added', entry: { title: '核对订单号' } });
+  });
+
+  it('版本不在该对象的历史中时 404 并带类型 version-not-found，不退回现行版本', async () => {
+    const r = await get(`/entries/${stepId}?version=ver_NOPE`, auth);
+    expect(r.status).toBe(404);
+    expect((await r.json()) as unknown).toEqual({ result: 'version-not-found', id: stepId, version: 'ver_NOPE' });
+    expect((await get(`/entries/${stepId}?version=`, auth)).status).toBe(400);
+  });
+
+  it('范围外与不存在的处理与 /entries 相同', async () => {
+    for (const p of [`/history/${answerId}`, `/entries/${answerId}?version=ver_X`]) {
+      const r = await get(p, auth);
+      expect(r.status).toBe(404);
+      expect((await r.json()) as unknown).toMatchObject({ result: 'out-of-scope', kind: 'web-answer' });
+    }
+    for (const p of ['/history/wst_NOPE', '/entries/wst_NOPE?version=ver_X']) {
+      const r = await get(p, auth);
+      expect(r.status).toBe(404);
+      expect((await r.json()) as unknown).toMatchObject({ result: 'not-found' });
+    }
+  });
+});
+
 describe('S5 · 两种空结果对应两个状态码', () => {
   it('not-covered → 400', async () => {
     const r = await get('/find?q=月结规则', auth);
