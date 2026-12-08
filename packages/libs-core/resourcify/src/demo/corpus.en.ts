@@ -100,7 +100,6 @@ export const EN: Corpus = {
       prefix: 'stg',
       position: { segments: ['process', 'stage'] },
       fingerprint: { fields: ['title'] },
-      conflictPolicy: 'latest-effective',
       // A stage contains its steps: when a stage is superseded as a whole, its steps inherit the replacement, and the current view assembles steps by stage.
       fields: { steps: { description: 'The operating steps of this stage', unit: 'sop-step', forms: [{ format: 'text/plain', content: 'data.text' }] } },
     },
@@ -108,7 +107,6 @@ export const EN: Corpus = {
       prefix: 'sop',
       position: { segments: ['process', 'stage', 'step'] },
       fingerprint: { fields: ['data.text'] },
-      conflictPolicy: 'latest-effective',
       mentions: ['role-holder'],
     },
   },

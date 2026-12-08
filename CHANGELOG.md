@@ -22,6 +22,9 @@
 
 ### 破坏性变更
 
+- 读取默认与日期无关。`resolve`、`view`、`get` 不给 `asOf` 时，登记的取代立即成立，生效期只作为描述返回，不再按当天判断尚未生效（`notYetEffective`）、已过期（`retiredWithoutSuccessor`）或继任者尚未生效（`pendingSuccessor`）；警示的 `from` 同样只在给出日期时比较。`asOf`（CLI `--as-of`）只指生效时间，必须显式给出，给出时行为与此前相同。`CurrentView.asOf` 改为可选；`today` 不再导出。
+- 删除 `latest-effective`：冲突一律交由人工裁定，框架不按生效日期选出一条。`Companion` 删除 `resolvedBy`、`supersededByPolicy`、`policyWinner`；`ResolvedRef.conflict` 只剩 `with`，带 `conflict` 一律计入 `needsAttention`；`CompanionContext.conflictPolicy` 与自述中 kind 的 `conflictPolicy` 删除。`kinds.json` 声明 `conflictPolicy: "latest-effective"` 时整份拒绝并提示删去，`none` 照常接受。
+- 更正即新版本，不再新建 `correctedBy`：裁定动作 `correctedBy` 被拒绝，`Decision.action` 删除这一取值；提案的 `correct` 模式受阻并提示改用 `revise`。既有数据中的 `correctedBy` 关系照旧读出。
 - 入口层拆为插件包 `@kedge-agentic/resourcify-findability`，命令 `entry …`（含 `entry find`）、`findability …` 挂在它下面，另增 `findability audit`。`add`、`capture` 留在核心。数据位置不变（`coverage.json`、`entry/nominations.json`、`entry/adopted.json`、`entry/misses.jsonl`、`_derived/entry.json`），既有注册表声明插件即可：`resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-findability`。
   - 核心删除：`Store` 的 `nominations`、`adopted`、`layer`、`coverage`、`misses`；`Registry.find`；`domain/findability`、`app/findability` 的导出（改用插件的 `openFindability(ctx, registry)`、`buildLayer`、`evaluate` 等）。
   - 核心 `describeRegistry` 不再带 `layer`、`coverage`、`misses` 与 `queues.contentNominations`；`audit` 不再带 `misses`、`coverage` 与队列。MCP、REST、dsh 的自述与审计照旧带出，放在 `findability` 字段下（插件的 `describeFindability`、`findabilityAudit`）。MCP 的 `find` 工具、search/fetch 外壳与 REST `GET /find` 改为依赖该包。

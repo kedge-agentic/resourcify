@@ -82,13 +82,13 @@ export interface ResolvedRef {
   supersededBy?: string;
   /** `supersededBy` 不在当前挂载范围，读取它需要另一个实例。 */
   successorOutOfScope?: true;
-  /** 已登记继任者，但在查询日期尚未生效。在那之前本条仍是现行。 */
+  /** 已登记继任者，但在显式给出的查询日期尚未生效。在那之前本条仍是现行。不给日期时不出现。 */
   pendingSuccessor?: string;
   successors?: string[];
   /** 取代链成环（存量数据错误），没有可用的继任者。 */
   cycle?: true;
-  /** 与其他条目冲突。`resolvedBy: policy` 时 `winner` 是按策略选中的那一条；没有 `resolvedBy` 时未裁定，不得自行选择。 */
-  conflict?: { with: string[]; resolvedBy?: 'policy'; winner?: string };
+  /** 与其他条目冲突，未裁定。不得自行选择，交由人工建立取代关系或注销其中一条。 */
+  conflict?: { with: string[] };
   /** `supersededBy` 不是逐条对应，而是经由所属容器 `via` 的整体取代继承而来。 */
   inherited?: { via: string };
   /**
@@ -98,7 +98,7 @@ export interface ResolvedRef {
   advisory?: Advisory[];
   /** 引用写的 kind 与 id 实际所属的 kind 不同。值为实际的 kind。 */
   kindMismatch?: string;
-  /** 本条在查询日期尚未生效。 */
+  /** 本条在显式给出的查询日期尚未生效。不给日期时不出现。 */
   notYetEffective?: true;
 }
 
@@ -109,7 +109,7 @@ export interface ResolvedRef {
  */
 export function needsAttention(r: ResolvedRef): boolean {
   return r.state !== 'current' || !!r.changed || !!r.versionNotFound || !!r.advisory?.length || !!r.kindMismatch
-    || (!!r.conflict && !r.conflict.resolvedBy) || !!r.notYetEffective || !!r.cycle;
+    || !!r.conflict || !!r.notYetEffective || !!r.cycle;
 }
 
 /**
@@ -122,10 +122,7 @@ export function refStateOf(
   lookup: (id: string) => { entry: Entry; companion: Companion } | undefined,
 ): ResolvedRef {
   const out: ResolvedRef = { ...base, ...(c.advisory?.length ? { advisory: c.advisory } : {}) };
-  if (c.conflictsWith?.length) {
-    const winner = c.policyWinner ?? (c.supersededByPolicy ? base.id : undefined);
-    out.conflict = { with: c.conflictsWith, ...(c.resolvedBy ? { resolvedBy: c.resolvedBy } : {}), ...(winner ? { winner } : {}) };
-  }
+  if (c.conflictsWith?.length) out.conflict = { with: c.conflictsWith };
   if (c.ambiguousSuccessors?.length) return { ...out, state: 'superseded', successors: c.ambiguousSuccessors };
   const s = c.supersededBy;
   if (s?.cycle) return { ...out, state: 'superseded', cycle: true };

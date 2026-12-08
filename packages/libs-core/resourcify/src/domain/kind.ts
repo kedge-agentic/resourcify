@@ -44,8 +44,11 @@ export interface KindSpec {
    * 正文与切片都在外部文件中（语料 47 GB）。框架要求把口径记录下来，并在验收时明确说明未验证。
    */
   fingerprint?: { fields: readonly FingerprintField[]; external?: never } | { external: string; fields?: never };
-  /** 冲突裁定策略。未声明时等同于 `none`：冲突时的默认行为必须是交由人工裁定。 */
-  conflictPolicy?: 'latest-effective' | 'none';
+  /**
+   * 只接受 `none`，为兼容既有声明保留。冲突一律交由人工裁定；按生效日期选出一条的 `latest-effective`
+   * 已删除：那是按日期推理，不是描述资源，注册时拒绝并提示删去。
+   */
+  conflictPolicy?: 'none';
   /** §10.3.2，设立性。只有声明了 `asserts` 的 kind 能够更新事实库。 */
   asserts?: readonly string[];
   /** §12.10，哪些资源参与事实变更的反查。该范围由人工设定：设定过窄会漏报，设定过宽会扫描全库。 */
@@ -102,6 +105,9 @@ export class Kinds {
     }
     if (spec.position && spec.position.segments.length === 0) {
       throw new Error(`'${kind}' 声明了段位但没有段。没有段位的 kind 不应提供 position。`);
+    }
+    if ((spec as { conflictPolicy?: unknown }).conflictPolicy !== undefined && spec.conflictPolicy !== 'none') {
+      throw new Error(`'${kind}' 的 conflictPolicy ${JSON.stringify(spec.conflictPolicy)} 已不再支持：冲突一律交由人工裁定（建立取代关系或注销其中一条）。请从 kinds.json 中删去这一项。`);
     }
     const own = ownFieldProblems(kind, spec);
     if (own.length) throw new Error(own.join('；'));

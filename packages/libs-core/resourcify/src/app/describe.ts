@@ -20,7 +20,6 @@ export interface KindReport {
   lastOptional: boolean;
   /** 指纹口径：参与计算的字段，或者框架不计算时的说明。 */
   fingerprint: { fields: string[] } | { external: string } | null;
-  conflictPolicy: 'latest-effective' | 'none';
   asserts: string[];
   mentions: string[];
   /** 声明了哪些字段。非空时，这种 kind 的每条条目都是一个被描述的资源，用 `describe <id>` 查看。 */
@@ -58,7 +57,6 @@ export async function describe(ctx: Context, scope: Scope = {}, uses: Uses = {})
         segments: spec.position ? [...spec.position.segments] : [],
         lastOptional: !!spec.position?.lastOptional,
         fingerprint: spec.fingerprint ? (spec.fingerprint.fields ? { fields: [...spec.fingerprint.fields] } : { external: spec.fingerprint.external as string }) : null,
-        conflictPolicy: spec.conflictPolicy ?? 'none',
         asserts: spec.asserts ? [...spec.asserts] : [],
         mentions: spec.mentions ? [...spec.mentions] : [],
         fields: Object.keys(spec.fields ?? {}),

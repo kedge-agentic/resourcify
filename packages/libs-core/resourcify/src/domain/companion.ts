@@ -77,7 +77,7 @@ export interface Supersession {
 /** 随条目一起返回的信息。不得要求调用方另行发起请求。 */
 export interface Companion {
   status: Status;
-  /** 在查询日期尚未生效。 */
+  /** 在查询日期尚未生效。只在显式给出查询日期时判断。 */
   notYetEffective?: true;
   validity?: unknown;
   /** `validity` 不是条目自己的，而是读自这几条来源。 */
@@ -88,14 +88,10 @@ export interface Companion {
   supersededBy?: Supersession & { inherited?: { via: string } };
   /** 同一条目有多个直接继任者（存量数据中的错误）。不择一，全部列出，等待人工裁定。 */
   ambiguousSuccessors?: string[];
+  /** 既有数据中的更正关系。不再新建：更正就是同一对象的新版本。 */
   correctedBy?: string[];
-  /** S2，冲突必须显式报告。未裁定时 `resolvedBy` 缺失，调用方不得自行选择。 */
+  /** S2，冲突必须显式报告。不按任何策略选出一条，调用方不得自行选择，交由人工裁定。 */
   conflictsWith?: string[];
-  resolvedBy?: 'policy';
-  /** 策略选中本条时，被压下的对端。 */
-  supersededByPolicy?: string[];
-  /** 策略未选中本条时，选中的那一条。 */
-  policyWinner?: string;
   advisory?: Advisory[];
   /** 已失效且无替代。这是最容易遗漏的一种情况，因为没有任何指针指向它。 */
   retiredWithoutSuccessor?: true;
@@ -198,9 +194,10 @@ export interface CompanionContext {
   entries: EntryIndex;
   /** 哪几种 kind 可以作为某一 kind 的容器，通常取 `Kinds.containerKinds`。 */
   containerKinds: (kind: string) => readonly string[];
-  /** 该 kind 是否允许按策略裁定冲突。`none` 表示一律交由人工裁定。 */
-  conflictPolicy?: 'latest-effective' | 'none';
-  /** 用于判断 `validity` 是否已过期或尚未生效。 */
+  /**
+   * 显式给出的查询日期，只指生效时间。给出时才判断 `validity` 是否已过期或尚未生效、继任者是否已生效；
+   * 不给出时读取与日期无关：登记的取代立即成立，生效期只作为描述返回。
+   */
   asOf?: string;
   /**
    * 来源条目上记录的生效期，不受挂载范围限制。单元自己没有生效期时从它的来源读取：
@@ -210,8 +207,6 @@ export interface CompanionContext {
 }
 
 export interface Validity { from?: string | null; to?: string | null; basis?: string | null }
-
-export const today = (): string => new Date().toISOString().slice(0, 10);
 
 const ownValidity = (e: Entry | undefined) => (e?.data as { validity?: Validity } | undefined)?.validity;
 const dated = (v: Validity | undefined): v is Validity => !!v && (!!v.from || !!v.to);
@@ -231,18 +226,6 @@ export function validityOf(e: Entry | undefined, ctx: Pick<CompanionContext, 'en
   if (!hits.length) return own ? { validity: own } : {};
   if (new Set(hits.map((x) => `${x.v.from ?? ''}|${x.v.to ?? ''}`)).size > 1) return { conflict: hits.map((x) => x.id) };
   return { validity: hits[0].v, via: hits.map((x) => x.id) };
-}
-
-/**
- * `latest-effective`：在查询日期已生效的各方中取生效日期最晚的一条。任何一方缺少生效日期、
- * 对端不在范围内、或最晚日期并列时，无法按策略决定，返回 `undefined`，冲突保持未裁定。
- */
-function policyWinner(self: Entry, peers: readonly string[], ctx: CompanionContext, at: string): string | undefined {
-  const dated = [self.id, ...peers].map((id) => ({ id, from: validityOf(ctx.entries.byId.get(id), ctx).validity?.from ?? null }));
-  if (dated.some((d) => !d.from)) return undefined;
-  const live = dated.filter((d) => (d.from as string) <= at).sort((a, b) => ((a.from as string) < (b.from as string) ? 1 : -1));
-  if (!live.length || (live[1] && live[1].from === live[0].from)) return undefined;
-  return live[0].id;
 }
 
 /** 一级容器的摘要。 */
@@ -283,7 +266,7 @@ export function companionOf(entry: Entry, ctx: CompanionContext): Companion {
   if (validity) c.validity = validity;
   if (via) c.validityVia = via;
   if (conflict) c.validityConflict = conflict;
-  const at = ctx.asOf ?? today();
+  const at = ctx.asOf;
 
   const sup = ctx.closure.superseded[entry.id];
   const amb = ctx.closure.ambiguous[entry.id];
@@ -295,22 +278,14 @@ export function companionOf(entry: Entry, ctx: CompanionContext): Companion {
   if (cor?.length) c.correctedBy = cor;
 
   const con = ctx.closure.conflicts[entry.id];
-  if (con?.length) {
-    c.conflictsWith = con;
-    // S2 允许一个例外，代价是披露：策略选中一条时标记 resolvedBy: policy，并列出被压下的对端。
-    const winner = ctx.conflictPolicy === 'latest-effective' ? policyWinner(entry, con, ctx, at) : undefined;
-    if (winner) {
-      c.resolvedBy = 'policy';
-      if (winner === entry.id) c.supersededByPolicy = con;
-      else c.policyWinner = winner;
-    }
-  }
+  if (con?.length) c.conflictsWith = con;
 
-  const adv = (ctx.marks.advisory ?? []).filter((a) => a.id === entry.id && (!a.from || a.from <= at));
+  // 警示的 from 同样只在给出查询日期时比较；不给日期时全部返回。
+  const adv = (ctx.marks.advisory ?? []).filter((a) => a.id === entry.id && (!a.from || at === undefined || a.from <= at));
   if (adv.length) c.advisory = adv;
 
-  if (validity?.from && validity.from > at) c.notYetEffective = true;
-  const expired = !!validity?.to && validity.to < at;
+  if (at !== undefined && validity?.from && validity.from > at) c.notYetEffective = true;
+  const expired = at !== undefined && !!validity?.to && validity.to < at;
   if ((expired || c.status === 'retired') && !c.supersededBy && !c.ambiguousSuccessors) c.retiredWithoutSuccessor = true;
   return c;
 }
@@ -330,7 +305,8 @@ export interface ViewItem {
 
 export interface CurrentView {
   container: { entry: Entry; companion: Companion };
-  asOf: string;
+  /** 显式给出的查询日期。没有时视图与日期无关。 */
+  asOf?: string;
   items: ViewItem[];
   /** 已废止且无替代的条目：移除并留下一条记录。 */
   removed: Array<{ id: string; key: string; reason: string }>;
@@ -347,13 +323,14 @@ export function directChildren(container: Entry, all: readonly Entry[], containe
 /**
  * S4，现行视图由服务方组装。让 Agent 自行组装，它会组装错误，且不知道自己组装错误。
  *
- * 被取代的条目沿取代链前进到查询日期已生效的最后一条；继任者尚未生效时，现行的仍是原条目。
+ * 被取代的条目沿取代链前进到末端。给出查询日期时只前进到那一天已生效的最后一条，继任者尚未生效时现行的仍是原条目；
+ * 不给日期时不按生效期取舍。
  * 成环或有多个继任者时不替换，原条目留在原位并附说明。
  * 一条限制：跨层级替换时，新容器作为整体放在旧位置返回，不与旧容器的其余子项交错。
  */
 export function currentView(container: Entry, all: readonly Entry[], ctx: CompanionContext): CurrentView {
-  const asOf = ctx.asOf ?? today();
-  const at = { ...ctx, asOf };
+  const asOf = ctx.asOf;
+  const at = ctx;
   const items: ViewItem[] = [];
   const placed = new Map<string, ViewItem>();
   const removed: CurrentView['removed'] = [];
@@ -423,7 +400,7 @@ export function currentView(container: Entry, all: readonly Entry[], ctx: Compan
     }
     place({ entry: child, companion: comp });
   }
-  return { container: { entry: container, companion: companionOf(container, at) }, asOf, items, removed };
+  return { container: { entry: container, companion: companionOf(container, at) }, ...(asOf ? { asOf } : {}), items, removed };
 }
 
 // ---------------------------------------------------------------- 写入时的两条规则

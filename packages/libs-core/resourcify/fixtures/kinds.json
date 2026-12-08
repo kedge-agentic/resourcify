@@ -2,8 +2,7 @@
   "sop-step": {
     "prefix": "sop",
     "position": { "segments": ["流程", "阶段", "步"] },
-    "fingerprint": { "fields": ["title", "data.text"] },
-    "conflictPolicy": "latest-effective"
+    "fingerprint": { "fields": ["title", "data.text"] }
   },
   "sop-step-nofp": {
     "prefix": "sopn",

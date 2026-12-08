@@ -42,13 +42,17 @@
 
 `parseRef`、`formatRef`、`formatRefLink` 解析与生成这一写法。
 
-读取引用用 `resolve`（库 API `Registry.resolve`、REST `POST /resolve`、MCP `resolve`、dsh `resourcify_resolve`）。每条引用得到以下状态之一：
+读取引用用 `resolve`（库 API `Registry.resolve`、REST `POST /resolve`、MCP `resolve`、dsh `resourcify_resolve`）。
+
+默认的读取与日期无关：登记的取代立即成立，生效期只作为描述随伴随信息返回，不据此判断尚未生效或已过期。`asOf`（CLI `--as-of`）只指生效时间，必须显式给出；给出时才按那一天取舍继任者、判断尚未生效与已过期。它不还原那一天的正文或关系，取回旧正文用版本 id。
+
+每条引用得到以下状态之一：
 
 | `state` | 含义 | 附带字段 |
 |---|---|---|
-| `current` | 现行 | `title`、`fingerprint`、`version`（现行版本 id）；继任者尚未生效时带 `pendingSuccessor` |
-| `superseded` | 已被取代，包括经所属容器继承的取代。只取查询日期已生效的继任者 | `supersededBy`（已生效的最后一个继任者）；经由容器继承时带 `inherited: { via }`，`via` 是被整体取代的那一级容器；有多个继任者时为 `successors`，不择一；取代链成环时为 `cycle`；继任者不在挂载范围时带 `successorOutOfScope` |
-| `retired` | 已注销，或生效期已过，且没有已生效的替代。裁定为废止且无替代的条目（`marks.json` 的 `noSuccessor`）不继承容器的取代，也落在这里 | |
+| `current` | 现行 | `title`、`fingerprint`、`version`（现行版本 id）；给出 `asOf` 且继任者在那一天尚未生效时带 `pendingSuccessor` |
+| `superseded` | 已被取代，包括经所属容器继承的取代。给出 `asOf` 时只取那一天已生效的继任者 | `supersededBy`（取代链末端；给出 `asOf` 时为那一天已生效的最后一个继任者）；经由容器继承时带 `inherited: { via }`，`via` 是被整体取代的那一级容器；有多个继任者时为 `successors`，不择一；取代链成环时为 `cycle`；继任者不在挂载范围时带 `successorOutOfScope` |
+| `retired` | 已注销且没有替代；给出 `asOf` 时，生效期在那一天已过且没有已生效的替代也落在这里。裁定为废止且无替代的条目（`marks.json` 的 `noSuccessor`）不继承容器的取代，也落在这里 | |
 | `not-found` | 本注册表中没有这个 id | |
 | `out-of-scope` | id 的前缀属于已声明的 kind，但该 kind 不在当前挂载范围。服务端不读取范围外的数据，因此不确认这条记录是否存在 | `kind` |
 
@@ -60,12 +64,12 @@
 | `versionNotFound` | 引用中的版本 id 不在这个对象的历史中。无法判断是否改过，不按「未改」处理 |
 | `kindMismatch` | 引用中的 `kind` 与 id 实际所属的 kind 不同 |
 | `advisory` | 警示：材料之外的变化，例如条目提及的人员已经变更。内容与状态都没有变，引用仍需复核 |
-| `notYetEffective` | 条目本身在查询日期尚未生效 |
-| `conflict` | 与其他条目冲突：`with` 列出对端；`resolvedBy: "policy"` 时 `winner` 是按 `conflictPolicy` 选中的一条；没有 `resolvedBy` 时冲突未裁定，调用方不得自行选择 |
+| `notYetEffective` | 给出 `asOf` 时，条目本身在那一天尚未生效 |
+| `conflict` | 与其他条目冲突，`with` 列出对端。框架不按任何策略选出一条，调用方不得自行选择 |
 
 这一步称为版本核对。引用钉住的版本可以取回：`Registry.version(id, version)`、CLI `get <id> --version <版本 id>`、MCP `history`、dsh `resourcify_history`；`Registry.history(id)` 与 CLI `history <id>` 列出一个对象的全部版本。版本的记录规则见[注册表格式](registry-format.md)中的 `history.jsonl`。
 
-判断规则与 `view`、`find` 返回的伴随信息一致：同一个日期下，现行视图中出现的条目，`resolve` 不会报告为 `superseded` 或 `retired`。`asOf` 必须是 `YYYY-MM-DD`，写法不对时整次调用失败。
+判断规则与 `view`、`get` 返回的伴随信息一致：同样给出或不给出日期时，现行视图中出现的条目，`resolve` 不会报告为 `superseded` 或 `retired`。`asOf` 必须是 `YYYY-MM-DD`，写法不对时整次调用失败。
 
 形状不对的引用使整次调用失败，并列出这些引用。写错的引用与被删除的资源是两件事，不按 `not-found` 回答。是否把文档中的引用改为继任者，由文档的作者或 Agent 决定，`resolve` 不改写任何文档。
 
@@ -88,18 +92,18 @@
 
 | | 规则 |
 |---|---|
-| S1 | 前向必达。任何返回条目的操作必须在同一个返回中带上「已被取代」「已被订正」及其目标 id |
-| S2 | 冲突显式标记。存在未裁定冲突时必须标出并列出对端 id，不得静默返回其中一条。kind 声明 `conflictPolicy: latest-effective` 时，在查询日期已生效的各方中选生效日期最晚的一条：选中的一条标注 `resolvedBy: "policy"` 并在 `supersededByPolicy` 中列出被压下的对端，未选中的一条标注 `resolvedBy: "policy"` 并在 `policyWinner` 中给出选中者。任何一方缺少生效日期或最晚日期并列时不选择，冲突保持未裁定。人工裁定的方式是建立 `supersededBy` 关系或注销其中一条；裁定之后冲突不再存在，伴随信息中不再出现 `conflictsWith` |
+| S1 | 前向必达。任何返回条目的操作必须在同一个返回中带上「已被取代」及其目标 id |
+| S2 | 冲突显式标记。存在未裁定冲突时必须标出并列出对端 id，不得静默返回其中一条，也不按生效日期等策略选出一条。人工裁定的方式是建立 `supersededBy` 关系或注销其中一条；裁定之后冲突不再存在，伴随信息中不再出现 `conflictsWith` |
 | S3 | 传递闭包由服务方计算。A 被 B 取代、B 又被 C 取代时，查询 A 直接返回 C 并保留完整链条。祖先被整体取代的条目同样给出目标，并标明为继承而非逐条对应；祖先只在容器 kind 中查找：本 kind，以及经由 `fields` 声明能到达本 kind 的 kind（见 [registry-format.md](registry-format.md#资源描述-fields)）。出现环时把回到的条目记入链尾并标记 `cycle`；同一条目有多个继任者时不择一，在 `ambiguousSuccessors` 中全部列出。写入路径拒绝成环、第二个继任者与不存在的目标 |
-| S4 | 现行视图由服务方组装。请求一个容器在某时点的内容时，返回已处理时效的有效子项序列：未变者沿用，被取代者沿取代链换为查询日期已生效的最后一条（继任者尚未生效时仍为原条目），多个子项换为同一目标时目标只出现一次并在 `alsoReplaces` 中列出其余子项，成环或有多个继任者时原条目留在原位并附说明，被更正者附更正，冲突者并列标出，已废止且无替代者移除并保留记录。跨层级替换时，新容器作为整体放在旧位置，不与旧容器的其余子项交错 |
+| S4 | 现行视图由服务方组装。请求一个容器的内容时，返回有效子项序列：未变者沿用，被取代者沿取代链换为末端（给出 `asOf` 时换为那一天已生效的最后一条，继任者尚未生效时仍为原条目；尚未生效、已过期的子项移除并保留记录），多个子项换为同一目标时目标只出现一次并在 `alsoReplaces` 中列出其余子项，成环或有多个继任者时原条目留在原位并附说明，冲突者并列标出，已废止且无替代者移除并保留记录。跨层级替换时，新容器作为整体放在旧位置，不与旧容器的其余子项交错 |
 | S5 | 空结果必须带有明确的类型。`not-covered`：本库不覆盖此类问题，依据是覆盖声明；`not-found`：在覆盖范围内但本次未找到 |
 
-## 三种时效关系
+## 时效关系
 
 | 类型 | 方向 | 语义 | 调用方的处置 |
 |---|---|---|---|
 | `supersededBy` | 有向 | 整条被替代 | 改用目标 |
-| `correctedBy` | 有向 | 原条目仍有效，某一处以目标为准 | 原条目继续使用，该处以目标为准 |
+| `correctedBy` | 有向 | 既有数据中的更正，照旧读出。不再新建：更正就是同一对象的新版本，引用方经版本核对看到 `changed` | 原条目继续使用，该处以目标为准 |
 | `conflictsWith` | 无向 | 两条均有效且互相矛盾 | 不自行选择 |
 
 `conflictsWith` 只由人工建立；程序可以提交候选。取代的目标可以位于另一个层级，此时在容器层建立关系，子项按 S3 的继承规则取得答案。
@@ -121,11 +125,11 @@
   "supersededBy": { "target": "sop_…", "chain": ["sop_…", "sop_…"], "inherited": { "via": "stg_…" }, "cycle": true, "ambiguous": ["sop_…"] },
   "ambiguousSuccessors": ["sop_…", "sop_…"],   // 多个直接继任者，未经裁定
   "correctedBy": ["sop_…"],
-  "conflictsWith": ["sop_…"], "resolvedBy": "policy", "supersededByPolicy": ["sop_…"], "policyWinner": "sop_…",
+  "conflictsWith": ["sop_…"],          // 未裁定，不选出任何一方
   "advisory": [{ "id": "sop_…", "text": "…", "provenance": "human", "evidence": "src_…", "at": "2026-12-07",
-                  "from": "2026-07-01", "fact": "fact_…" }],   // 查询日期早于 from 时不返回
-  "notYetEffective": true,            // 查询日期早于 validity.from
-  "retiredWithoutSuccessor": true }    // 已失效且没有出边
+                  "from": "2026-07-01", "fact": "fact_…" }],   // 给出 asOf 且早于 from 时不返回
+  "notYetEffective": true,            // 给出 asOf 且早于 validity.from
+  "retiredWithoutSuccessor": true }    // 已注销（或给出 asOf 时已过期）且没有出边
 ```
 
 ## 生效期

@@ -135,7 +135,6 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     marks,
     entries: index,
     containerKinds: (k) => kinds.containerKinds(k),
-    conflictPolicy: kind ? (kinds.spec(kind)?.conflictPolicy ?? 'none') : 'none',
     asOf,
     sourceValidity,
   });

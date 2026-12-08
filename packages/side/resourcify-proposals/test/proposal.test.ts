@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { capture, createContext, MemoryStore, templateKinds } from '@kedge-agentic/resourcify';
 import { decideProposal, getProposal, listProposals, propose, supersedeProposals } from '../src/proposal.js';
 import { CHANGE_MODES, isAutoAcceptable, relationDigest, statusOf } from '../src/model.js';
+import { applyItem, precondition } from '../src/apply.js';
 import { proposalsDoc } from '../src/store.js';
 import { kgDoc } from '@kedge-agentic/resourcify-facts';
 import { coverageDoc } from '@kedge-agentic/resourcify-findability';
@@ -38,6 +39,13 @@ describe('闭表与自动接受', () => {
     for (const m of ['supersede', 'correct', 'retire', 'conflict', 'link-entity', 'alias', 'axis', 'entrypoint', 'declare-kind', 'migrate-kind', 'out-of-coverage'] as const) {
       expect(isAutoAcceptable(m, 'human')).toBe(false);
     }
+  });
+
+  it('correct 不再建立 correctedBy：受阻，提示改用 revise', async () => {
+    const ctx = await ctxOf();
+    const item = { mode: 'correct' as const, payload: { from: 'a', to: 'b' } } as Parameters<typeof precondition>[1];
+    expect(await precondition(ctx, item)).toMatch(/新版本.*revise/);
+    await expect(applyItem(ctx, item)).rejects.toThrow(/revise/);
   });
 
   /** 一份文件上印着废止条款，这件事的来源等级确实是 printed；但那段文字是不是废止条款、

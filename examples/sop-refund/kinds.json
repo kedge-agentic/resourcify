@@ -29,7 +29,6 @@
         "title"
       ]
     },
-    "conflictPolicy": "latest-effective",
     "fields": {
       "steps": {
         "description": "这一阶段的操作步骤",
@@ -52,7 +51,6 @@
         "data.text"
       ]
     },
-    "conflictPolicy": "latest-effective",
     "mentions": [
       "role-holder"
     ]

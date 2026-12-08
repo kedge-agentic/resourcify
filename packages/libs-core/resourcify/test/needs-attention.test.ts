@@ -25,9 +25,8 @@ describe('needsAttention', () => {
     expect(needsAttention({ ...base, kindMismatch: 'sop-stage' })).toBe(true);
   });
 
-  it('冲突未裁定、尚未生效、取代链成环时需要处理；按策略裁定的冲突不算', () => {
+  it('冲突、尚未生效、取代链成环时需要处理', () => {
     expect(needsAttention({ ...base, conflict: { with: ['sop_2'] } })).toBe(true);
-    expect(needsAttention({ ...base, conflict: { with: ['sop_2'], resolvedBy: 'policy', winner: 'sop_1' } })).toBe(false);
     expect(needsAttention({ ...base, notYetEffective: true })).toBe(true);
     expect(needsAttention({ ...base, cycle: true })).toBe(true);
   });

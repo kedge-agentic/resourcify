@@ -129,7 +129,7 @@ export interface Decision {
    * `retire`：废止且无替代，容器被取代时也不继承。`inherit`：注销并随所属容器的取代取得答案，
    * 用于容器被整体取代、子项无法逐条对应的情况；要求某一级容器在裁定之后已被取代。
    */
-  action: 'supersededBy' | 'correctedBy' | 'retire' | 'inherit' | 'keep' | 'skip';
+  action: 'supersededBy' | 'retire' | 'inherit' | 'keep' | 'skip';
   /** 旧批内位置冲突时，同一个 key 下有多条已登记的条目，必须指明裁定的是哪一条。 */
   id?: string;
   target?: string;
@@ -188,6 +188,9 @@ export function decide(
       skipped += 1;
       continue;
     }
+    if ((d.action as string) === 'correctedBy') {
+      throw new Error(`'${d.key}' 选择了 correctedBy。更正不再建立关系：更正就是同一对象的新版本，修改条目后重新提交即可，引用方经版本核对看到 changed。`);
+    }
     const id = targetOf(d, item);
     if (d.action === 'keep') {
       if (!d.reason) throw new Error(`'${d.key}' 选择了 keep 但未填写理由。无法写出理由时应选择 skip，不应为了清空队列而选择 keep。`);
@@ -209,15 +212,12 @@ export function decide(
       continue;
     }
     if (!d.target) throw new Error(`'${d.key}' 选择了 ${d.action} 但未提供 --target。`);
-    if (d.action === 'supersededBy') assertSupersession(rels, id, d.target, (x) => known.has(x));
-    else if (!known.has(d.target)) throw new Error(`更正目标 ${d.target} 不存在。请核对 id。`);
+    assertSupersession(rels, id, d.target, (x) => known.has(x));
     rels.push({ from: id, type: d.action, to: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
-    // 取代等于 retired 加出向关系；更正时原条目仍然有效，状态不变。
-    if (d.action === 'supersededBy') {
-      status[id] = 'retired';
-      delete kept[id];
-      delete noSuccessor[id];
-    }
+    // 取代等于 retired 加出向关系。
+    status[id] = 'retired';
+    delete kept[id];
+    delete noSuccessor[id];
     applied += 1;
     log.push({ key: d.key, id, action: d.action, target: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
   }

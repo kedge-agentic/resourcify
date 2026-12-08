@@ -18,7 +18,7 @@ function render(d: Description): string {
     L.push(`${k.kind}`);
     L.push(`  前缀 ${k.prefix}_   段位 ${k.segments.join(' / ') || '（无段位）'}${k.lastOptional ? '（末段可选）' : ''}`);
     L.push(`  指纹 ${fp(k.fingerprint)}`);
-    L.push(`  条目 ${k.entries} 条   索引 ${k.indexFiles} 个文件   冲突策略 ${k.conflictPolicy}`);
+    L.push(`  条目 ${k.entries} 条   索引 ${k.indexFiles} 个文件`);
     if (k.asserts.length) L.push(`  设立事实：${k.asserts.join('、')}`);
     if (k.mentions.length) L.push(`  参与反查：${k.mentions.join('、')}`);
     if (k.fields.length) L.push(`  字段：${k.fields.join('、')}（每条条目是一个资源，用 resourcify describe <id> 查看）`);

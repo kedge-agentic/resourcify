@@ -18,7 +18,7 @@ const K = new Kinds({
 const containerKinds = (k: string) => K.containerKinds(k);
 
 function ctx(all: readonly Entry[], relations: readonly Relation[], over: Partial<CompanionContext> = {}): CompanionContext {
-  return { closure: buildClosure(relations), marks: {}, entries: indexEntries(all), containerKinds, conflictPolicy: 'none', ...over };
+  return { closure: buildClosure(relations), marks: {}, entries: indexEntries(all), containerKinds, ...over };
 }
 
 describe('S3 · 闭包由服务方计算', () => {
@@ -67,24 +67,15 @@ describe('S2 · 冲突必须显式报告', () => {
     return { all, rel };
   };
 
-  it('conflictPolicy 为 none：并列标出，不替人选择', () => {
+  it('并列标出，不替人选择', () => {
     const { all, rel } = pair();
-    const c = companionOf(all[0], ctx(all, rel, { conflictPolicy: 'none' }));
+    const c = companionOf(all[0], ctx(all, rel));
     expect(c.conflictsWith).toEqual(['sop_Y']);
-    expect(c.resolvedBy).toBeUndefined(); // 未裁定，调用方必须把两条都列出
   });
 
   it('无向关系：两侧都能看到', () => {
     const { all, rel } = pair();
     expect(companionOf(all[1], ctx(all, rel)).conflictsWith).toEqual(['sop_X']);
-  });
-
-  it('conflictPolicy 为 latest-effective：允许择一，代价是披露', () => {
-    const { all, rel } = pair();
-    const c = companionOf(all[0], ctx(all, rel, { conflictPolicy: 'latest-effective' }));
-    // S2 禁止的是静默择一，不是择一本身。
-    expect(c.resolvedBy).toBe('policy');
-    expect(c.supersededByPolicy).toEqual(['sop_Y']);
   });
 });
 

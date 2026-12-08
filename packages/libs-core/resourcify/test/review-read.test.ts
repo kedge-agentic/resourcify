@@ -1,5 +1,5 @@
 /**
- * 读取路径的复核缺陷：现行视图、闭包、冲突策略、key 的作用域、检索。REST 部分在 resourcify-gateway 中。
+ * 读取路径的复核缺陷：现行视图、闭包、key 的作用域、检索。REST 部分在 resourcify-gateway 中。
  */
 import { describe, expect, it } from 'vitest';
 import type { Entry } from '../src/domain/entry.js';
@@ -19,7 +19,7 @@ const e = (id: string, key: string, kind: string, extra: Partial<Entry> = {}): E
 const from = (d: string) => ({ data: { validity: { from: d, to: null } } });
 
 function ctx(all: readonly Entry[], relations: readonly Relation[], over: Partial<CompanionContext> = {}): CompanionContext {
-  return { closure: buildClosure(relations), marks: {}, entries: indexEntries(all), containerKinds: (k) => K.containerKinds(k), conflictPolicy: 'none', ...over };
+  return { closure: buildClosure(relations), marks: {}, entries: indexEntries(all), containerKinds: (k) => K.containerKinds(k), ...over };
 }
 const sup = (f: string, t: string): Relation => ({ from: f, type: 'supersededBy', to: t, provenance: 'human' });
 
@@ -73,24 +73,6 @@ describe('缺陷 8 · 被整体取代的容器，视图不重复', () => {
     const v = currentView(all[0], all, ctx(all, [sup('stg_C', 'stg_D')], { marks: { status: { stg_C: 'retired' } } }));
     expect(v.items.map((i) => i.entry.id)).toEqual(['stg_D']);
     expect([v.items[0].replaces, ...(v.items[0].alsoReplaces ?? [])]).toEqual(['sop_x', 'sop_y']);
-  });
-});
-
-describe('缺陷 9 · latest-effective 按生效日期选出一条', () => {
-  const all = [e('sop_X', '退款/受理/1', 'step', from('2024-01-01')), e('sop_Y', '退款/受理/9', 'step', from('2026-01-01'))];
-  const rel: Relation[] = [{ from: 'sop_X', type: 'conflictsWith', to: 'sop_Y', provenance: 'human' }];
-  const c = (x: Entry, over: Partial<CompanionContext> = {}) => companionOf(x, ctx(all, rel, { conflictPolicy: 'latest-effective', asOf: '2026-09-15', ...over }));
-
-  it('后生效的一条胜出并列出被压下的对端；被压下的一条指向胜出者', () => {
-    expect(c(all[1])).toMatchObject({ resolvedBy: 'policy', supersededByPolicy: ['sop_X'] });
-    expect(c(all[0]).resolvedBy).toBe('policy');
-    expect(c(all[0]).policyWinner).toBe('sop_Y');
-    expect(c(all[0]).supersededByPolicy).toBeUndefined();
-  });
-
-  it('生效日期缺失或相同：无法按策略决定，保持未裁定', () => {
-    const tie = [e('sop_X', '退款/受理/1', 'step', from('2026-01-01')), e('sop_Y', '退款/受理/9', 'step', from('2026-01-01'))];
-    expect(companionOf(tie[0], ctx(tie, rel, { conflictPolicy: 'latest-effective' })).resolvedBy).toBeUndefined();
   });
 });
 

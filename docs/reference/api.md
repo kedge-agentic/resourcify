@@ -12,7 +12,7 @@
 | `GET /entries/<id>` | `{ entry, companion, containers }`。`containers` 是各级容器 `{ kind, id, key, title }`，由近及远，只含 fields 声明的容器 kind，挂载范围外的不列出。未命中时 404，正文为 `{ result: "not-found" }` 或 `{ result: "out-of-scope", kind }` |
 | `GET /keys/<key>?kind=<kind>` | `{ entry, companion, containers }`，按位置查询。`kind` 必填，缺少时 400：key 只在 kind 内唯一。未命中时 404，正文为 `{ result: "not-found", kind, key }`；`kind` 已声明但不在挂载范围内时为 `{ result: "out-of-scope", kind, key }` |
 | `GET /entries?kind=&keyPrefix=&limit=&cursor=` | `{ entries: [{ id, key, kind, title, fingerprint }], nextCursor }`，按 kind 再按 key 排序；`nextCursor` 形如 `<kind>/<key>`；`limit` 为正整数，上限 1000，不合法时 400 |
-| `GET /containers/<id>/view?asOf=` | 现行视图 `{ container, asOf, items, removed }` |
+| `GET /containers/<id>/view?asOf=` | 现行视图 `{ container, asOf?, items, removed }`。不带 `asOf` 时与日期无关 |
 | `GET /find?q=` | 命中时 200，返回 `{ via, candidates }`；`not-covered` 时 400，正文 `{ code: "NOT_COVERED", result, because }`；`not-found` 时 404，正文含 `empty` |
 | `POST /resolve` `{ "refs": [], "asOf"? }` | `{ results: ResolvedRef[] }`，每条引用一个结果，顺序与输入相同。`refs` 的每一项是 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id。状态见[引用](protocol.md#引用)。请求体形状不对，或任一引用形状不对时 400 |
 | `GET /index/<kind>` | `{ kind, files }`；范围外的 kind 返回 404 |

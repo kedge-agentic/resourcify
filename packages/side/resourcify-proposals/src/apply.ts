@@ -137,7 +137,9 @@ export async function precondition(ctx: Context, item: ProposalItem): Promise<st
     return undefined;
   }
 
-  if (mode === 'retire' || mode === 'supersede' || mode === 'correct' || mode === 'conflict' || mode === 'advise') {
+  if (mode === 'correct') return '更正不再建立 correctedBy 关系：更正就是同一对象的新版本。请改用 revise，修改条目本身。';
+
+  if (mode === 'retire' || mode === 'supersede' || mode === 'conflict' || mode === 'advise') {
     const target = pick(payload, 'id') ?? pick(payload, 'from');
     if (!target) return '载荷缺少目标条目';
     const hit = await entryById(ctx, target);
@@ -174,8 +176,9 @@ export async function applyItem(ctx: Context, item: ProposalItem): Promise<Appli
       return applyCapture(ctx, p);
     case 'retire':
       return applyRetire(ctx, p);
-    case 'supersede':
     case 'correct':
+      throw new Error('更正不再建立 correctedBy 关系：更正就是同一对象的新版本。请改用 revise。');
+    case 'supersede':
     case 'conflict':
       return applyRelation(ctx, item.mode, p);
     case 'advise':
@@ -256,11 +259,11 @@ async function applyRetire(ctx: Context, p: Record<string, unknown>): Promise<Ap
 }
 
 /** 关系去重后追加：重试时不产生第二条同样的关系。 */
-async function applyRelation(ctx: Context, mode: 'supersede' | 'correct' | 'conflict', p: Record<string, unknown>): Promise<Applied> {
+async function applyRelation(ctx: Context, mode: 'supersede' | 'conflict', p: Record<string, unknown>): Promise<Applied> {
   const from = pick(p, 'from');
   const to = pick(p, 'to');
   if (!from || !to) throw new Error('载荷缺少 from 或 to');
-  const type: RelationType = mode === 'supersede' ? 'supersededBy' : mode === 'correct' ? 'correctedBy' : 'conflictsWith';
+  const type: RelationType = mode === 'supersede' ? 'supersededBy' : 'conflictsWith';
   const provenance: Provenance = isProvenance(p.provenance) ? (p.provenance as Provenance) : 'human';
   const current = await ctx.store.relations.read();
   const exists = current.some((r) => r.from === from && r.type === type && r.to === to);

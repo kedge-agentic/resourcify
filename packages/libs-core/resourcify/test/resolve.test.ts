@@ -93,7 +93,7 @@ describe('resolve 的五种状态', () => {
 });
 
 describe('resolve 与现行视图的规则一致', () => {
-  const KINDS = { step: { prefix: 'stp', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['data.text'] }, conflictPolicy: 'latest-effective' as const } };
+  const KINDS = { step: { prefix: 'stp', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['data.text'] } } };
   const E = (id: string, key: string, validity: { from?: string; to?: string }): Entry => ({ id, key, kind: 'step', title: id, fingerprint: 'f', data: { text: id, validity } });
   let r: Registry;
 
@@ -124,10 +124,21 @@ describe('resolve 与现行视图的规则一致', () => {
     expect(r.resolve(['stp_X'], '2026-12-05')[0]).toMatchObject({ state: 'retired' });
   });
 
-  it('冲突必须显式给出：策略选中的一方与落选的一方都带 conflict', () => {
+  it('冲突必须显式给出：两方都带 conflict，不选出任何一方', () => {
     const [c1, c2] = r.resolve(['stp_C1', 'stp_C2'], '2026-12-05');
-    expect(c1.conflict).toEqual({ with: ['stp_C2'], resolvedBy: 'policy', winner: 'stp_C2' });
-    expect(c2.conflict).toEqual({ with: ['stp_C1'], resolvedBy: 'policy', winner: 'stp_C2' });
+    expect(c1.conflict).toEqual({ with: ['stp_C2'] });
+    expect(c2.conflict).toEqual({ with: ['stp_C1'] });
+  });
+
+  it('不给日期时与日期无关：登记的取代立即成立，生效期只作描述', () => {
+    const [a, x] = r.resolve(['stp_A', 'stp_X']);
+    expect(a).toMatchObject({ state: 'superseded', supersededBy: 'stp_B' });
+    expect(a.pendingSuccessor).toBeUndefined();
+    expect(x.state).toBe('current');
+    const [b] = r.resolve(['stp_B']);
+    expect(b.notYetEffective).toBeUndefined();
+    expect(r.get('stp_X')).toMatchObject({ companion: { validity: { to: '2025-01-01' } } });
+    expect((r.get('stp_X') as { companion: { retiredWithoutSuccessor?: true } }).companion.retiredWithoutSuccessor).toBeUndefined();
   });
 
   it('日期写法不对时报错，不当作今天', () => {

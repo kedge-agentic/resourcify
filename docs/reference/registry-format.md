@@ -38,12 +38,10 @@
                  "asserts": ["role-holder"] },
   "sop-stage": { "prefix": "stg", "position": { "segments": ["流程", "阶段"] },
                  "fingerprint": { "fields": ["title"] },
-                 "conflictPolicy": "latest-effective",
                  "fields": { "steps": { "description": "这一阶段的操作步骤",
                                         "unit": "sop-step", "forms": [{ "format": "text/plain" }] } } },
   "sop-step":  { "prefix": "sop", "position": { "segments": ["流程", "阶段", "步"] },
                  "fingerprint": { "fields": ["data.text"] },
-                 "conflictPolicy": "latest-effective",
                  "mentions": ["role-holder"] }
 }
 ```
@@ -54,7 +52,7 @@
 | `position.segments` | `key` 的段位，定长。`lastOptional: true` 时末段可选 |
 | `fingerprint.fields` | 参与指纹的字段，点号路径；`:n4` 后缀将数字格式化为 4 位小数 |
 | `fingerprint.external` | 指纹输入不在条目中时写明口径。框架不计算、不校验，候选记录必须自带 `fingerprint` |
-| `conflictPolicy` | `latest-effective` 或 `none`；未声明时为 `none` |
+| `conflictPolicy` | 只接受 `none`，可省略。冲突一律交由人工裁定；`latest-effective` 已删除，声明它时整份拒绝 |
 | `asserts` | 该 kind 能设立哪些事实属性；未声明时没有设立权 |
 | `mentions` | 该 kind 参与哪些事实属性的反查 |
 | `fields` | 资源描述：这一种条目可以取到哪些字段。字段名 → 字段声明，见下文 |

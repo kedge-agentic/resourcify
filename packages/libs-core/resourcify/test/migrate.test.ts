@@ -53,8 +53,8 @@ describe('变更分级', () => {
     expect(tierOf(planChanges(STEP, { ...STEP, fingerprint: { fields: ['title'] } }))).toBe('refingerprint');
   });
 
-  it('增删 asserts 与 mentions、改冲突策略都是安全的', () => {
-    const changes = planChanges(STEP, { ...STEP, asserts: ['role-holder'], conflictPolicy: 'latest-effective' });
+  it('增删 asserts 与 mentions 都是安全的', () => {
+    const changes = planChanges(STEP, { ...STEP, asserts: ['role-holder'], mentions: ['step'] });
     expect(tierOf(changes)).toBe('safe');
     expect(changes).toHaveLength(2);
   });
@@ -147,7 +147,7 @@ describe('应用', () => {
 
   it('计划留档，事后可以复核当时的依据', async () => {
     const ctx = await ctxWith([step('退款', '01', '第一步')]);
-    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, conflictPolicy: 'latest-effective' } });
+    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, mentions: ['step'] } });
     const r = await applyMigration(ctx, plan);
     expect(r.decision).toContain('migrate-step');
   });
@@ -223,7 +223,7 @@ describe('审阅查出的缺陷', () => {
 
   it('计划生成之后注册表发生变化时，拒绝应用旧计划', async () => {
     const ctx = await ctxWith([step('退款', '01', '第一步')]);
-    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, conflictPolicy: 'latest-effective' } });
+    const plan = await planMigration(ctx, { kind: 'step', next: { ...STEP, mentions: ['step'] } });
     // 计划与应用之间新增一条。它不在 rekey 映射里，也不在计划的任何一处统计中。
     await ctx.store.entries('step').upsert(step('退款', '02', '后加的一步'));
     await expect(applyMigration(ctx, plan)).rejects.toThrow(/计划生成之后发生了变化/);

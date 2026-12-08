@@ -110,8 +110,8 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 |---|---|
 | `get <id> [--version <版本 id>]` | 条目与伴随信息。给出版本 id 时取回那一版的完整记录，不在该对象历史中时返回 `version-not-found`。未命中或范围外时以退出码 2 结束 |
 | `history <id>` | 一个对象的全部版本，按时间顺序：版本 id、上一版、时刻、变化范围（`added`、`content`、`metadata`）、指纹 |
-| `resolve <ref>… [--as-of]` | 批量读取引用的现状。`<ref>` 为 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id；状态见[引用](protocol.md#引用)。有任何一条需要处理时以退出码 2 结束：不是现行、记录在引用之后改过（`changed`）、引用的版本查不到、带有警示、kind 写错、冲突未裁定、尚未生效，或取代链成环。继任者尚未生效（`pendingSuccessor`）只是预告，不算 |
-| `view <容器 id> [--as-of <日期>]` | 容器在指定日期的现行视图 |
+| `resolve <ref>… [--as-of <日期>]` | 批量读取引用的现状，默认与日期无关；`--as-of` 只指生效时间，见[引用](protocol.md#引用)。`<ref>` 为 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id；状态见[引用](protocol.md#引用)。有任何一条需要处理时以退出码 2 结束：不是现行、记录在引用之后改过（`changed`）、引用的版本查不到、带有警示、kind 写错、冲突、尚未生效（只在给出 `--as-of` 时判断），或取代链成环。继任者尚未生效（`pendingSuccessor`）只是预告，不算 |
+| `view <容器 id> [--as-of <日期>]` | 容器的现行视图。默认与日期无关；给出日期时按那一天的生效期取舍子项 |
 
 ## 入口层（插件 `@kedge-agentic/resourcify-findability`）
 
