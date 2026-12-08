@@ -11,6 +11,7 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FsStore, Kinds, type Entry } from '@kedge-agentic/resourcify';
 import { serve } from '../src/server.js';
+import { kgDoc, queueDoc } from '@kedge-agentic/resourcify-facts';
 
 const KINDS = {
   'web-step': { prefix: 'wst', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['data.text'] } },
@@ -43,9 +44,9 @@ beforeAll(async () => {
   answerId = a.id;
   await store.entries('web-answer').write([a]);
   await store.index('web-answer').build([a]);
-  await store.kg.write({ entities: [], facts: [{ id: 'fact_private', subject: 'private', attribute: 'holder', value: 'SECRET', from: '2020-01-01', to: null, evidence: answerId, provenance: 'human', status: 'active' }] });
+  await kgDoc(store).write({ entities: [], facts: [{ id: 'fact_private', subject: 'private', attribute: 'holder', value: 'SECRET', from: '2020-01-01', to: null, evidence: answerId, provenance: 'human', status: 'active' }] });
   await store.changes.append([{ id: answerId, kind: 'web-answer', key: a.key, what: 'added', at: '2026-09-15' }]);
-  await store.factQueue.write([{ n: { type: 'advisory', id: answerId, text: 'SECRET' }, basis: 'private evidence', evidence: answerId, provenance: 'human', at: '2026-09-15' }]);
+  await queueDoc(store).write([{ n: { type: 'advisory', id: answerId, text: 'SECRET' }, basis: 'private evidence', evidence: answerId, provenance: 'human', at: '2026-09-15' }]);
 
   // 只挂载 web-step。答案 kind 在同一份注册表中，但不在本实例的范围内。
   server = serve({ root, port: 0, kinds: ['web-step'], token: 'T' });

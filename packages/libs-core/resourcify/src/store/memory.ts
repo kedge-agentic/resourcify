@@ -9,9 +9,8 @@ import { compareKey, type Entry } from '../domain/entry.js';
 import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
-import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
-import type { Change, Nominated } from '../domain/support.js';
+import type { Change } from '../domain/support.js';
 import type { VersionRecord } from '../domain/version.js';
 import type { Dismissal, Doc, DocCodec, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Rejection, Store, Unlock } from './store.js';
 import { byShard, entriesFile, extensionPath, renderIndex, shardOf } from './layout.js';
@@ -31,8 +30,6 @@ export class MemoryStore implements Store {
   readonly layer: Doc<EntryLayer>;
   readonly coverage: Doc<Coverage>;
   readonly misses: Log<Miss>;
-  readonly kg: Doc<Kg>;
-  readonly factQueue: Doc<Nominated[]>;
   readonly changes: Log<Change>;
 
   /** 逻辑路径到文档的映射。与文件系统布局同名，便于对照。 */
@@ -52,8 +49,6 @@ export class MemoryStore implements Store {
     this.layer = this.file<EntryLayer>('_derived/entry.json', () => EMPTY_LAYER);
     this.coverage = this.file<Coverage>('coverage.json', () => ({ scenarios: [] }));
     this.misses = this.jsonl<Miss>('entry/misses.jsonl');
-    this.kg = this.file<Kg>('kg/store.json', emptyKg);
-    this.factQueue = this.file<Nominated[]>('_pending/facts.json', () => []);
     this.changes = this.jsonl<Change>('_changes/log.jsonl');
   }
 

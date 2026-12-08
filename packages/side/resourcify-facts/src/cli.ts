@@ -1,20 +1,12 @@
-/** 支持性系统的命令。 */
+/** 事实库的命令：`resourcify kg …` 与 `resourcify nominate …`。 */
 import { readFileSync } from 'node:fs';
-import type { Provenance } from '../domain/entry.js';
-import { isLiveAt } from '../domain/facts.js';
-import { admissibleAdvisory, isNomination, type FactNomination, type Nominated } from '../domain/support.js';
-import { applyFactDecisions, assertFactFor, changesSince, enqueueNominations, factQueue, listFacts, sweep } from '../app/facts.js';
-import { openContext } from '../open.js';
-import { need, one, type Args, type Command } from './args.js';
+import { need, one, openContext, openRegistry, type Args, type Command, type Provenance } from '@kedge-agentic/resourcify';
+import { isLiveAt } from './model.js';
+import { admissibleAdvisory, isNomination, type FactNomination, type Nominated } from './nominations.js';
+import { applyFactDecisions, assertFactFor, enqueueNominations, factQueue, listFacts, sweep } from './facts.js';
+import { factAudit } from './view.js';
 
 const readJsonFile = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
-
-export const cmdChanges: Command = async (root, a) => {
-  const cs = await changesSince(await openContext(root), one(a, 'since'));
-  if (one(a, 'format') === 'json') return void console.log(JSON.stringify(cs, null, 2));
-  if (!cs.length) return void console.log('没有变更记录。');
-  for (const c of cs) console.log(`${c.at}\t${c.what}\t${c.kind}\t${c.id}\t${c.key}`);
-};
 
 export const cmdKg: Command = async (root, a) => {
   const sub = a._[1];
@@ -64,7 +56,19 @@ export const cmdKg: Command = async (root, a) => {
     );
     return;
   }
-  throw new Error('用法：resourcify kg facts|assert|sweep');
+  if (sub === 'audit') {
+    const r = await factAudit(ctx, await openRegistry(ctx));
+    if (one(a, 'format') === 'json') return void console.log(JSON.stringify(r, null, 2));
+    if (!r.expiredFacts.length && !r.factNominations) return void console.log('事实库没有需要决定的事。');
+    if (r.expiredFacts.length) {
+      console.log('有效期已过但状态仍为现行的事实：');
+      for (const f of r.expiredFacts) console.log(`  ${f.id}\t${f.subject} · ${f.attribute} = ${f.value}\t截至 ${f.to ?? '未设'}`);
+      console.log('  过期的事实库会使自动化程序以为已经核对过。请登记新的现行值，或明确注销。');
+    }
+    if (r.factNominations) console.log(`事实候选 ${r.factNominations} 条。下一步：resourcify nominate --list`);
+    return 2;
+  }
+  throw new Error('用法：resourcify kg facts|assert|sweep|audit');
 };
 
 function parseFactNomination(a: Args): FactNomination {

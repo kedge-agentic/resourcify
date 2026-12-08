@@ -7,8 +7,7 @@
  * 沿用 I1（id 一次生成）、I3、I5（无法自动决定的情况必须显式报告）、I6（来源按字段记录）。
  * 不沿用 L0 至 L3：事实是推断得出的，不满足「印在材料上」这一条件，因此它不是资源。
  */
-import { ulid, type MintOptions } from './kind.js';
-import { isProvenance, type Provenance } from './entry.js';
+import { Blocked, isIsoDate, isProvenance, ulid, type MintOptions, type Provenance } from '@kedge-agentic/resourcify';
 
 export interface Fact {
   id: string;
@@ -48,17 +47,11 @@ export const emptyKg = (): Kg => ({ facts: [], entities: [] });
  * 事实的区间冲突：需要事实负责人裁定，不是程序错误。适配器据此返回「需要人工处理」
  * （CLI 退出码 2，REST 409），不得当作内部错误，也不得从中任选一项。
  */
-export class FactConflict extends Error {
+export class FactConflict extends Blocked {
   constructor(message: string, readonly facts: readonly string[] = []) {
-    super(message);
+    super(message, facts);
     this.name = 'FactConflict';
   }
-}
-
-export function isIsoDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 /**

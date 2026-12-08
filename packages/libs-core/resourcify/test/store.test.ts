@@ -205,11 +205,11 @@ describe.each(BACKENDS)('Store 契约 · %s', (_name, make) => {
     }
   });
 
-  it('扩展存储与专用成员读写同一份数据', async () => {
+  it('扩展存储：同一路径写入再读出，读到同一份数据', async () => {
     const s = make();
-    await s.kg.write({ facts: [], entities: [{ id: 'ent_1', name: 'x', aliases: [] }] } as never);
-    const raw = await s.doc<{ entities: unknown[] }>('kg/store.json', () => ({ entities: [] }), { wrap: (v) => v, unwrap: (r: { entities: unknown[] }) => r }).read();
-    expect(raw.entities).toHaveLength(1);
+    const codec = { wrap: (v: { entities: unknown[] }) => ({ schema: 'x/1', ...v }), unwrap: (r: { entities: unknown[] }) => ({ entities: r.entities }) };
+    await s.doc('kg/store.json', () => ({ entities: [] as unknown[] }), codec).write({ entities: [{ id: 'ent_1' }] });
+    expect((await s.doc('kg/store.json', () => ({ entities: [] as unknown[] }), codec).read()).entities).toHaveLength(1);
   });
 
   it('对账文件与裁定记录返回写入的位置', async () => {

@@ -27,17 +27,13 @@ function render(d: Description): string {
   L.push('', `关系：${d.relations.total} 条（取代 ${d.relations.supersededBy} · 更正 ${d.relations.correctedBy} · 冲突 ${d.relations.conflictsWith}）`);
   if (!d.relations.closureConsistent) L.push('  闭包与关系不一致。请运行 resourcify reconcile --apply 或 commit 重算。');
 
-  L.push(
-    `事实库：${d.facts.enabled ? `${d.facts.active} 条现行 / 共 ${d.facts.total} 条 · 实体 ${d.facts.entities} 个` : '尚未启用'}`,
-    `  设立方 ${d.facts.asserters.join('、') || '无'}   反查范围 ${d.facts.mentioners.join('、') || '无'}`,
-  );
   L.push(`入口层：别名 ${d.layer.aliases} · 轴 ${d.layer.axes} · 场景入口 ${d.layer.entrypoints}（已采纳的候选 ${d.layer.adopted} 条）`);
   L.push(
     d.coverage.scenarios
       ? `覆盖声明：${d.coverage.scenarios} 个场景（覆盖 ${d.coverage.covered} · 不覆盖 ${d.coverage.notCovered}）`
       : '覆盖声明：空。空结果一律报 not-found，无法判定 not-covered。',
   );
-  L.push(`队列：待裁定 ${d.queues.pending} · 内容候选 ${d.queues.contentNominations} · 事实候选 ${d.queues.factNominations}`);
+  L.push(`队列：待裁定 ${d.queues.pending} · 内容候选 ${d.queues.contentNominations}`);
   L.push(`未命中记录：${d.misses} 条`);
   L.push(`未归档材料：${d.unfiled.count} 份${d.unfiled.count ? `（${d.unfiled.ids.slice(0, 5).join(' ')}${d.unfiled.count > 5 ? ' …' : ''}）` : ''}`);
   if (d.unfiled.count) L.push('  该统计只代表「零派生产物」，不是完整性检查：部分抽取与错误抽取都不在其中。');

@@ -9,7 +9,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../packages/mcp/resourcify-mcp/dist/index.js';
 import { handle } from '../packages/side/resourcify-gateway/dist/index.js';
-import { openContext, FsStore, Kinds, writeJson, openRegistry, currentView, indexEntries, assertFact, currentValue } from '../packages/libs-core/resourcify/dist/index.js';
+import { openContext, FsStore, Kinds, writeJson, openRegistry, currentView, indexEntries } from '../packages/libs-core/resourcify/dist/index.js';
+import { assertFact, currentValue, kgDoc } from '../packages/side/resourcify-facts/dist/index.js';
 
 const root = mkdtempSync(join(tmpdir(), 'resourcify-review-'));
 const kinds = {
@@ -25,7 +26,7 @@ try {
   const secret = { kind: 'review-private', id: K.mintId('review-private'), key: 'secret/01', title: 'PRIVATE_TITLE', fingerprint: 'x' };
   await store.entries(secret.kind).write([secret]);
   await store.index(secret.kind).build([secret]);
-  await store.kg.write({ facts: [{ id: 'fact_review', subject: 'private-role', attribute: 'holder', value: 'PRIVATE_VALUE', from: '2026-01-01', to: null, evidence: secret.id, provenance: 'human', status: 'active' }], entities: [] });
+  await kgDoc(store).write({ facts: [{ id: 'fact_review', subject: 'private-role', attribute: 'holder', value: 'PRIVATE_VALUE', from: '2026-01-01', to: null, evidence: secret.id, provenance: 'human', status: 'active' }], entities: [] });
   server = await createServer({ root, kinds: ['review-public'] });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);

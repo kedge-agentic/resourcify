@@ -1,20 +1,20 @@
 /**
  * 读取一次注册表，把服务层的五条规则与支持性系统的三个接口封装为一个门面。
- * CLI、REST、MCP、Nest 共用这一条读取路径。
+ * CLI、REST、MCP、Nest 共用这一条读取路径。插件（事实库等）在它之上读取自己的数据，可见性依据 `evidenceIds`。
  *
  * 如果存在两条读取路径，伴随信息会在其中一条上缺失而不被察觉：数据全部正确，消费方仍然取得过期答案。
- * 挂载范围也在这里判断：事实、变更、候选、索引全部按范围过滤，门面上没有第二处判断。
+ * 挂载范围也在这里判断：条目、变更、索引全部按范围过滤，门面上没有第二处判断。
  */
 import type { KindSpec } from '../domain/kind.js';
 import { indexEntries, type Entry } from '../domain/entry.js';
 import { companionOf, containersOf, currentView, type Companion, type CompanionContext, type ContainerRef, type CurrentView, type Validity } from '../domain/companion.js';
 import { find, type FindResult } from '../domain/findability.js';
 import { describeResource, listField, pageOf, type FieldListing, type FieldOutOfScope, type NoSuchField, type NotDescribed, type ResourceDescription } from '../domain/fields.js';
-import { currentValue, isIsoDate, visibleFacts, type Fact } from '../domain/facts.js';
-import { nominationInScope, sortNominations, type Change, type Nominated } from '../domain/support.js';
+import { isIsoDate } from '../domain/date.js';
+import type { Change } from '../domain/support.js';
 import { parseRef, formatRef, refStateOf, type Ref, type ResolvedRef } from '../domain/ref.js';
 import { isVersionId, type VersionRecord, type VersionScope } from '../domain/version.js';
-import { stamp, withLock, type Context } from './context.js';
+import { stamp, type Context } from './context.js';
 
 /**
  * I7 · 隔离依据类型实现，不依据过滤实现。一个挂载范围对应一组 kind。
@@ -52,7 +52,7 @@ export interface Registry {
   entries: Entry[];
   /** 当前范围挂载的 kind 及其声明。调用方据此得知可以查询的内容。 */
   mounted: Record<string, KindSpec>;
-  /** 范围内的全部 id。事实与候选的可见性依据它判断。 */
+  /** 范围内的全部 id。插件数据（事实、候选）的可见性依据它判断。 */
   evidenceIds: ReadonlySet<string>;
   /**
    * I4 · 条目与伴随信息在同一个返回中。取不到时返回带类型的空结果，不返回 null。
@@ -87,13 +87,7 @@ export interface Registry {
   /** 索引文件。范围外的 kind 返回 `null`，与列表共用同一个范围判断。 */
   indexFiles(kind: string): Promise<string[] | null>;
   indexFile(kind: string, path: string): Promise<string | null>;
-  /** 事实库只读。证据不在范围内的事实不可见。 */
-  facts(filter?: { subject?: string | null; attribute?: string | null }): Promise<Fact[]>;
-  currentValue(subject: string, attribute: string, asOf?: string): Promise<Fact | null>;
   changes(since?: string): Promise<Change[]>;
-  nominations(): Promise<Nominated[]>;
-  /** 候选入口，是分析器唯一可以写入的位置。调用方先校验形状与范围。 */
-  nominate(items: readonly Omit<Nominated, 'at'>[]): Promise<{ accepted: number; queued: number }>;
 }
 
 /**
@@ -148,7 +142,6 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     asOf,
     sourceValidity,
   });
-  const inScope = (n: Nominated) => nominationInScope(n, evidenceIds);
   // 向上移动只经过声明为容器的 kind。containerKinds 总是包含 kind 本身（取代的继承需要它）；
   // 导航时只有该 kind 经由 fields 能到达自身，才把同 kind 的上级算作容器。
   const navKinds = (k: string) => {
@@ -248,16 +241,6 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
     },
     indexFiles: async (kind) => (kind in mounted ? store.index(kind).files() : null),
     indexFile: async (kind, path) => (kind in mounted ? store.index(kind).file(path) : null),
-    facts: async (filter = {}) => visibleFacts(await store.kg.read(), evidenceIds, filter),
-    currentValue: async (subject, attribute, asOf) => currentValue(await store.kg.read(), subject, attribute, asOf, evidenceIds),
     changes: async (since) => (await store.changes.read(since)).filter((c) => c.kind in mounted),
-    nominations: async () => sortNominations((await store.factQueue.read()).filter(inScope)),
-    nominate: (items) =>
-      withLock(ctx, 'nominate', async () => {
-        const at = stamp(ctx);
-        const queue = [...(await store.factQueue.read()), ...items.map((x) => ({ n: x.n, basis: x.basis, provenance: x.provenance, evidence: x.evidence, at }))];
-        await store.factQueue.write(queue);
-        return { accepted: items.length, queued: queue.filter(inScope).length };
-      }),
   };
 }

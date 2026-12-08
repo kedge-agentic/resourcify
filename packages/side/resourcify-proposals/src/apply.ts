@@ -15,12 +15,10 @@
 import {
   allEntries,
   allIds,
-  assertFactFor,
   assertSupersession,
   buildClosure,
   buildLayer,
   capture,
-  currentValue,
   declareKind,
   isIsoDate,
   isProvenance,
@@ -35,6 +33,7 @@ import {
   type RelationType,
   type Status,
 } from '@kedge-agentic/resourcify';
+import { assertFactFor, currentValue, kgDoc } from '@kedge-agentic/resourcify-facts';
 import { relationDigest, type ChangeMode, type ProposalItem } from './model.js';
 
 export interface Applied {
@@ -158,7 +157,7 @@ export async function precondition(ctx: Context, item: ProposalItem): Promise<st
     if (!subject || !attribute || !evidence) return '载荷缺少 subject、attribute 或 evidence';
     if (!(await allIds(ctx)).has(evidence)) return `证据 ${evidence} 不是一条已登记的条目`;
     if (base?.currentValue !== undefined) {
-      const now = currentValue(await ctx.store.kg.read(), subject, attribute)?.value ?? null;
+      const now = currentValue(await kgDoc(ctx.store).read(), subject, attribute)?.value ?? null;
       if (now !== base.currentValue) return `${subject}·${attribute} 的现行值已经改变（当前 ${now ?? '无'}，生成提案时为 ${base.currentValue ?? '无'}）`;
     }
     return undefined;
@@ -327,11 +326,11 @@ async function applyEntityLink(ctx: Context, p: Record<string, unknown>): Promis
   const name = pick(p, 'name');
   const entityId = pick(p, 'entityId');
   if (!name || !entityId) throw new Error('载荷缺少 name 或 entityId');
-  const kg = await ctx.store.kg.read();
+  const kg = await kgDoc(ctx.store).read();
   const hit = kg.entities.find((e) => e.id === entityId);
   if (!hit) throw new Error(`实体 ${entityId} 不存在`);
   if (hit.aliases.includes(name)) return { ids: [entityId], note: '别名已存在' };
-  await ctx.store.kg.write({ ...kg, entities: kg.entities.map((e) => (e.id === entityId ? { ...e, aliases: [...e.aliases, name] } : e)) });
+  await kgDoc(ctx.store).write({ ...kg, entities: kg.entities.map((e) => (e.id === entityId ? { ...e, aliases: [...e.aliases, name] } : e)) });
   return { ids: [entityId] };
 }
 

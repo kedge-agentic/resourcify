@@ -1,0 +1,27 @@
+/**
+ * 挂到 `resourcify` 命令下的插件：`resourcify kg …` 与 `resourcify nominate …`。
+ *
+ *   resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-facts
+ */
+import { PLUGIN_API, type Plugin } from '@kedge-agentic/resourcify';
+import { cmdKg, cmdNominate } from './cli.js';
+import { seedFacts } from './seed.js';
+
+const plugin: Plugin = {
+  api: PLUGIN_API,
+  name: 'facts',
+  commands: { kg: cmdKg, nominate: cmdNominate },
+  writes: ['kg assert', 'kg sweep', 'nominate'],
+  seed: seedFacts,
+  usage: `  kg facts [--subject <s>] [--as-of <日期>]  查询现行值。不修改注册表
+  kg assert --subject --attribute --value --from --evidence <src_id> --kind <设立性 kind>
+                                            登记事实。旧事实注销并建立取代关系，不静默覆盖
+  kg sweep --subject <s> --attribute <a>     反查提及，产出警示候选而不是警示
+  kg audit [--format json]                  过期事实与事实候选队列
+  nominate --type fact|entity-link|advisory --basis <依据> --evidence <id> …
+                                            候选入口。分析器没有直接写入权限
+  nominate --from <候选文件>                 批量提交候选（事实判定规则运行完成后一次提交一批）
+  nominate --list | --apply <裁定文件>       事实队列。与内容队列分开，裁定者不同`,
+};
+
+export default plugin;

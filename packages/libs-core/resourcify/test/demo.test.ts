@@ -54,28 +54,9 @@ describe('种子程序建出来的注册表', () => {
     expect(decisions.some((f) => f.startsWith('sop-step'))).toBe(true);
   });
 
-  it('事实库有现行值，设立方与反查范围符合声明', async () => {
-    expect(d.facts.enabled).toBe(true);
-    expect(d.facts.asserters).toEqual(['source']);
-    expect(d.facts.mentioners).toEqual(['sop-step']);
-    const reg = await openRegistry(root);
-    const now = await reg.currentValue('跨境订单财务复核人', 'role-holder', '2026-09-15');
-    expect(now?.value).toBe('王芳');
-    const before = await reg.currentValue('跨境订单财务复核人', 'role-holder', '2025-01-01');
-    expect(before?.value).toBe('李明');
-  });
-
-  it('警示随条目返回：正文与指纹均未改动，变化的只是伴随信息', async () => {
-    expect(seeded.advisories).toBeGreaterThan(0);
-    const reg = await openRegistry(root);
-    const mentioning = reg.entries.find((e) => JSON.stringify(e.data ?? {}).includes('李明'));
-    expect(mentioning).toBeDefined();
-    const got = reg.get(mentioning!.id);
-    expect('entry' in got).toBe(true);
-    if ('entry' in got) {
-      expect((got.entry.data as { text: string }).text).toContain('李明');
-      expect(got.companion.advisory?.length).toBeGreaterThan(0);
-    }
+  it('不加载插件时没有事实与警示：它们由事实插件补写', () => {
+    expect(seeded.extra).toEqual({});
+    expect(seeded.advisories).toBe(0);
   });
 
   it('覆盖声明齐备：四个场景，两个覆盖、两个不覆盖', () => {
@@ -89,8 +70,14 @@ describe('种子程序建出来的注册表', () => {
     expect(d.misses).toBeGreaterThanOrEqual(1);
   });
 
-  it('未归档材料为零：四份原件要么产出了条目，要么充当了事实证据', () => {
-    expect(d.unfiled.count).toBe(0);
+  it('未归档材料只有任免通知：它只充当事实证据，而事实库是插件，核心看不到这一用途', async () => {
+    const reg = await openRegistry(root);
+    const docs = d.unfiled.ids.map((id) => {
+      const got = reg.get(id);
+      return 'entry' in got ? (got.entry.data as { docNumber?: string }).docNumber : undefined;
+    });
+    expect(docs.length).toBeGreaterThan(0);
+    expect(docs.every((doc) => ZH.facts.some((f) => f.evidenceDoc === doc))).toBe(true);
   });
 });
 
@@ -146,13 +133,12 @@ describe('英文语料', () => {
     en = await describeRegistry(await openContext(enRoot));
   }, 60_000);
 
-  it('与中文语料建出同样的形状：条目数、资源种类、关系、事实、覆盖', () => {
+  it('与中文语料建出同样的形状：条目数、资源种类、关系、覆盖', () => {
     expect(en.entries).toBe(d.entries);
     expect(en.kinds.map((k) => k.kind).sort()).toEqual(d.kinds.map((k) => k.kind).sort());
     expect(en.relations.supersededBy).toBe(d.relations.supersededBy);
-    expect(en.facts.total).toBe(d.facts.total);
     expect(en.coverage).toEqual(d.coverage);
-    expect(en.unfiled.count).toBe(0);
+    expect(en.unfiled.count).toBe(d.unfiled.count);
   });
 
   it('段值不含空格：段值会成为索引文件名与 index:// 的路径', () => {
@@ -173,12 +159,6 @@ describe('英文语料', () => {
     const reg = await openRegistry(enRoot);
     const r = await reg.find('finance needs the month-end reconciliation rule', { log: false });
     expect(r.empty?.result).toBe('not-covered');
-  });
-
-  it('现行值是接任者，历史值仍然查得到', async () => {
-    const reg = await openRegistry(enRoot);
-    expect((await reg.currentValue('cross-border finance reviewer', 'role-holder'))?.value).toBe('Robin Avery');
-    expect((await reg.currentValue('cross-border finance reviewer', 'role-holder', '2025-01-01'))?.value).toBe('Lee Morgan');
   });
 
   it('两种语料都已登记，命令行的 --lang 两者都接受', () => {

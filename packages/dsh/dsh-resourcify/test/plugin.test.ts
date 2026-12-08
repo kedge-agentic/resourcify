@@ -13,6 +13,7 @@ import type { SkillProvider } from '@deepseek-ai/dsh-skill';
 import { FsStore, Kinds, type Entry } from '@kedge-agentic/resourcify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apply, Config, PROMPT_TEXT, TOOL_NAMES } from '../src/index.js';
+import { kgDoc } from '@kedge-agentic/resourcify-facts';
 
 const KINDS = {
   'web-step': { prefix: 'wst', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['data.text'] } },
@@ -67,7 +68,7 @@ beforeAll(async () => {
   answerId = a.id;
   await store.entries('web-answer').write([a]);
   await store.index('web-answer').build([a]);
-  await store.kg.write({
+  await kgDoc(store).write({
     entities: [],
     facts: [
       { id: 'fact_public', subject: '复核人', attribute: 'role-holder', value: '王芳', from: '2026-07-01', to: null, evidence: stepId, provenance: 'human', status: 'active' },

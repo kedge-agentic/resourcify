@@ -17,8 +17,7 @@ import type { Entry, Staged } from '../domain/entry.js';
 import type { Closure, Marks, Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
 import type { Coverage, EntryLayer, Miss, Nomination } from '../domain/findability.js';
-import type { Kg } from '../domain/facts.js';
-import type { Change, Nominated } from '../domain/support.js';
+import type { Change } from '../domain/support.js';
 import type { VersionRecord } from '../domain/version.js';
 
 export interface Doc<T> {
@@ -209,8 +208,5 @@ export interface Store {
   doc<T>(rel: string, fallback: () => T, codec?: DocCodec<T>): Doc<T>;
   log<T extends { at: string }>(rel: string): Log<T>;
 
-  readonly kg: Doc<Kg>;
-  /** 事实类候选队列。与内容队列分开，因为裁定者不同。 */
-  readonly factQueue: Doc<Nominated[]>;
   readonly changes: Log<Change>;
 }

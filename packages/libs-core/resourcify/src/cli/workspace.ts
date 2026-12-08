@@ -8,6 +8,7 @@ import { isRegistry, listRegistries, registriesDir, setActive } from '../workspa
 import { initRegistry } from '../workspace/init.js';
 import { resolveRegistry } from '../workspace/resolve.js';
 import { all, one, type Command } from './args.js';
+import { loadPlugins } from './plugin.js';
 
 const CORE_VERSION = '0.1.0';
 
@@ -74,12 +75,19 @@ export const cmdDemo: Command = async (_root, a) => {
     throw new Error(`${name} 已经存在（${target}）。重建请加 --reset，该操作会丢弃其中的全部改动。`);
   }
 
-  const created = initRegistry({ name, template: 'empty', core: CORE_VERSION });
-  const r = await seedDemo({ root: created.root, corpus });
+  const plugins = all(a, 'plugin').map((p) => p.trim());
+  if (plugins.some((p) => !p)) throw new Error('--plugin 需要一个包名或路径。');
+  const created = initRegistry({ name, template: 'empty', core: CORE_VERSION, plugins });
+  // 动态引入：main 引用本文件，静态引入会形成环。
+  const { COMMANDS } = await import('./main.js');
+  const loaded = await loadPlugins(created.root, COMMANDS);
+  const r = await seedDemo({ root: created.root, corpus, extensions: loaded.plugins.flatMap((p) => (p.seed ? [p.seed] : [])) });
 
   console.log(`注册表：${r.root}`);
   console.log(`示范语料（${lang}）：${corpus.summary}`);
-  console.log(`条目 ${r.entries} 条 · 事实 ${r.facts} 条 · 警示 ${r.advisories} 条 · 未命中记录 ${r.misses} 条`);
+  const extra = Object.entries(r.extra).map(([k, n]) => ` · ${k} ${n}`).join('');
+  console.log(`条目 ${r.entries} 条 · 警示 ${r.advisories} 条 · 未命中记录 ${r.misses} 条${extra}`);
+  if (!plugins.length) console.log('未加载插件：事实库等示范数据由插件补写，例如 resourcify demo --reset --plugin @kedge-agentic/<插件包>。');
   if (r.adjudicated.length) {
     console.log(`对账在 ${[...new Set(r.adjudicated)].join('、')} 上因存在无法配对的记录而停下，已按语料自带的裁定处理，裁定记录保留在注册表中。`);
   }

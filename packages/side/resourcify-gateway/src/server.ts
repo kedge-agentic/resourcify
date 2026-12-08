@@ -12,10 +12,7 @@ import {
   audit,
   compareKey,
   describeRegistry,
-  FactConflict,
   isIsoDate,
-  isNomination,
-  nominationInScope,
   openContext,
   openRegistry,
   unfiled,
@@ -23,6 +20,7 @@ import {
   type Registry,
   type Scope,
 } from '@kedge-agentic/resourcify';
+import { describeFacts, factAudit, FactConflict, factUses, isNomination, nominationInScope, openFacts } from '@kedge-agentic/resourcify-facts';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 export interface ServeOptions extends Scope {
@@ -138,9 +136,9 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     const subject = q('subject');
     const attribute = q('attribute');
     if (subject && attribute) {
-      let f: Awaited<ReturnType<typeof reg.currentValue>>;
+      let f: Awaited<ReturnType<ReturnType<typeof openFacts>['currentValue']>>;
       try {
-        f = await reg.currentValue(subject, attribute, q('asOf') ?? undefined);
+        f = await openFacts(ctx, reg).currentValue(subject, attribute, q('asOf') ?? undefined);
       } catch (e) {
         // 区间冲突需要人工裁定，以明确的类型返回，不当作内部错误。
         if (e instanceof FactConflict) return json(res, 409, { code: 'CONFLICT', message: e.message, facts: e.facts });
@@ -149,10 +147,11 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
       // 查询不到时返回 404 而不是空对象：空对象会被理解为「已经核对过，没有变更」。
       return f ? json(res, 200, f) : json(res, 404, { result: 'not-found', subject, attribute, note: '事实库的覆盖不完整属于正常情况，查询不到不等于事实未发生变更。' });
     }
-    return json(res, 200, { facts: await reg.facts({ subject, attribute }) });
+    return json(res, 200, { facts: await openFacts(ctx, reg).facts({ subject, attribute }) });
   }
   // 自述与未归档清单走同一条读取路径，因此挂载范围同样生效：范围之外的结构不出现在这里。
-  if (seg.length === 1 && seg[0] === 'describe') return json(res, 200, await describeRegistry(ctx, scope));
+  // 事实库在插件中：自述与审计在这里合并它那一部分，形状与拆分之前相同。
+  if (seg.length === 1 && seg[0] === 'describe') return json(res, 200, { ...(await describeRegistry(ctx, scope, await factUses(ctx, reg))), facts: await describeFacts(ctx, reg) });
   // 一个资源的描述。该 kind 没有声明 fields 时 404 并带类型：它不是一个被描述的资源，不是不存在。
   if (seg.length === 2 && seg[0] === 'describe') {
     const r = reg.describe(seg[1]);
@@ -169,9 +168,9 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     }
     return 'result' in r ? json(res, 404, r) : json(res, 200, r);
   }
-  if (seg.length === 1 && seg[0] === 'audit') return json(res, 200, await audit(ctx, scope));
+  if (seg.length === 1 && seg[0] === 'audit') return json(res, 200, { ...(await audit(ctx, scope, await factUses(ctx, reg))), facts: await factAudit(ctx, reg) });
   if (seg.length === 1 && seg[0] === 'inbox') {
-    const list = await unfiled(ctx, scope);
+    const list = await unfiled(ctx, scope, await factUses(ctx, reg));
     return json(res, 200, { count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
   }
 
@@ -204,7 +203,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
 
   // 三 · 候选入口。这是分析器唯一可以写入的位置，只产生候选，不产生裁定。
   if (seg[0] === 'nominations') {
-    if (req.method === 'GET') return json(res, 200, { nominations: await reg.nominations() });
+    if (req.method === 'GET') return json(res, 200, { nominations: await openFacts(ctx, reg).nominations() });
     if (req.method === 'POST') {
       return body(req, res, async (parsed) => {
         const raw = parsed && typeof parsed === 'object' ? (parsed as { nominations?: unknown }).nominations : undefined;
@@ -212,7 +211,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
         const items = raw.map((item: unknown) => (item && typeof item === 'object' ? { provenance: 'model:per-item', ...item } : item));
         if (!items.every(isNomination)) return json(res, 400, { code: 'BAD_REQUEST', message: 'Invalid nomination type, fields, dates, evidence, or provenance.' });
         if (!items.every((item) => nominationInScope(item, reg.evidenceIds))) return json(res, 404, { code: 'NOT_FOUND', message: 'Nomination evidence or target is unavailable in this scope.' });
-        json(res, 202, { ...(await reg.nominate(items)), note: '候选已进入审核队列，尚未形成裁定或外部更新确认。' });
+        json(res, 202, { ...(await openFacts(ctx, reg).nominate(items)), note: '候选已进入审核队列，尚未形成裁定或外部更新确认。' });
       });
     }
     return json(res, 405, { code: 'METHOD_NOT_ALLOWED' });

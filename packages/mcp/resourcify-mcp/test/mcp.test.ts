@@ -13,6 +13,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { FsStore, Kinds, type Entry } from '@kedge-agentic/resourcify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { kgDoc } from '@kedge-agentic/resourcify-facts';
 
 const BIN = fileURLToPath(new URL('../dist/bin.js', import.meta.url));
 const KINDS = {
@@ -62,7 +63,7 @@ beforeAll(async () => {
   answerId = ans.id;
   await store.entries('mcp-answer').write([ans]);
   await store.index('mcp-answer').build([ans]);
-  await store.kg.write({ entities: [], facts: [{ id: 'fact_private', subject: 'private-role', attribute: 'holder', value: 'SECRET', from: '2020-01-01', to: null, evidence: answerId, provenance: 'human', status: 'active' }] });
+  await kgDoc(store).write({ entities: [], facts: [{ id: 'fact_private', subject: 'private-role', attribute: 'holder', value: 'SECRET', from: '2020-01-01', to: null, evidence: answerId, provenance: 'human', status: 'active' }] });
 
   client = new Client({ name: 'test', version: '0' });
   // 只挂载 mcp-step。答案类资源在同一份注册表中，但不在本实例的范围内。

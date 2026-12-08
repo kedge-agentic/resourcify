@@ -10,11 +10,10 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Blocked } from '../app/context.js';
-import { FactConflict } from '../domain/facts.js';
 import { parse, type Args, type Command } from './args.js';
 import { cmdCommit, cmdGet, cmdHistory, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
 import { cmdEntry, cmdFindability } from './findability.js';
-import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
+import { cmdChanges } from './changes.js';
 import { cmdDescribe, cmdList } from './describe.js';
 import { cmdDemo, cmdInit, cmdRegistry } from './workspace.js';
 import { cmdAdd, cmdRetire } from './capture.js';
@@ -30,8 +29,9 @@ const USAGE = `resourcify <命令>
   init [--name <名称> | --path <目录>] [--template note|empty] [--plugin <包名或路径> …]
                                             创建一份注册表。已经存在时只补写清单与插件声明，不触碰数据
   registry list | registry use <名称或路径>  列出已知的注册表 / 切换当前激活的一份
-  demo [--lang zh|en] [--name <名称>] [--reset]
-                                            创建一份带内容的示范注册表，独立于其他注册表
+  demo [--lang zh|en] [--name <名称>] [--reset] [--plugin <包名或路径>]…
+                                            创建一份带内容的示范注册表，独立于其他注册表。
+                                            给出插件时一并声明，并由插件补写它那一部分示范数据
   describe [<资源 id>] [--kinds a,b] [--json]
                                             自述：结构、关系、事实库、入口层、覆盖声明与队列。
                                             给出 id 时描述这个资源：有哪些字段、各有多少单元、什么格式
@@ -69,14 +69,6 @@ const USAGE = `resourcify <命令>
   findability misses [--since <日期>]        未命中记录，按目的原话聚类
   findability eval [--set <场景表>] [--baseline <上次结果>]
                                             首步收窄率、到达步数、空答案正确率
-  kg facts [--subject <s>] [--as-of <日期>]  查询现行值。不修改注册表
-  kg assert --subject --attribute --value --from --evidence <src_id> --kind <设立性 kind>
-                                            登记事实。旧事实注销并建立取代关系，不静默覆盖
-  kg sweep --subject <s> --attribute <a>     反查提及，产出警示候选而不是警示
-  nominate --type fact|entity-link|advisory --basis <依据> --evidence <id> …
-                                            候选入口。分析器没有直接写入权限
-  nominate --from <候选文件>                 批量提交候选（事实判定规则运行完成后一次提交一批）
-  nominate --list | --apply <裁定文件>       事实队列。与内容队列分开，裁定者不同
   changes [--since <日期>]                   变更订阅：新版本、新原件或状态变更
   keystat --kind <kind> --sample <候选.json> [--candidate-sep <字符>] …
                                             位置冲突与分隔符统计。确定段位之前先实际统计一遍
@@ -130,10 +122,6 @@ export const COMMANDS = [
   'entry build',
   'findability misses',
   'findability eval',
-  'kg facts',
-  'kg assert',
-  'kg sweep',
-  'nominate',
   'changes',
 ] as const;
 
@@ -163,8 +151,6 @@ const TABLE: Record<string, Command> = {
   view: cmdView,
   entry: cmdEntry,
   findability: cmdFindability,
-  kg: cmdKg,
-  nominate: cmdNominate,
   changes: cmdChanges,
 };
 
@@ -182,7 +168,7 @@ const WITHOUT_REGISTRY = new Set(['init', 'registry', 'demo']);
  * 解析链里「当前目录」与「当前激活的一份」并存，两者并存正是「提交到了错误的注册表」
  * 得以发生的条件。写完之后再说为时已晚，因此这一行在执行之前打印。
  */
-const WRITES: ReadonlySet<string> = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'inbox dismiss', 'migrate']);
+const WRITES: ReadonlySet<string> = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'add', 'retire', 'inbox dismiss', 'migrate']);
 
 /** 核心用法，加上已加载插件的用法。 */
 function usage(loaded?: Loaded): string {
@@ -190,8 +176,12 @@ function usage(loaded?: Loaded): string {
   return USAGE + extra.join('');
 }
 
-/** 需要人工裁定的情况：退出码 2。插件可能装着另一份核心，因此也按名称识别，不只依据 instanceof。 */
-const isBlocked = (e: unknown): boolean => e instanceof Blocked || e instanceof FactConflict || (e instanceof Error && (e.name === 'Blocked' || e.name === 'FactConflict'));
+/**
+ * 需要人工裁定的情况：退出码 2。插件可能装着另一份核心，因此不只依据 instanceof：
+ * `Blocked` 及其子类带 `blocked: true`，名称为 Blocked 的错误也算。
+ */
+const isBlocked = (e: unknown): boolean =>
+  e instanceof Blocked || (e instanceof Error && (e.name === 'Blocked' || (e as { blocked?: unknown }).blocked === true));
 
 export async function main(argv: readonly string[]): Promise<number> {
   const a = parse(argv);

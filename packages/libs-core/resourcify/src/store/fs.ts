@@ -6,9 +6,9 @@
  * <root>/<kind>/entries/<分片>.json     条目全文
  * <root>/<kind>/index/<分片>.tsv        第一列永远是 id · 第二列是 key · 索引不包含正文
  * <root>/_staging/<kind>[.resolved|.minted].json
- * <root>/_pending/<kind>.json · _pending/facts.json
+ * <root>/_pending/<kind>.json
  * <root>/_reports/ · _decisions/ · _derived/ · _changes/
- * <root>/relations.json · marks.json · coverage.json · kg/store.json · entry/*
+ * <root>/relations.json · marks.json · coverage.json · entry/*
  * ```
  *
  * ponytail: 同步的 fs 调用包装为 Promise。注册表是文件，读取耗时为毫秒级；性能不足时换用 `fs/promises`，接口不变。
@@ -21,9 +21,8 @@ import { compareKey, type Entry } from '../domain/entry.js';
 import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
 import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
-import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
-import type { Change, Nominated } from '../domain/support.js';
+import type { Change } from '../domain/support.js';
 import type { VersionRecord } from '../domain/version.js';
 import type { Dismissal, Doc, DocCodec, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Rejection, Store, Unlock } from './store.js';
 import { byShard, entriesFile, extensionPath, renderIndex, shardOf } from './layout.js';
@@ -150,8 +149,6 @@ export class FsStore implements Store {
   readonly layer: Doc<EntryLayer>;
   readonly coverage: Doc<Coverage>;
   readonly misses: Log<Miss>;
-  readonly kg: Doc<Kg>;
-  readonly factQueue: Doc<Nominated[]>;
   readonly changes: Log<Change>;
 
   constructor(readonly root: string) {
@@ -171,8 +168,6 @@ export class FsStore implements Store {
     this.layer = this.file<EntryLayer>(join('_derived', 'entry.json'), () => EMPTY_LAYER);
     this.coverage = this.file<Coverage>('coverage.json', () => ({ scenarios: [] }));
     this.misses = this.jsonl<Miss>(join('entry', 'misses.jsonl'));
-    this.kg = this.file<Kg>(join('kg', 'store.json'), emptyKg, (v) => ({ schema: 'resourcify/kg/1', ...v }), (r: Kg) => ({ facts: r.facts ?? [], entities: r.entities ?? [] }));
-    this.factQueue = this.file<Nominated[]>(join('_pending', 'facts.json'), () => [], (v) => ({ schema: 'resourcify/fact-queue/1', nominations: v }), (r: { nominations: Nominated[] }) => r.nominations);
     this.changes = this.jsonl<Change>(join('_changes', 'log.jsonl'));
   }
 

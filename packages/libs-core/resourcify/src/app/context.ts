@@ -22,6 +22,8 @@ export async function createContext(store: Store, opts: { now?: () => Date } = {
 
 /** 退出码 2 表示需要人工裁定，不表示失败。写入路径依靠它阻止未经裁定的写入。 */
 export class Blocked extends Error {
+  /** 跨包识别用：插件可能装着另一份核心，instanceof 不可靠。 */
+  readonly blocked = true as const;
   constructor(message: string, readonly detail?: unknown) {
     super(message);
     this.name = 'Blocked';

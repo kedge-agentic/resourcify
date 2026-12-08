@@ -5,7 +5,7 @@
  *
  * | 层 | 职责 | 不得引用 |
  * |---|---|---|
- * | `domain/` | 身份、对账、伴随信息、验收、入口层、事实，全部为纯规则 | node:*、全局状态、其他层 |
+ * | `domain/` | 身份、版本、对账、伴随信息、验收、入口层，全部为纯规则 | node:*、全局状态、其他层 |
  * | `store/` | 持久化端口 `Store`（异步）与两个实现 `FsStore`、`MemoryStore` | app、cli |
  * | `app/` | 用例：输入参数，输出结果对象 | node:fs、console、process.exit |
  * | `cli/` | 适配器：argv 到用例再到输出；插件的加载 | 业务规则 |
@@ -21,7 +21,8 @@ export * from './domain/companion.js';
 export * from './domain/validate.js';
 export * from './domain/adjudicate.js';
 export * from './domain/findability.js';
-export * from './domain/facts.js';
+export * from './domain/date.js';
+export * from './domain/version.js';
 export * from './domain/manifest.js';
 export * from './domain/template.js';
 export * from './domain/support.js';
@@ -38,7 +39,7 @@ export * from './demo/corpus.js';
 export * from './demo/extract.js';
 export * from './demo/seed.js';
 export * from './app/context.js';
-export type { Found, Registry, Scope, Unreachable, UnreachableKey } from './app/query.js';
+export type { Found, Registry, Scope, Unreachable, UnreachableKey, VersionMissing, VersionSummary } from './app/query.js';
 export { assertScope } from './app/query.js';
 export * from './app/ingest.js';
 export * from './app/capture.js';
@@ -51,7 +52,6 @@ export { describe as describeRegistry, type Description, type KindReport } from 
 export { settleStatus } from './app/status.js';
 export * from './app/adjudicate.js';
 export * from './app/findability.js';
-export * from './app/facts.js';
 export * from './open.js';
 // 插件契约与命令行参数的辅助函数：插件挂到 `resourcify` 命令下，需要与核心命令相同的参数解析。
 export { all, kindsFlag, need, one, parse, type Args, type Command } from './cli/args.js';

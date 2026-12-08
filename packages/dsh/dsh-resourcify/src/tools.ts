@@ -19,13 +19,11 @@ import {
   audit,
   describeRegistry,
   isIsoDate,
-  isNomination,
-  nominationInScope,
   unfiled,
   type Context as RegistryContext,
-  type Nominated,
   type Registry,
 } from '@kedge-agentic/resourcify';
+import { describeFacts, factAudit, factUses, isNomination, nominationInScope, openFacts, type Nominated } from '@kedge-agentic/resourcify-facts';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 /** dsh 的 JSON 值类型，通过其导出的推断类型取得，不直接依赖 dsh-util-values。 */
@@ -60,6 +58,11 @@ function checkAsOf(asOf: string | undefined): string | undefined {
 }
 
 export function registerTools(ctx: Context, open: () => Promise<Registry>, openCtx: () => Promise<RegistryContext>, scope: { kinds?: string[] } = {}): void {
+  // 事实库在插件中。范围判断仍由 openRegistry 完成，事实视图只用它的结果。
+  const withFacts = async () => {
+    const [c, reg] = await Promise.all([openCtx(), open()]);
+    return { ctx: c, reg, facts: openFacts(c, reg) };
+  };
   ctx.tools.register(defineTool({
     name: 'resourcify_find',
     description:
@@ -147,7 +150,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     },
     output: OUTPUT,
     async execute(args) {
-      const f = await (await open()).currentValue(args.subject, args.attribute, checkAsOf(args.asOf));
+      const f = await (await withFacts()).facts.currentValue(args.subject, args.attribute, checkAsOf(args.asOf));
       return json(f ? { value: f.value, from: f.from, to: f.to, evidence: f.evidence, provenance: f.provenance } : { result: 'not-found', subject: args.subject, attribute: args.attribute, note: NOT_FOUND_NOTE });
     },
   }));
@@ -169,10 +172,10 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     async execute(args) {
       const items = args.nominations.map((item) => (item && typeof item === 'object' ? { provenance: 'model:per-item', ...(item as object) } : item));
       if (!items.length || !items.every(isNomination)) throw new Error('Every nomination needs a valid type, fields, dates, a written basis, an evidence id, and a provenance from the closed list.');
-      const reg = await open();
+      const { reg, facts } = await withFacts();
       const valid = items as Omit<Nominated, 'at'>[];
       if (!valid.every((item) => nominationInScope(item, reg.evidenceIds))) throw new Error('Nomination evidence or advisory target is not in this mount scope.');
-      return json({ ...(await reg.nominate(valid)), note: 'Queued for review. Not a decision.' });
+      return json({ ...(await facts.nominate(valid)), note: 'Queued for review. Not a decision.' });
     },
   }));
 
@@ -186,7 +189,9 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     parameters: { id: { type: 'string', description: 'A resource id; omit for the registry description' } },
     output: OUTPUT,
     async execute(args) {
-      return json(args.id ? (await open()).describe(args.id) : await describeRegistry(await openCtx(), scope));
+      if (args.id) return json((await open()).describe(args.id));
+      const { ctx: c, reg } = await withFacts();
+      return json({ ...(await describeRegistry(c, scope, await factUses(c, reg))), facts: await describeFacts(c, reg) });
     },
   }));
 
@@ -214,7 +219,8 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     parameters: {},
     output: OUTPUT,
     async execute() {
-      const list = await unfiled(await openCtx(), scope);
+      const { ctx: c, reg } = await withFacts();
+      const list = await unfiled(c, scope, await factUses(c, reg));
       return json({ count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
     },
   }));
@@ -227,7 +233,8 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     parameters: {},
     output: OUTPUT,
     async execute() {
-      return json(await audit(await openCtx(), scope));
+      const { ctx: c, reg } = await withFacts();
+      return json({ ...(await audit(c, scope, await factUses(c, reg))), facts: await factAudit(c, reg) });
     },
   }));
 

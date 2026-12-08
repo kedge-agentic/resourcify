@@ -22,6 +22,13 @@
 
 ### 破坏性变更
 
+- 事实库拆为插件包 `@kedge-agentic/resourcify-facts`，命令 `kg …`、`nominate …` 挂在它下面，另增 `kg audit`。数据位置不变（`kg/store.json`、`_pending/facts.json`），既有注册表声明插件即可：`resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-facts`。
+  - 核心删除：`Store.kg`、`Store.factQueue`；`Registry.facts`、`currentValue`、`nominations`、`nominate`（改用插件的 `openFacts(ctx, registry)`）；`domain/facts`、事实候选（`isNomination`、`sortNominations`、`sweepMentions` 等）与 `app/facts` 的导出。`isIsoDate` 留在核心。
+  - 核心 `describeRegistry` 不再带 `facts` 与 `queues.factNominations`；`audit` 不再带 `expiredFacts` 与 `queues.factNominations`。MCP、REST、dsh 的自述与审计照旧带出这些内容，放在 `facts` 字段下（插件的 `describeFacts`、`factAudit`）。
+  - `unfiled`、`describeRegistry`、`audit` 增加第三个参数 `{ referenced }`：核心之外的用途（充当事实证据）由调用方传入。核心命令 `inbox`、`describe` 不加载插件，只充当事实证据、没有带出警示的原件会列为未归档。
+  - `resourcify demo` 只写核心内容；`--plugin <包>` 声明插件并由插件补写它那一部分（插件契约新增可选的 `seed`）。`SeedResult.facts` 改为 `extra`。
+  - `Blocked` 带 `blocked: true`，CLI 据此识别插件抛出的需要人工裁定的错误（如 `FactConflict`），不再按名称硬编码。
+- 核心导出 `domain/version`（`VersionRecord`、`isVersionId` 等）。
 - 版本历史进入核心。对象 id 永久不变；条目记录的任何变化（内容、标题、出处、来源、key，包括回退到旧内容）都产生一个新版本，版本 id 为 `ver_` 加 ULID，不透明。历史写在 `<kind>/history.jsonl`，只追加、不修改，是事实之源；条目文件是现行视图，条目带 `version` 字段。存储层统一记录，调用方传入的 `version` 被忽略。旧注册表首次写入时补记现有条目（`backfill: true`）。
 - `EntriesDoc.write` 的第二个参数改为 `{ extractorVersion?, at?, batch? }`，返回 `{ shards, versions }`；`upsert` 同样接受选项，返回值增加 `version` 与 `recorded`；新增 `history(id?)`。
 - 变更记录中新版本写作 `what: "version"`，带 `version`、`previous`、`scope`（`added`、`content`、`metadata`）。`added`、`fingerprint` 不再新写。`diffEntries` 删除，改用 `versionChanges`。对账判为「未变」而元数据变化的条目，此前被静默覆盖，现在记为 `metadata` 版本。

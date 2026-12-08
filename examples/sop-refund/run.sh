@@ -13,8 +13,9 @@ h() { printf '\n\033[1m── %s\033[0m\n' "$*"; }
 
 rm -rf "$REG"; mkdir -p "$REG"
 cp "$HERE/kinds.json" "$HERE/coverage.json" "$REG/"
-# 声明 REST 插件，serve.sh 使用它。init 会把注册表设为当前激活的一份；激活记录放在注册表内，不改动使用者的配置。
-RESOURCIFY_HOME="$REG/.home" r init --path "$REG" --plugin @kedge-agentic/resourcify-gateway | tail -1
+# 声明两个插件：事实库（kg.sh、import-doc.sh 使用 kg 与 nominate）与 REST 门面（serve.sh 使用）。
+# init 会把注册表设为当前激活的一份；激活记录放在注册表内，不改动使用者的配置。
+RESOURCIFY_HOME="$REG/.home" r init --path "$REG" --plugin @kedge-agentic/resourcify-facts --plugin @kedge-agentic/resourcify-gateway | tail -1
 
 h "① model-scenarios：产物是 scenarios.md 与 coverage.json，由人工编写，不是命令"
 sed -n '1,12p' "$HERE/scenarios.md"

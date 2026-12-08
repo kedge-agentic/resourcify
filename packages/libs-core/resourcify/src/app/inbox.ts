@@ -26,16 +26,25 @@ export interface Unfiled {
   waiting: 'no-derived';
 }
 
-export async function unfiled(ctx: Context, scope: Scope = {}): Promise<Unfiled[]> {
+/**
+ * 核心之外的用途。事实库这类插件把原件当作证据使用，核心看不到；调用方（MCP、REST 等门面）
+ * 从插件取得这些 id 传进来。只能让材料从清单中消失，不能让它出现。
+ */
+export interface Uses {
+  referenced?: Iterable<string>;
+}
+
+export async function unfiled(ctx: Context, scope: Scope = {}, uses: Uses = {}): Promise<Unfiled[]> {
   const reg = await openRegistry(ctx, scope);
-  const [marks, dismissed, facts] = await Promise.all([ctx.store.marks.read(), ctx.store.dismissed.read(), reg.facts()]);
+  const [marks, dismissed] = await Promise.all([ctx.store.marks.read(), ctx.store.dismissed.read()]);
   const status = marks.status ?? {};
   const away = new Set(dismissed.map((d) => d.id));
-  // 被引用有两种形态：产出了派生条目，或者充当了事实与警示的证据。任免通知一类的材料
+  // 被引用有两种形态：产出了派生条目，或者充当了警示的证据。任免通知一类的材料
   // 只做后者，它不产生任何条目，但它已经完成了自己的用途，不属于未归档。
+  // 事实库在插件中：只充当事实证据、没有带出警示的原件，核心看不到这一用途，会列在这里。
   const referenced = new Set([
     ...reg.entries.flatMap((e) => (e.sources ?? []).map((s) => s.sourceId)),
-    ...facts.map((f) => f.evidence),
+    ...(uses.referenced ?? []),
     // 只算范围内条目收到的警示。范围外条目的警示若引用了范围内的原件，会让这份原件从清单中
     // 消失，而调用方由此可以察觉不可见那一侧的使用情况。
     ...(marks.advisory ?? []).filter((a) => reg.entries.some((e) => e.id === a.id)).map((a) => a.evidence).filter((v): v is string => !!v),

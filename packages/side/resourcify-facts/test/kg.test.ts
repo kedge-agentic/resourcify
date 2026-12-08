@@ -10,10 +10,9 @@
  * 警示过多时 Agent 会一律忽略，正确的警示随之失效。
  */
 import { describe, expect, it } from 'vitest';
-import { Kinds } from '../src/domain/kind.js';
-import type { Entry } from '../src/domain/entry.js';
-import { isLiveAt, affectedNames, assertFact, currentValue, resolveEntity, type Kg } from '../src/domain/facts.js';
-import { admissibleAdvisory, sortNominations, sweepMentions, type Nominated } from '../src/domain/support.js';
+import { Kinds, type Entry } from '@kedge-agentic/resourcify';
+import { isLiveAt, affectedNames, assertFact, currentValue, resolveEntity, type Kg } from '../src/model.js';
+import { admissibleAdvisory, sortNominations, sweepMentions, type Nominated } from '../src/nominations.js';
 
 const KINDS = {
   /** 设立性：任免通知设立「谁在任」这一事实。 */

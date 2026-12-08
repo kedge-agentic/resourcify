@@ -1,13 +1,13 @@
 /**
- * 支持性系统的用例：登记事实、反查提及、事实队列、变更订阅。
+ * 事实库的用例：登记事实、反查提及、事实队列。
  * 两条约束：事实变更时资源正文不作任何修改；分析器没有直接写入权限。
  */
-import type { Entry, Provenance } from '../domain/entry.js';
-import { affectedNames, assertFact, currentValue, type Fact } from '../domain/facts.js';
-import { isNomination, sortNominations, sweepMentions, type Change, type Nominated } from '../domain/support.js';
-import { allEntries, allIds, day, stamp, withLock, type Context } from './context.js';
+import { allEntries, allIds, day, stamp, withLock, type Context, type Entry, type Provenance } from '@kedge-agentic/resourcify';
+import { affectedNames, assertFact, currentValue, type Fact } from './model.js';
+import { isNomination, sortNominations, sweepMentions, type Nominated } from './nominations.js';
+import { kgDoc, queueDoc } from './store.js';
 
-export const listFacts = async (ctx: Context, subject?: string): Promise<Fact[]> => (await ctx.store.kg.read()).facts.filter((f) => !subject || f.subject === subject);
+export const listFacts = async (ctx: Context, subject?: string): Promise<Fact[]> => (await kgDoc(ctx.store).read()).facts.filter((f) => !subject || f.subject === subject);
 
 export interface AssertInput {
   /** 设立性的 kind。只有声明了 asserts 的 kind 可以登记事实。 */
@@ -35,9 +35,9 @@ async function assertFactForLocked(ctx: Context, input: AssertInput): Promise<{ 
     );
   }
   if (!(await allIds(ctx)).has(input.evidence)) throw new Error(`证据 ${input.evidence} 不是一条已登记的条目。没有证据的事实不予登记。`);
-  const kg = await ctx.store.kg.read();
+  const kg = await kgDoc(ctx.store).read();
   const r = assertFact(kg, { subject: input.subject, attribute: input.attribute, value: input.value, from: input.from, to: input.to ?? null, evidence: input.evidence, provenance: input.provenance ?? 'printed' });
-  await ctx.store.kg.write(kg);
+  await kgDoc(ctx.store).write(kg);
   return r;
 }
 
@@ -57,7 +57,7 @@ export function sweep(ctx: Context, subject: string, attribute: string): Promise
 async function sweepLocked(ctx: Context, subject: string, attribute: string): Promise<SweepResult> {
   const scope = ctx.kinds.mentionKindsFor(attribute);
   if (!scope.length) throw new Error(`没有任何 kind 声明 mentions: ["${attribute}"]，反查范围为空。该范围由人工设定，设定过窄会漏报。`);
-  const kg = await ctx.store.kg.read();
+  const kg = await kgDoc(ctx.store).read();
   const fact = currentValue(kg, subject, attribute, day(ctx));
   if (!fact) throw new Error(`事实库中没有 ${subject}·${attribute} 的现行事实。请先运行 resourcify kg assert。`);
 
@@ -74,7 +74,7 @@ async function sweepLocked(ctx: Context, subject: string, attribute: string): Pr
   }
   const at = stamp(ctx);
   const queue = [
-    ...(await ctx.store.factQueue.read()),
+    ...(await queueDoc(ctx.store).read()),
     ...hits.map((h) => ({
       n: { type: 'advisory' as const, id: h.entry.id, text: `本条提及的「${h.name}」已于 ${fact.from} 变更，${subject}现行为 ${fact.value}，证据 ${fact.evidence}`, from: fact.from, fact: fact.id },
       basis: `正文含「${h.name}」；${subject}·${attribute} 在 ${fact.from} 变为 ${fact.value}`,
@@ -83,7 +83,7 @@ async function sweepLocked(ctx: Context, subject: string, attribute: string): Pr
       at,
     })),
   ];
-  await ctx.store.factQueue.write(queue);
+  await queueDoc(ctx.store).write(queue);
   return { fact, scope, names, hits, queued: queue.length };
 }
 
@@ -94,13 +94,13 @@ export function enqueueNominations(ctx: Context, items: readonly Omit<Nominated,
 
 async function enqueueNominationsLocked(ctx: Context, items: readonly Omit<Nominated, 'at'>[]): Promise<{ accepted: number; queued: number }> {
   const at = stamp(ctx);
-  const queue = [...(await ctx.store.factQueue.read()), ...items.map((x) => ({ n: x.n, basis: x.basis, provenance: x.provenance, evidence: x.evidence, at }))];
-  await ctx.store.factQueue.write(queue);
+  const queue = [...(await queueDoc(ctx.store).read()), ...items.map((x) => ({ n: x.n, basis: x.basis, provenance: x.provenance, evidence: x.evidence, at }))];
+  await queueDoc(ctx.store).write(queue);
   return { accepted: items.length, queued: queue.length };
 }
 
 /** 事实队列，按依据强度排序。裁定文件中的序号对应这个顺序。 */
-export const factQueue = async (ctx: Context): Promise<Nominated[]> => sortNominations(await ctx.store.factQueue.read());
+export const factQueue = async (ctx: Context): Promise<Nominated[]> => sortNominations(await queueDoc(ctx.store).read());
 
 export interface FactDecisions {
   by: string;
@@ -116,7 +116,7 @@ export function applyFactDecisions(ctx: Context, adj: FactDecisions): Promise<{ 
 async function applyFactDecisionsLocked(ctx: Context, adj: FactDecisions): Promise<{ accepted: number; rejected: number; remaining: number }> {
   if (!adj.by) throw new Error('裁定文件缺少 `by` 字段。每次 apply 需要保留记录。');
   const q = await factQueue(ctx);
-  const kg = await ctx.store.kg.read();
+  const kg = await kgDoc(ctx.store).read();
   const marks = await ctx.store.marks.read();
   marks.advisory = [...(marks.advisory ?? [])];
   const log: unknown[] = [];
@@ -142,11 +142,10 @@ async function applyFactDecisionsLocked(ctx: Context, adj: FactDecisions): Promi
   }
 
   const decided = new Set([...(adj.accept ?? []), ...(adj.reject ?? [])]);
-  await ctx.store.factQueue.write(q.filter((_, idx) => !decided.has(idx + 1)));
-  await ctx.store.kg.write(kg);
+  await queueDoc(ctx.store).write(q.filter((_, idx) => !decided.has(idx + 1)));
+  await kgDoc(ctx.store).write(kg);
   await ctx.store.marks.write(marks);
   await ctx.store.decision('facts', { schema: 'resourcify/fact-decision/1', by: adj.by, at, accepted: log }, at);
   return { accepted: adj.accept?.length ?? 0, rejected: adj.reject?.length ?? 0, remaining: q.length - decided.size };
 }
 
-export const changesSince = (ctx: Context, since?: string): Promise<Change[]> => ctx.store.changes.read(since);

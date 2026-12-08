@@ -23,7 +23,6 @@ async function seeded() {
   await store.entries('open').write([e('opn_1', 'open', 'a/1')]);
   await store.entries('secret').write([e('sec_1', 'secret', 'a/1'), e('sec_2', 'secret', 'a/2')]);
   await store.relations.write([{ from: 'opn_1', type: 'supersededBy', to: 'sec_1', provenance: 'human' }]);
-  await store.kg.write({ facts: [], entities: [{ id: 'ent_1', name: '范围外实体', aliases: [], provenance: 'human' }] });
   await store.layer.write({
     aliases: [],
     axes: [],
@@ -45,12 +44,6 @@ describe('自述遵守挂载范围', () => {
     expect(d.queues.contentNominations).toBe(0);
   });
 
-  it('范围小于全库时不给出实体个数', async () => {
-    const limited = await describeRegistry(await seeded(), { kinds: ['open'] });
-    expect(limited.facts.entities).toBeNull();
-    const full = await describeRegistry(await seeded());
-    expect(full.facts.entities).toBe(1);
-  });
 });
 
 describe('未归档清单遵守挂载范围', () => {

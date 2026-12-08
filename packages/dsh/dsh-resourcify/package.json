@@ -41,8 +41,9 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.2",
     "@kedge-agentic/resourcify": "link:../../libs-core/resourcify",
-    "@kedge-agentic/resourcify-skills": "link:../../../skills",
-    "@kedge-agentic/resourcify-proposals": "link:../../side/resourcify-proposals"
+    "@kedge-agentic/resourcify-facts": "link:../../side/resourcify-facts",
+    "@kedge-agentic/resourcify-proposals": "link:../../side/resourcify-proposals",
+    "@kedge-agentic/resourcify-skills": "link:../../../skills"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",

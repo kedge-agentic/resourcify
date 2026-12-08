@@ -11,12 +11,12 @@
  * 而被跳过的检查不能作为检查。
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { FsStore, openRegistry } from '../src/index.js';
+import { openRegistry } from '../src/index.js';
 
 const EX = fileURLToPath(new URL('../../../../examples/sop-refund', import.meta.url));
 const built = existsSync(fileURLToPath(new URL('../dist/cli/main.js', import.meta.url)));
@@ -64,7 +64,9 @@ describe('自带语料的示例', () => {
     expect(fp![1]).toBe(fp![2]);
     expect(out).toContain('警示：本条提及的「李明」');
     const registry = await openRegistry(REG);
-    for (const fact of (await new FsStore(REG).kg.read()).facts) {
+    // 事实库属于插件，核心的测试不引用插件包，直接读它的文件。
+    const kg = JSON.parse(readFileSync(join(REG, 'kg', 'store.json'), 'utf8')) as { facts: Array<{ evidence: string; value: string }> };
+    for (const fact of kg.facts) {
       const evidence = registry.get(fact.evidence);
       expect('entry' in evidence).toBe(true);
       if ('entry' in evidence) expect((evidence.entry.data as { docNumber: string }).docNumber).toBe(fact.value === '王芳' ? '客服人〔2026〕11号' : '客服人〔2024〕1号');

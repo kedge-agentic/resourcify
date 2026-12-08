@@ -128,7 +128,9 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 | `findability misses [--since <日期>] [--format json]` | 未命中记录按目的原话聚类 |
 | `findability eval [--set <场景表>] [--baseline <上次结果>] [--out <文件>]` | 三项指标。给出基线且指标下降时以退出码 2 结束 |
 
-## 事实
+## 事实（插件 `@kedge-agentic/resourcify-facts`）
+
+以下命令由事实插件提供，注册表需要先声明它：`resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-facts`。示范注册表：`resourcify demo --reset --plugin @kedge-agentic/resourcify-facts`。
 
 | 命令 | 说明 |
 |---|---|
@@ -139,7 +141,13 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 | `nominate --from <候选.json>` | 批量提交候选 |
 | `nominate --list` | 事实队列 |
 | `nominate --apply <裁定.json>` | 按 `{ by, accept[], reject[] }` 裁定 |
-| `changes [--since <日期>] [--format json]` | 变更记录 |
+| `kg audit [--format json]` | 过期事实与事实候选队列。有需要决定的事时以退出码 2 结束 |
+
+## 变更
+
+| 命令 | 说明 |
+|---|---|
+| `changes [--since <日期>] [--format json]` | 变更记录。新版本一行带变化范围与前后版本 id |
 
 ## 服务
 

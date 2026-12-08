@@ -44,6 +44,7 @@ import {
   unfiled,
   type Scope,
 } from '@kedge-agentic/resourcify';
+import { describeFacts, factAudit, factUses, openFacts } from '@kedge-agentic/resourcify-facts';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 export { createSearchFetchServer } from './search-fetch.js';
@@ -57,6 +58,12 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
   // 每次调用重新打开注册表。`commit` 之后不需要重启，下一次调用读取到的即是新内容。
   const open = () => openRegistry(opts.root, { kinds: opts.kinds });
   const openCtx = () => openContext(opts.root);
+  // 事实库在插件中。范围判断仍由 openRegistry 完成，事实视图只用它的结果。
+  const withFacts = async () => {
+    const ctx = await openCtx();
+    const reg = await openRegistry(ctx, { kinds: opts.kinds });
+    return { ctx, reg, facts: openFacts(ctx, reg) };
+  };
   // 空列表不是「全部」：openRegistry 与提案共用 assertScope，范围为空时启动即报错。
   const scope: Scope = opts.kinds ? { kinds: opts.kinds } : {};
   const mounted = Object.keys((await open()).mounted);
@@ -168,7 +175,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
       inputSchema: { subject: z.string().describe('主体，如「跨境订单财务复核人」'), attribute: z.string().describe('属性，如 role-holder'), asOf },
     },
     async ({ subject, attribute, asOf: at }) => {
-      const f = await (await open()).currentValue(subject, attribute, at);
+      const f = await (await withFacts()).facts.currentValue(subject, attribute, at);
       return text(f ? { value: f.value, from: f.from, to: f.to, evidence: f.evidence, provenance: f.provenance } : { result: 'not-found', subject, attribute, note: '事实库的覆盖不完整属于正常情况，查询不到不等于事实未发生变更。' });
     },
   );
@@ -182,7 +189,11 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
         + 'With id: the description of one resource (for example a textbook): each field it offers, with its description, unit kind, granularity, format, locator scheme and unit count. Units of a field are entries of the unit kind whose key starts with the resource key. A field whose unit kind is outside the mounted scope is marked out-of-scope instead of counted. A kind without declared fields returns not-described. Respects the mounted scope.',
       inputSchema: { id: z.string().optional().describe('资源的 id；省略时返回注册表自述') },
     },
-    async ({ id }) => text(id ? (await open()).describe(id) : await describeRegistry(await openCtx(), scope)),
+    async ({ id }) => {
+      if (id) return text((await open()).describe(id));
+      const { ctx, reg } = await withFacts();
+      return text({ ...(await describeRegistry(ctx, scope, await factUses(ctx, reg))), facts: await describeFacts(ctx, reg) });
+    },
   );
 
   server.registerTool(
@@ -211,7 +222,8 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
       inputSchema: {},
     },
     async () => {
-      const list = await unfiled(await openCtx(), scope);
+      const { ctx, reg } = await withFacts();
+      const list = await unfiled(ctx, scope, await factUses(ctx, reg));
       return text({ count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });
     },
   );
@@ -224,7 +236,10 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
         'What has piled up that needs a decision: unfiled material clustered by shape, positions where key segments cannot tell editions apart, recurring misses, queue depths, facts past their validity but still marked current, coverage gaps, and kinds that exercise none of the framework mechanisms. A cluster seen only once is held rather than reported. Read-only.',
       inputSchema: {},
     },
-    async () => text(await audit(await openCtx(), scope)),
+    async () => {
+      const { ctx, reg } = await withFacts();
+      return text({ ...(await audit(ctx, scope, await factUses(ctx, reg))), facts: await factAudit(ctx, reg) });
+    },
   );
 
   server.registerTool(

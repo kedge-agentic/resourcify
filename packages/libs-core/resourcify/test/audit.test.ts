@@ -86,23 +86,7 @@ describe('段位不足', () => {
   });
 });
 
-describe('事实时效与覆盖', () => {
-  it('有效期已过而状态仍为现行的事实必须被报告；尚未生效的不算过期', async () => {
-    const ctx = await ctxOf();
-    await ctx.store.entries('notice').write([{ id: 'ntc_1', key: '体系/1号', kind: 'notice', title: '通知', fingerprint: 'f' }]);
-    await ctx.store.kg.write({
-      entities: [],
-      facts: [
-        { id: 'fact_past', subject: '复核人', attribute: 'role-holder', value: '李明', from: '2024-01-01', to: '2026-07-01', evidence: 'ntc_1', provenance: 'printed', status: 'active' },
-        { id: 'fact_now', subject: '审批人', attribute: 'role-holder', value: '王芳', from: '2026-07-01', to: null, evidence: 'ntc_1', provenance: 'printed', status: 'active' },
-        { id: 'fact_next', subject: '经办人', attribute: 'role-holder', value: '赵敏', from: '2999-01-01', to: null, evidence: 'ntc_1', provenance: 'printed', status: 'active' },
-      ],
-    });
-    const r = await audit(ctx);
-    expect(r.expiredFacts.map((f) => f.id)).toEqual(['fact_past']);
-    expect(actionable(r)).toContain('expired-facts');
-  });
-
+describe('覆盖', () => {
   it('覆盖声明引用了已经不存在的 id 时报告，这说明声明本身已经腐坏', async () => {
     const ctx = await ctxOf();
     await ctx.store.coverage.write({ scenarios: [{ scenario: '退款怎么办', covered: true, expectedIds: ['note_gone'] }] });

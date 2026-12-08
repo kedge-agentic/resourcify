@@ -170,7 +170,7 @@ describe('清单的版本', () => {
 });
 
 describe('自述', () => {
-  it('充当事实证据的原件不算未归档：它不产生派生条目，但用途已经完成', async () => {
+  it('核心之外的用途由调用方传入：充当事实证据的原件不产生派生条目，但用途已经完成', async () => {
     const store = new MemoryStore({
       source: { prefix: 'src', position: { segments: ['体系', '文号'] }, fingerprint: { external: '字节' }, asserts: ['role-holder'] },
       note: { prefix: 'note', position: { segments: ['组', '名'] }, fingerprint: { fields: ['data.text'] } },
@@ -178,14 +178,10 @@ describe('自述', () => {
     const src = (id: string, key: string): Entry => ({ id, key, kind: 'source', title: key, fingerprint: `fp-${id}` });
     await store.entries('source').write([src('src_A', '甲/1号'), src('src_B', '乙/2号'), src('src_C', '丙/3号')]);
     await store.entries('note').write([{ id: 'note_1', key: '组/名', kind: 'note', title: 'n', fingerprint: 'f', sources: [{ sourceId: 'src_A' }] }]);
-    await store.kg.write({
-      facts: [{ id: 'fact_1', subject: '复核人', attribute: 'role-holder', value: '王芳', from: '2026-01-01', to: null, evidence: 'src_B', provenance: 'printed', status: 'active' }],
-      entities: [],
-    });
-
-    const d = await describeRegistry(await createContext(store));
+    const ctx = await createContext(store);
+    expect([...(await describeRegistry(ctx)).unfiled.ids].sort()).toEqual(['src_B', 'src_C']);
+    const d = await describeRegistry(ctx, {}, { referenced: ['src_B'] });
     expect(d.unfiled.ids).toEqual(['src_C']);
-    expect(d.facts.asserters).toEqual(['source']);
     expect(d.entries).toBe(4);
   });
 });

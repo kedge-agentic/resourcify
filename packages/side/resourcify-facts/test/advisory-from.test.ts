@@ -2,13 +2,8 @@
  * 警示带起算日与所依据的事实：查询日期早于事实变更之日时，材料上写的仍然是对的，不返回警示。
  */
 import { describe, expect, it } from 'vitest';
-import type { KindSpec } from '../src/domain/kind.js';
-import type { Entry } from '../src/domain/entry.js';
-import type { Marks } from '../src/domain/companion.js';
-import { isNomination } from '../src/domain/support.js';
-import { MemoryStore } from '../src/store/memory.js';
-import { createContext } from '../src/app/context.js';
-import { openRegistry } from '../src/app/query.js';
+import { createContext, MemoryStore, openRegistry, type Entry, type KindSpec, type Marks } from '@kedge-agentic/resourcify';
+import { isNomination } from '../src/nominations.js';
 
 const KINDS: Record<string, KindSpec> = { 'sop-step': { prefix: 'sop', position: { segments: ['流程', '阶段', '步'] } } };
 const STEP: Entry = { id: 'sop_a2', key: '退款/审批/02', kind: 'sop-step', title: '复核', fingerprint: 'f', data: { text: '复核人：李明' } };
@@ -49,7 +44,7 @@ describe('警示的起算日', () => {
 });
 
 describe('事实的区间冲突以明确的类型报告', async () => {
-  const { assertFact, currentValue, emptyKg, FactConflict } = await import('../src/domain/facts.js');
+  const { assertFact, currentValue, emptyKg, FactConflict } = await import('../src/model.js');
   const base = { subject: '复核人', attribute: 'role-holder', evidence: 'src_1', provenance: 'printed' as const };
 
   it('与更晚的事实重叠的补录抛出 FactConflict，并列出对端', () => {

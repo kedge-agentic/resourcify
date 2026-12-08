@@ -4,7 +4,7 @@
 #   npm login                      # 先登录；scope @kedge-agentic 需要归属于当前账号或组织
 #   OTP=123456 scripts/publish.sh  # 账号启用 2FA 时传入一次性口令；未启用时不需要 OTP
 #
-# 顺序为 core、插件包（proposals、gateway）、skills、mcp、dsh。除 dsh 外都位于 npm workspace 中；
+# 顺序为 core、插件包（facts、proposals、gateway）、skills、mcp、dsh。除 dsh 外都位于 npm workspace 中；
 # dsh 使用 pnpm 单独安装，它的 link: 依赖需要在被依赖的包发布之后才能改为版本范围。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,7 +22,7 @@ node scripts/review-check.mjs
 node scripts/check-links.mjs
 echo "== 发布 @kedge-agentic/resourcify@$V"
 npm publish -w @kedge-agentic/resourcify --access public "${otp[@]}"
-for P in resourcify-proposals resourcify-gateway; do
+for P in resourcify-facts resourcify-proposals resourcify-gateway; do
   echo "== 发布 @kedge-agentic/$P"
   npm publish -w "@kedge-agentic/$P" --access public "${otp[@]}"
 done
@@ -40,6 +40,7 @@ const p = 'package.json';
 const d = JSON.parse(fs.readFileSync(p, 'utf8'));
 d.dependencies['@kedge-agentic/resourcify'] = `^${v}`;
 d.dependencies['@kedge-agentic/resourcify-skills'] = `^${v}`;
+d.dependencies['@kedge-agentic/resourcify-facts'] = `^${v}`;
 d.dependencies['@kedge-agentic/resourcify-proposals'] = `^${v}`;
 fs.writeFileSync(p, `${JSON.stringify(d, null, 2)}\n`);
 JS

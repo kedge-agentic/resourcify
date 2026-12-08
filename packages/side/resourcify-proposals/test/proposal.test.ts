@@ -10,6 +10,7 @@ import { capture, createContext, MemoryStore, templateKinds } from '@kedge-agent
 import { decideProposal, getProposal, listProposals, propose, supersedeProposals } from '../src/proposal.js';
 import { CHANGE_MODES, isAutoAcceptable, relationDigest, statusOf } from '../src/model.js';
 import { proposalsDoc } from '../src/store.js';
+import { kgDoc } from '@kedge-agentic/resourcify-facts';
 
 const KINDS = { ...templateKinds('note'), notice: { prefix: 'ntc', position: { segments: ['体系', '文号'] }, asserts: ['role-holder'] } };
 let clock = Date.parse('2026-09-15T10:00:00.000Z');
@@ -119,7 +120,7 @@ describe('接受时的基线校验', () => {
   it('事实的现行值已经改变时受阻', async () => {
     const ctx = await ctxOf();
     await ctx.store.entries('notice').write([{ id: 'ntc_1', key: '体系/1号', kind: 'notice', title: '通知', fingerprint: 'f1' }]);
-    await ctx.store.kg.write({ facts: [{ id: 'fact_1', subject: '复核人', attribute: 'role-holder', value: '王芳', from: '2026-07-01', to: null, evidence: 'ntc_1', provenance: 'printed', status: 'active' }], entities: [] });
+    await kgDoc(ctx.store).write({ facts: [{ id: 'fact_1', subject: '复核人', attribute: 'role-holder', value: '王芳', from: '2026-07-01', to: null, evidence: 'ntc_1', provenance: 'printed', status: 'active' }], entities: [] });
     const r = await propose(ctx, {
       by: 'agent',
       items: [{ mode: 'assert-fact', payload: { kind: 'notice', subject: '复核人', attribute: 'role-holder', value: '赵强', from: '2026-08-01', evidence: 'ntc_1' }, base: { currentValue: '李明' } }],

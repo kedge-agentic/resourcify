@@ -1,0 +1,101 @@
+/**
+ * 事实库在一个挂载范围内的只读视图，以及它的自述与审计。
+ *
+ * 可见性依据核心 `Registry.evidenceIds`：证据不在范围内的事实与候选不可见。范围判断仍然只在
+ * 核心的 `openRegistry` 中进行，这里只使用它的结果。
+ */
+import { stamp, withLock, type Context, type Registry } from '@kedge-agentic/resourcify';
+import { isLiveAt as liveAt } from './model.js';
+import { currentValue, visibleFacts, type Fact } from './model.js';
+import { nominationInScope, sortNominations, type Nominated } from './nominations.js';
+import { kgDoc, queueDoc } from './store.js';
+
+export interface FactsView {
+  /** 证据不在范围内的事实不可见。 */
+  facts(filter?: { subject?: string | null; attribute?: string | null }): Promise<Fact[]>;
+  currentValue(subject: string, attribute: string, asOf?: string): Promise<Fact | null>;
+  nominations(): Promise<Nominated[]>;
+  /** 候选入口，是分析器唯一可以写入的位置。调用方先校验形状与范围。 */
+  nominate(items: readonly Omit<Nominated, 'at'>[]): Promise<{ accepted: number; queued: number }>;
+}
+
+export function openFacts(ctx: Context, reg: Registry): FactsView {
+  const kg = kgDoc(ctx.store);
+  const queue = queueDoc(ctx.store);
+  const inScope = (n: Nominated) => nominationInScope(n, reg.evidenceIds);
+  return {
+    facts: async (filter = {}) => visibleFacts(await kg.read(), reg.evidenceIds, filter),
+    currentValue: async (subject, attribute, asOf) => currentValue(await kg.read(), subject, attribute, asOf, reg.evidenceIds),
+    nominations: async () => sortNominations((await queue.read()).filter(inScope)),
+    nominate: (items) =>
+      withLock(ctx, 'nominate', async () => {
+        const at = stamp(ctx);
+        const next = [...(await queue.read()), ...items.map((x) => ({ n: x.n, basis: x.basis, provenance: x.provenance, evidence: x.evidence, at }))];
+        await queue.write(next);
+        return { accepted: items.length, queued: next.filter(inScope).length };
+      }),
+  };
+}
+
+/** 哪些 kind 设立事实、哪些参与反查，是最容易看不见而出错代价最高的一处配置。 */
+export interface FactsDescription {
+  enabled: boolean;
+  total: number;
+  active: number;
+  /** 挂载范围小于全库时为 `null`：实体不带 kind，给出数字就泄露了范围外的规模。 */
+  entities: number | null;
+  asserters: string[];
+  mentioners: string[];
+  nominations: number;
+}
+
+export async function describeFacts(ctx: Context, reg: Registry): Promise<FactsDescription> {
+  const view = openFacts(ctx, reg);
+  const [facts, queued] = await Promise.all([view.facts(), view.nominations()]);
+  const mounted = Object.keys(reg.mounted);
+  const whole = mounted.length === Object.keys(ctx.kinds.toJSON()).length;
+  return {
+    enabled: facts.length > 0,
+    total: facts.length,
+    active: facts.filter((f) => f.status === 'active').length,
+    entities: whole ? (await kgDoc(ctx.store).read()).entities.length : null,
+    asserters: mounted.filter((k) => (reg.mounted[k].asserts ?? []).length),
+    mentioners: mounted.filter((k) => (reg.mounted[k].mentions ?? []).length),
+    nominations: queued.length,
+  };
+}
+
+export interface ExpiredFact {
+  id: string;
+  subject: string;
+  attribute: string;
+  value: string;
+  to: string | null;
+}
+
+export interface FactAudit {
+  /** 有效期已过而状态仍为 active。尚未生效的不算：预先登记的任免是正常情况。 */
+  expiredFacts: ExpiredFact[];
+  factNominations: number;
+}
+
+/** 过期的事实库会使自动化程序以为已经核对过，这比没有事实库更糟，因此必须主动报告。 */
+export async function factAudit(ctx: Context, reg: Registry): Promise<FactAudit> {
+  const today = ctx.now().toISOString().slice(0, 10);
+  const view = openFacts(ctx, reg);
+  const [facts, queued] = await Promise.all([view.facts(), view.nominations()]);
+  return {
+    expiredFacts: facts
+      .filter((f) => f.status === 'active' && !liveAt(f, today) && f.from <= today)
+      .map((f) => ({ id: f.id, subject: f.subject, attribute: f.attribute, value: f.value, to: f.to })),
+    factNominations: queued.length,
+  };
+}
+
+/**
+ * 事实库对原件的用途：充当事实证据的原件不产生派生条目，但用途已经完成，不算未归档。
+ * 传给核心的 `unfiled`、`describeRegistry`、`audit` 的第三个参数。
+ */
+export async function factUses(ctx: Context, reg: Registry): Promise<{ referenced: string[] }> {
+  return { referenced: (await openFacts(ctx, reg).facts()).map((f) => f.evidence) };
+}

@@ -44,16 +44,7 @@ function render(r: AuditReport): string {
     for (const b of r.coverage.brokenExpectations) L.push(`  ${b.scenario}\t缺失 ${b.missing.join(' ')}`);
   }
 
-  if (r.expiredFacts.length) {
-    L.push('', '有效期已过但状态仍为现行的事实：');
-    for (const f of r.expiredFacts) L.push(`  ${f.id}\t${f.subject} · ${f.attribute} = ${f.value}\t截至 ${f.to ?? '未设'}`);
-    L.push('  过期的事实库会使自动化程序以为已经核对过。请登记新的现行值，或明确注销。');
-  }
-
-  const q = r.queues;
-  if (q.contentNominations || q.factNominations) {
-    L.push('', `队列：内容候选 ${q.contentNominations} · 事实候选 ${q.factNominations}`);
-  }
+  if (r.queues.contentNominations) L.push('', `队列：内容候选 ${r.queues.contentNominations}`);
 
   for (const f of r.fitness) {
     L.push('', `${f.kind} 实际上没有用到框架的任何机制：`);

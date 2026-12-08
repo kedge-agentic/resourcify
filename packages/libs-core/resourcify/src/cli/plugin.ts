@@ -5,13 +5,15 @@
  * 依赖方向只能是插件指向核心。因此核心从不引用任何插件的包名：插件由注册表清单
  * `resourcify.json` 的 `plugins` 声明，在运行时按名称加载。
  *
- * 插件只增加命令。读取路径仍然只有 `openRegistry` 一条，插件不能改变核心命令的行为。
+ * 插件只增加命令（以及示范语料中属于自己的那一部分）。读取路径仍然只有 `openRegistry` 一条，
+ * 插件不能改变核心命令的行为。
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Command } from './args.js';
+import type { SeedExtension } from '../demo/seed.js';
 
 /** 插件契约的版本。不兼容的变化只能通过提高这个数字引入。 */
 export const PLUGIN_API = 1;
@@ -29,6 +31,8 @@ export interface Plugin {
   usage?: string;
   /** 会写入注册表的命令。运行前把目标注册表打印到 stderr，与核心的写入命令相同。 */
   writes?: readonly string[];
+  /** `resourcify demo --plugin <包>` 时，在核心内容写完之后补写本插件的示范数据。 */
+  seed?: SeedExtension;
 }
 
 export interface Loaded {

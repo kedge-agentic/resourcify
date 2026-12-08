@@ -15,7 +15,6 @@ import type { Nomination } from '../domain/findability.js';
 import { Blocked, type Context } from '../app/context.js';
 import { commit, indexBuild, ingest, reconcileStaged, sourceAdd, validateStaged } from '../app/ingest.js';
 import { applyAdjudication } from '../app/adjudicate.js';
-import { applyFactDecisions, assertFactFor, sweep } from '../app/facts.js';
 import { adoptNomination, nominateEntry, rebuildLayer } from '../app/findability.js';
 import { byteFingerprint, writeJson } from '../store/fs.js';
 import { openContext, openRegistry } from '../open.js';
@@ -27,13 +26,20 @@ export interface SeedResult {
   entries: number;
   /** 对账在哪几个 kind 上因无法配对而停下，并交由预先录好的裁定处理。 */
   adjudicated: string[];
-  facts: number;
   advisories: number;
   misses: number;
+  /** 插件补写的示范数据，键由插件决定，例如事实条数。 */
+  extra: Record<string, number>;
 }
 
+/**
+ * 插件对示范语料的补充。核心内容写完之后依次调用。语料中属于插件的部分（如事实、反查）
+ * 由插件读取，核心不解释。
+ */
+export type SeedExtension = (ctx: Context, corpus: Corpus) => Promise<Record<string, number>>;
+
 /** 语料以文号指代原件，运行时在此解析为 id。 */
-function sourceIdByDoc(entries: readonly Entry[], docNumber: string): string {
+export function sourceIdByDoc(entries: readonly Entry[], docNumber: string): string {
   const hit = entries.find((e) => (e.data as { docNumber?: string } | undefined)?.docNumber === docNumber);
   if (!hit) throw new Error(`示范语料中的文号 ${docNumber} 没有对应的原件。`);
   return hit.id;
@@ -68,7 +74,7 @@ async function toAdjudication(ctx: Context, spec: AdjudicationSpec): Promise<Adj
  * `root` 必须已经是一份注册表（由 `initRegistry` 创建）。本函数覆盖其中的类型声明与
  * 覆盖声明：示范语料自带一套，起步模板的那一套对它不适用。
  */
-export async function seedDemo(input: { root: string; corpus: Corpus }): Promise<SeedResult> {
+export async function seedDemo(input: { root: string; corpus: Corpus; extensions?: readonly SeedExtension[] }): Promise<SeedResult> {
   const { root, corpus } = input;
 
   const dir = join(root, corpus.materialDir);
@@ -124,24 +130,6 @@ export async function seedDemo(input: { root: string; corpus: Corpus }): Promise
     }
   }
 
-  // 事实不进入注册表：材料中的陈述永远为真，现行值由事实库回答。
-  const sources = await ctx.store.entries(corpus.sources[0].kind).read();
-  for (const f of corpus.facts) {
-    await assertFactFor(ctx, {
-      kind: f.kind,
-      subject: f.subject,
-      attribute: f.attribute,
-      value: f.value,
-      from: f.from,
-      evidence: sourceIdByDoc(sources, f.evidenceDoc),
-      provenance: f.provenance,
-    });
-  }
-
-  // 反查提及产出的是警示候选，不是警示：姓名匹配只能产生候选。
-  await sweep(ctx, corpus.sweep.subject, corpus.sweep.attribute);
-  await applyFactDecisions(ctx, { by: corpus.sweep.by, accept: corpus.sweep.accept });
-
   // 先查询再提交候选：别名必须指向一次真实的未命中记录，凭想象编写的同义词会使入口层膨胀。
   const reg = await openRegistry(ctx);
   for (const purpose of corpus.probes) await reg.find(purpose, { log: true });
@@ -164,13 +152,17 @@ export async function seedDemo(input: { root: string; corpus: Corpus }): Promise
   for (let i = 0; i < corpus.nominations.length; i += 1) await adoptNomination(ctx, 1);
   await rebuildLayer(ctx);
 
+  // 插件的部分放在最后：它们可能读取前面写下的条目与入口层。
+  const extra: Record<string, number> = {};
+  for (const ext of input.extensions ?? []) Object.assign(extra, await ext(ctx, corpus));
+
   const all = await Promise.all(Object.keys(corpus.kinds).map((k) => ctx.store.entries(k).read()));
   return {
     root,
     entries: all.flat().length,
     adjudicated,
-    facts: (await ctx.store.kg.read()).facts.length,
     advisories: ((await ctx.store.marks.read()).advisory ?? []).length,
     misses: (await ctx.store.misses.read()).length,
+    extra,
   };
 }
