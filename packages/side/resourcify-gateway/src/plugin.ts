@@ -6,6 +6,7 @@
  *   resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-gateway
  */
 import { kindsFlag, one, openRegistry, PLUGIN_API, type Command, type Plugin } from '@kedge-agentic/resourcify';
+import { declaredPlugins } from './plugins.js';
 import { serve } from './server.js';
 
 export const cmdServe: Command = async (root, a) => {
@@ -18,20 +19,30 @@ export const cmdServe: Command = async (root, a) => {
     const bound = (server.address() as { port: number } | null)?.port ?? port;
     if (bound !== port) console.log(`（端口 ${port} → 实际绑定 ${bound}）`);
   });
+  // 路由清单只列已声明插件的路由，与 handle 的判断同源。
+  const has = declaredPlugins(root);
+  const lines = [
+    `  GET  /kinds`,
+    `  GET  /entries/<id>                   条目与伴随信息（I4）`,
+    `  GET  /entries/<id>?version=<版本 id>  取回那一版的完整记录 · 不在历史中 → 404 version-not-found`,
+    `  GET  /history/<id>                   全部版本，按时间顺序`,
+    `  GET  /entries?kind=&keyPrefix=&cursor=`,
+    `  GET  /keys/<key>?kind=<kind>`,
+    `  GET  /containers/<id>/view?asOf=     现行视图（S4）`,
+    `  POST /resolve       {"refs":[…]}     批量读取引用的现状`,
+    `  GET  /changes?since=`,
+    `  GET  /describe · /audit · /inbox`,
+    `  GET  /index/<kind>/<路径>.tsv        explore 使用的索引文件`,
+    ...(has.has('findability') ? [`  GET  /find?q=<任务原话>               not-covered → 400 · not-found → 404（S5）`] : []),
+    ...(has.has('facts') ? [`  GET  /kg/facts · GET|POST /nominations`] : []),
+    ...(has.has('proposals') ? [`  GET|POST /proposals`] : []),
+  ];
   console.log(
     `resourcify serve · ${one(a, 'host') ?? '127.0.0.1'}:${port}\n` +
       `挂载范围：${Object.keys(reg.mounted).join(' · ')}（${reg.entries.length} 条）\n` +
       `鉴权：${one(a, 'token') ? 'Bearer' : '无。隔离依据挂载范围，不依据 token'}\n` +
-      `  GET  /kinds\n` +
-      `  GET  /entries/<id>                   条目与伴随信息（I4）\n` +
-      `  GET  /entries/<id>?version=<版本 id>  取回那一版的完整记录 · 不在历史中 → 404 version-not-found\n` +
-      `  GET  /history/<id>                   全部版本，按时间顺序\n` +
-      `  GET  /entries?kind=&keyPrefix=&cursor=\n` +
-      `  GET  /keys/<key>?kind=<kind>\n` +
-      `  GET  /containers/<id>/view?asOf=     现行视图（S4）\n` +
-      `  GET  /find?q=<任务原话>               not-covered → 400 · not-found → 404（S5）\n` +
-      `  POST /resolve       {"refs":[…]}     批量读取引用的现状\n` +
-      `  GET  /index/<kind>/<路径>.tsv        explore 使用的索引文件`,
+      lines.join('\n') +
+      (has.size < 3 ? `\n未声明的插件，其路由返回 404 PLUGIN_NOT_DECLARED。` : ''),
   );
 };
 

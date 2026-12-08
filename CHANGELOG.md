@@ -82,9 +82,10 @@
 - 接入方式只暴露已声明的插件：
   - MCP：七个核心工具始终注册；`find`、`current-value`、`proposals` 与 `propose` 只在清单 `plugins` 声明对应插件时注册。search/fetch 外壳在未声明入口层插件时启动失败。
   - dsh：八个核心工具始终注册，插件工具按声明注册，系统提示词只提到已注册的工具。
-  - REST：插件路由未声明时返回 404，正文 `code` 为 `PLUGIN_NOT_DECLARED`；`/describe` 与 `/audit` 只合并已声明插件的部分。
+  - REST：插件路由未声明时返回 404，正文 `code` 为 `PLUGIN_NOT_DECLARED`；`/describe` 与 `/audit` 只合并已声明插件的部分；`resourcify serve` 启动时的路由清单只列已声明插件的路由。
   - 核心导出 `declaredPackages(root)`：把清单中的插件声明（包名或相对路径）解析为包名。三个接入方式共用它，不再各自解析清单。
 - REST 增加 `GET /history/<id>` 与 `GET /entries/<id>?version=<版本 id>`，经 REST 接入的消费方也能取回被引用的那一版。版本不在历史中时 404，正文 `result` 为 `version-not-found`。
+- REST：请求在 HTTP 解析层被拒绝时（如 URL 中有未编码的中文）返回带类型的 400 正文 `{ code: "BAD_REQUEST", message }`，不再是空的 400。
 
 ### 资源描述
 

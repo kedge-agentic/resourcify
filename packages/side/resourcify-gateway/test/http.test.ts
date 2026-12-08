@@ -311,3 +311,19 @@ describe('自述、未归档与提案', () => {
     expect(((await r.json()) as { message: string }).message).toContain('_decisions/');
   });
 });
+
+describe('HTTP 解析层的错误', () => {
+  it('URL 中有未编码的非 ASCII 字符时返回带类型的 400', async () => {
+    const { connect } = await import('node:net');
+    const port = Number(new URL(base).port);
+    const raw = await new Promise<string>((resolve, reject) => {
+      let out = '';
+      const s = connect(port, '127.0.0.1', () => s.write('GET /find?q=客户 HTTP/1.1\r\nHost: x\r\n\r\n'));
+      s.on('data', (c) => (out += c.toString('utf8')));
+      s.on('end', () => resolve(out));
+      s.on('error', reject);
+    });
+    expect(raw).toMatch(/^HTTP\/1\.1 400/);
+    expect(raw).toContain('"code":"BAD_REQUEST"');
+  });
+});

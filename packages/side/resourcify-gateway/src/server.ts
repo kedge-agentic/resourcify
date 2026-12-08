@@ -302,6 +302,12 @@ export function serve(opts: ServeOptions): Server {
       .then(async (ctx) => handle(ctx, await openRegistry(ctx, { kinds: opts.kinds }), opts, req, res))
       .catch((e: Error) => json(res, 500, { code: 'INTERNAL', message: e.message }));
   });
+  // 请求在 HTTP 解析层就被拒绝时（如 URL 中有未编码的字符），也返回带类型的正文，不返回空的 400。
+  server.on('clientError', (e: NodeJS.ErrnoException, socket) => {
+    if (!socket.writable) return socket.destroy();
+    const s = JSON.stringify({ code: 'BAD_REQUEST', message: `请求无法解析（${e.code ?? e.message}）。查询参数中的非 ASCII 字符须先做 URL 编码。` });
+    socket.end(`HTTP/1.1 400 Bad Request\r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: ${Buffer.byteLength(s)}\r\nconnection: close\r\n\r\n${s}`);
+  });
   // 绑定失败必须显式报告。不处理时 EADDRINUSE 是一个未捕获异常，而调用方常常重定向了输出，
   // 表现为服务已启动，消费方访问到的却是占用该端口的另一个实例。
   server.on('error', (e: NodeJS.ErrnoException) => {
