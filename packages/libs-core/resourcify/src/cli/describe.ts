@@ -24,7 +24,7 @@ function render(d: Description): string {
     if (k.fields.length) L.push(`  字段：${k.fields.join('、')}（每条条目是一个资源，用 resourcify describe <id> 查看）`);
   }
 
-  L.push('', `关系：${d.relations.total} 条（取代 ${d.relations.supersededBy} · 更正 ${d.relations.correctedBy} · 冲突 ${d.relations.conflictsWith}）`);
+  L.push('', `关系：${d.relations.total} 条（取代 ${d.relations.supersededBy}${d.relations.correctedBy ? ` · 既有的更正 ${d.relations.correctedBy}` : ''} · 冲突 ${d.relations.conflictsWith}）`);
   if (!d.relations.closureConsistent) L.push('  闭包与关系不一致。请运行 resourcify reconcile --apply 或 commit 重算。');
 
   L.push(`队列：待裁定 ${d.queues.pending}`);

@@ -214,7 +214,7 @@ export function decide(
       if (d.action === 'retire') noSuccessor[id] = { ...(d.reason ? { reason: d.reason } : {}), by: adj.by, ...(at ? { at } : {}), ...(d.from ? { from: d.from } : {}) };
       else delete noSuccessor[id];
       applied += 1;
-      log.push({ key: d.key, id, action: d.action, ...(d.reason ? { reason: d.reason } : {}) });
+      log.push({ key: d.key, id, action: d.action, ...(d.reason ? { reason: d.reason } : {}), ...(d.from ? { from: d.from } : {}) });
       continue;
     }
     if (!d.target) throw new Error(`'${d.key}' 选择了 ${d.action} 但未提供 --target。`);

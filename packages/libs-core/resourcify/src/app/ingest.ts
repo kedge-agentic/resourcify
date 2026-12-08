@@ -52,7 +52,7 @@ async function sourceAddLocked(ctx: Context, input: SourceAddInput): Promise<Sou
     await store.rejections.append([{ at: day(ctx), kind: input.kind, key, reason: 'key-collision', held: hit.fingerprint, incoming: input.bytes.hash, locator: input.locator }]);
     throw new Blocked(
       `'${key}' 已登记为 ${hit.id}，但字节指纹不同（${hit.fingerprint.slice(0, 12)}… 与 ${input.bytes.hash.slice(0, 12)}…）。\n` +
-        '这是一个新版次，而 key 没有能区分版次的段，另行生成 id 会造成位置冲突。请通过 add-kind 补充该段。',
+        '这是一个新版次，而 key 没有能区分版次的段，另行生成 id 会造成位置冲突。种类已发布时请用 resourcify migrate 补充该段（见 resourcify audit 的提示）。',
     );
   }
   // 同一份材料已登记时不重新生成 id，但仍然走完后面的步骤：上一次登记可能在写入条目之后、

@@ -29,10 +29,13 @@ const SCHEME = 'ref://';
 export function parseRef(text: string): Ref | null {
   const s = text.trim();
   if (!s.startsWith(SCHEME)) return /^[^\s/?#]+$/.test(s) ? { id: s } : null;
+  // 引用中不能有空白：两条引用误拼成一个参数时，第二条会落进 v 的值，必须报形状不对，而不是当作查不到的版本。
+  if (/\s/.test(s)) return null;
   const [path, query = ''] = s.slice(SCHEME.length).split('?', 2);
   const parts = path.split('/');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   const version = new URLSearchParams(query).get('v');
+  if (version && /\s/.test(version)) return null;
   return { kind: decodeURIComponent(parts[0]), id: decodeURIComponent(parts[1]), ...(version ? { version } : {}) };
 }
 

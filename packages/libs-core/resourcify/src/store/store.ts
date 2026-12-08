@@ -60,7 +60,7 @@ export interface DocCodec<T> {
 
 export interface Log<T> {
   append(items: readonly T[]): Promise<void>;
-  /** `since` 按 ISO 时间字符串比较，记录自带 `at`。 */
+  /** `since` 与记录自带的 `at` 按时刻比较（见 `atOrAfter`）。 */
   read(since?: string): Promise<T[]>;
 }
 

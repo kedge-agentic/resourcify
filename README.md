@@ -106,7 +106,7 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST service
 
 | Facade | For |
 |---|---|
-| MCP (`resourcify-mcp`) | Claude Code, Claude Desktop and other MCP clients. Tools: `describe`, `list`, `get`, `history`, `view`, `resolve` and others, plus `find` and `current-value` from the entry-layer and fact plugins; units are read as `resource://{kind}/{id}`. `--shell search-fetch` exposes only `search` and `fetch` |
+| MCP (`resourcify-mcp`) | Claude Code, Claude Desktop and other MCP clients. Tools: `describe`, `list`, `history`, `view`, `resolve` and others, plus `find` and `current-value` from the entry-layer and fact plugins; units are read through the resource template `resource://{kind}/{id}` (there is no separate `get` tool). `--shell search-fetch` exposes only `search` and `fetch` |
 | REST (`resourcify serve`) | Host application backends |
 | DeepSeek Harness bundle | Agents running in dsh |
 

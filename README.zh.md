@@ -106,7 +106,7 @@ resourcify serve --kinds sop-stage,sop-step --token <token>   # REST 服务
 
 | 门面 | 用途 |
 |---|---|
-| MCP（`resourcify-mcp`） | Claude Code、Claude Desktop 等 MCP 客户端。工具：`describe`、`list`、`get`、`history`、`view`、`resolve` 等，以及入口层与事实插件提供的 `find`、`current-value`；单元按 `resource://{kind}/{id}` 读取。加上 `--shell search-fetch` 时只暴露 `search` 与 `fetch` |
+| MCP（`resourcify-mcp`） | Claude Code、Claude Desktop 等 MCP 客户端。工具：`describe`、`list`、`history`、`view`、`resolve` 等，以及入口层与事实插件提供的 `find`、`current-value`；单元按资源模板 `resource://{kind}/{id}` 读取，没有单独的 `get` 工具。加上 `--shell search-fetch` 时只暴露 `search` 与 `fetch` |
 | REST（`resourcify serve`） | 宿主应用的后端 |
 | DeepSeek Harness bundle | dsh 中的 Agent |
 

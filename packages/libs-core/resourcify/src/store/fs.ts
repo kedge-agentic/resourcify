@@ -14,6 +14,7 @@
  * ponytail: 同步的 fs 调用包装为 Promise。注册表是文件，读取耗时为毫秒级；性能不足时换用 `fs/promises`，接口不变。
  */
 import { createHash } from 'node:crypto';
+import { atOrAfter } from '../domain/date.js';
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, sep } from 'node:path';
 import { fingerprint, type KindSpec } from '../domain/kind.js';
@@ -234,7 +235,7 @@ export class FsStore implements Store {
         return parseTail(readFileSync(p, 'utf8'))
           .lines.filter(Boolean)
           .map((l) => JSON.parse(l) as T)
-          .filter((c) => !since || c.at >= since);
+          .filter((c) => !since || atOrAfter(c.at, since));
       },
     };
   }

@@ -115,3 +115,17 @@ describe('废止无替代可以带生效日期（Q16）', () => {
     expect(d.marks.noSuccessor?.sop_G?.from).toBe('2026-05-01');
   });
 });
+
+describe('审阅查出的小缺陷', () => {
+  it('引用中有空白时形状不对', async () => {
+    const { parseRef } = await import('../src/domain/ref.js');
+    expect(parseRef('ref://step/sop_1?v=ver_1 ref://step/sop_2')).toBeNull();
+    expect(parseRef('ref://step/sop_1?v=ver%201')).toBeNull();
+    expect(parseRef('ref://step/sop_1?v=ver_1')).toEqual({ kind: 'step', id: 'sop_1', version: 'ver_1' });
+  });
+  it('变更记录的 since 按时刻比较', async () => {
+    const { atOrAfter } = await import('../src/domain/date.js');
+    expect(atOrAfter('2026-12-08T08:19:34.126Z', '2026-12-08T08:19:34Z')).toBe(true);
+    expect(atOrAfter('2026-12-08T08:19:33.999Z', '2026-12-08T08:19:34Z')).toBe(false);
+  });
+});

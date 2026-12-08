@@ -5,6 +5,7 @@
  * 逻辑路径与文件系统实现一一对应，因此 `index://` 的 URI 在两个后端上相同。
  */
 import { fingerprint, type KindSpec } from '../domain/kind.js';
+import { atOrAfter } from '../domain/date.js';
 import { compareKey, type Entry } from '../domain/entry.js';
 import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
@@ -60,7 +61,7 @@ export class MemoryStore implements Store {
   private jsonl<T extends { at: string }>(path: string): Log<T> {
     return {
       append: async (items) => void this.logs.set(path, [...(this.logs.get(path) ?? []), ...clone([...items])]),
-      read: async (since) => ((this.logs.get(path) ?? []) as T[]).filter((c) => !since || c.at >= since).map(clone),
+      read: async (since) => ((this.logs.get(path) ?? []) as T[]).filter((c) => !since || atOrAfter(c.at, since)).map(clone),
     };
   }
 

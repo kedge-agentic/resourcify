@@ -229,3 +229,20 @@ describe('审阅查出的缺陷', () => {
     await expect(applyMigration(ctx, plan)).rejects.toThrow(/计划生成之后发生了变化/);
   });
 });
+
+describe('原件的字节指纹', () => {
+  it('只改 key 的迁移不重算字节指纹，版本记为 metadata', async () => {
+    const e: Entry = { ...step('退款', '01', '原件'), fingerprint: 'a'.repeat(64), provenance: { fingerprint: 'derived' } };
+    const ctx = await ctxWith([e]);
+    const plan = await planMigration(ctx, {
+      kind: 'step',
+      next: { ...STEP, position: { segments: ['流程', '版次', '步'] } },
+      keys: { [e.id]: ['退款', '2024', '01'] },
+    });
+    await applyMigration(ctx, plan);
+    const after = (await ctx.store.entries('step').read())[0];
+    expect(after.fingerprint).toBe('a'.repeat(64));
+    const versions = await ctx.store.entries('step').history(e.id);
+    expect(versions.at(-1)?.scope).toBe('metadata');
+  });
+});

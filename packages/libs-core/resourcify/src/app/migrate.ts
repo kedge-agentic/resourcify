@@ -168,7 +168,9 @@ export async function applyMigration(ctx: Context, plan: MigrationPlan): Promise
       // 先换 key 再算指纹：指纹口径可以包含 key，按换之前的那一份算会留下一批对不上的指纹。
       // 只要口径是框架能算的，就无条件重算：内容没变时结果相同，而「忘了重算」这一类错误
       // 不会留下任何痕迹，判断什么时候该算不如每次都算。
-      const computable = !!kinds.spec(plan.kind)?.fingerprint?.fields?.length;
+      // 例外：原件的指纹是登记时按字节算出的（provenance.fingerprint 为 derived），不能从记录重算。
+      // 按声明的口径重算会把字节指纹换成另一种值，使同一份文件再次登记时被报为字节不同。
+      const computable = !!kinds.spec(plan.kind)?.fingerprint?.fields?.length && e.provenance?.fingerprint !== 'derived';
       return computable ? { ...moved, fingerprint: kinds.fingerprintOf(plan.kind, moved) } : moved;
     });
     if (plan.rekey.length || plan.refingerprint) {
