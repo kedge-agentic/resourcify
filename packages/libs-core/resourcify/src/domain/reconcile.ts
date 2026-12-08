@@ -155,13 +155,13 @@ export function reusedPositions(
 
 /** 一条线索的文字。CLI 与对账报告共用。 */
 export function describeReused(u: ReusedPosition): string {
-  const why = u.reason ? `注销理由：${u.reason}` : '注销时未记录理由';
-  return `\`${u.key}\` 新增为 \`${u.id}\`。该位置曾属于已注销的 \`${u.retired}\`（${why}${u.supersededBy ? `；已被 \`${u.supersededBy}\` 取代` : ''}）。是否为同一对象由人工判断，对账不自动配对。`;
+  const why = u.reason ? `${u.supersededBy ? '取代依据' : '注销理由'}：${u.reason}` : `${u.supersededBy ? '取代' : '注销'}时未记录理由`;
+  return `\`${u.key}\` 新增为 \`${u.id}\`。该位置曾属于${u.supersededBy ? '已被取代' : '已注销'}的 \`${u.retired}\`（${why}${u.supersededBy ? `；已被 \`${u.supersededBy}\` 取代` : ''}）。是否为同一对象由人工判断，对账不自动配对。`;
 }
 
 function renderReused(reused: readonly ReusedPosition[]): string[] {
   if (!reused.length) return [];
-  return ['## 线索：新增条目占用了已注销条目留下的位置', '', '不阻塞。手工注销之后重新导入同一处材料时会出现这种情况，新条目得到新 id。', '', ...reused.map((u) => `- ${describeReused(u)}`), ''];
+  return ['## 线索：新增条目占用了已注销或已被取代的条目留下的位置', '', '不阻塞。手工注销之后重新导入同一处材料时会出现这种情况，新条目得到新 id。', '', ...reused.map((u) => `- ${describeReused(u)}`), ''];
 }
 
 /** `unmatched` 非空表示存在需要人工判断的记录。调用方应阻止流程继续（CLI 退出码 2）。 */

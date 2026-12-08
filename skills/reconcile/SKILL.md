@@ -41,7 +41,7 @@ Report unavailable reference counts as unknown and obtain the owner's assessment
 
 A correction is not a decision action: correct the entry and commit it again, which records a new version of the same ID (`correctedBy` is rejected). Include container-level actions when relevant.
 
-The framework never selects a side of a conflict. Present both sides to the owner. After owner review, record the decision as a `supersededBy` relation or retire one side; the conflict then no longer exists. Queue reduction is not a reason to dismiss a candidate.
+The framework never selects a side of a conflict. Present both sides to the owner. After owner review, record the decision as a `supersededBy` relation or retire one side; the conflict then no longer exists. Every decision that changes an entry's fate carries the owner's reason: `supersededBy` needs `basis`, and `retire`, `inherit` and `keep` need `reason`. A decision file missing one is rejected whole. When the owner cannot state a reason, use `skip`. Queue reduction is not a reason to dismiss a candidate.
 
 ## Apply approved resource decisions
 

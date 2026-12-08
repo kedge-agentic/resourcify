@@ -64,7 +64,7 @@ export const cmdReconcile: Command = async (root, a) => {
   const against = one(a, 'against');
   const r = await reconcileStaged(await openContext(root), { kind, against: against ? new FsStore(against) : undefined });
   if (r.reused.length) {
-    console.log('线索（不阻塞）：新增条目占用了已注销条目留下的位置。');
+    console.log('线索（不阻塞）：新增条目占用了已注销或已被取代的条目留下的位置。');
     for (const u of r.reused) console.log(`  ${describeReused(u).replace(/`/g, '')}`);
     if (r.notes) console.log(`  已写入：${r.notes}`);
   }

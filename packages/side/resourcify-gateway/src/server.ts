@@ -22,7 +22,7 @@ import {
 } from '@kedge-agentic/resourcify';
 import { describeFacts, factAudit, FactConflict, factUses, isNomination, nominationInScope, openFacts } from '@kedge-agentic/resourcify-facts';
 import { describeFindability, findabilityAudit, openFindability } from '@kedge-agentic/resourcify-findability';
-import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
+import { getProposal, listProposals, propose, ProposalRejected, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 import { declaredPlugins, PLUGIN_PACKAGES, type PluginName } from './plugins.js';
 
 export interface ServeOptions extends Scope {
@@ -236,7 +236,14 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
         if (!items.length || !items.every((i) => !!i && typeof i === 'object' && typeof (i as { mode?: unknown }).mode === 'string')) {
           return json(res, 400, { code: 'BAD_REQUEST', message: '每一项都需要闭表中的一个 mode 与一个 payload。' });
         }
-        const r = await propose(ctx, { by: 'agent', scope, ...(typeof raw.prompt === 'string' ? { prompt: raw.prompt } : {}), items: items as DraftItem[] });
+        let r: Awaited<ReturnType<typeof propose>>;
+        try {
+          r = await propose(ctx, { by: 'agent', scope, ...(typeof raw.prompt === 'string' ? { prompt: raw.prompt } : {}), items: items as DraftItem[] });
+        } catch (e) {
+          // 整份拒绝是请求的问题，不是服务的问题。范围外按 404 处理，与读取一致。
+          if (e instanceof ProposalRejected) return json(res, e.code === 'out-of-scope' ? 404 : 400, { code: 'REJECTED', reason: e.code, message: e.message });
+          throw e;
+        }
         json(res, 202, { id: r.proposal.id, applied: r.applied, open: r.open, outcomes: r.outcomes });
       });
     }

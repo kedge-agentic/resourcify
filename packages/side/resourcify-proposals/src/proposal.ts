@@ -71,17 +71,29 @@ const itemId = (n: number): string => `i${n + 1}`;
  * 不校验时，一个拼错的模式会成功写进文件，随后被读取时的形状校验过滤掉：接口返回成功，
  * 按 id 却查不到，而那条记录仍留在盘上。成功与失败在返回里分不开，正是要避免的那一类。
  */
+/**
+ * 提案在进入队列之前被整份拒绝。带类型，接入方式据此返回请求错误，而不是内部错误。
+ * `out-of-scope` 表示目标不在挂载范围内；其余表示提案本身不合规。
+ */
+export class ProposalRejected extends Error {
+  readonly rejected = true;
+  constructor(readonly code: 'empty' | 'unknown-mode' | 'no-basis' | 'correct' | 'out-of-scope', message: string) {
+    super(message);
+    this.name = 'ProposalRejected';
+  }
+}
+
 function assertModes(items: readonly DraftItem[]): void {
   const bad = items.map((d) => d.mode).filter((m) => !isChangeMode(m));
   if (bad.length) {
-    throw new Error(`变更模式是闭表，不认识：${[...new Set(bad)].join('、')}。可用的模式：${CHANGE_MODES.join('、')}。无法归入任何一种时请停止并报告，不要选最接近的一个。`);
+    throw new ProposalRejected('unknown-mode', `变更模式是闭表，不认识：${[...new Set(bad)].join('、')}。可用的模式：${CHANGE_MODES.join('、')}。无法归入任何一种时请停止并报告，不要选最接近的一个。`);
   }
   // 注销是一项决定，理由必须写得下来。在提交时就拒绝，不让它进入队列再在接受时失败。
   const noBasis = items.findIndex((d) => d.mode === 'retire' && !String((d.payload as { basis?: unknown } | undefined)?.basis ?? d.why ?? '').trim());
-  if (noBasis >= 0) throw new Error(`第 ${noBasis + 1} 项是 retire，但载荷没有 basis，也没有 why。注销必须写明理由。`);
+  if (noBasis >= 0) throw new ProposalRejected('no-basis', `第 ${noBasis + 1} 项是 retire，但载荷没有 basis，也没有 why。注销必须写明理由。`);
   // 更正就是同一对象的新版本。在提交时就拒绝，不让它进入队列再在接受时受阻。
   if (items.some((d) => d.mode === 'correct')) {
-    throw new Error('correct 模式不再接收：更正就是同一对象的新版本，请改用 revise，修改条目本身。');
+    throw new ProposalRejected('correct', 'correct 模式不再接收：更正就是同一对象的新版本，请改用 revise，修改条目本身。');
   }
 }
 
@@ -102,7 +114,7 @@ async function assertInScope(ctx: Context, items: readonly DraftItem[], scope?: 
     }
   }
   if (outside.size) {
-    throw new Error(`提案的目标不在挂载范围内：${[...outside].join('、')}。本组合只能读写 ${mounted.join('、')}。`);
+    throw new ProposalRejected('out-of-scope', `提案的目标不在挂载范围内：${[...outside].join('、')}。本组合只能读写 ${mounted.join('、')}。`);
   }
 }
 const stamp = (ctx: Context): string => ctx.now().toISOString();
@@ -114,7 +126,7 @@ const stamp = (ctx: Context): string => ctx.now().toISOString();
  * 「已修订」与「新增」，只在无法配对处停下。返回的结果即是通知面，不另建通知机制。
  */
 export async function propose(ctx: Context, input: ProposeInput): Promise<ProposeResult> {
-  if (!input.items.length) throw new Error('提案至少要有一项。没有内容的提案不予接收。');
+  if (!input.items.length) throw new ProposalRejected('empty', '提案至少要有一项。没有内容的提案不予接收。');
   assertModes(input.items);
   await assertInScope(ctx, input.items, input.scope);
   return withLock(ctx, 'propose', async (ctx) => {

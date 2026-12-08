@@ -65,6 +65,12 @@ describe('缺陷 7 · 环与多个继任者显式报告', () => {
     expect(() => decide(adj('sop_NOPE'), pending, all, [], {})).toThrow(/不存在/);
     expect(() => decide(adj('sop_A'), pending, all, [], {})).toThrow(/环/);
   });
+
+  it('取代与注销一样必须写依据：没有 basis 也没有 reason 时拒绝', () => {
+    expect(() => decide(adj('sop_B'), pending, all, [], {})).toThrow(/basis/);
+    const ok = { ...adj('sop_B'), decisions: [{ ...adj('sop_B').decisions[0], basis: '内容移到了第 2 步' }] };
+    expect(() => decide(ok, pending, all, [], {})).not.toThrow();
+  });
 });
 
 describe('缺陷 8 · 被整体取代的容器，视图不重复', () => {

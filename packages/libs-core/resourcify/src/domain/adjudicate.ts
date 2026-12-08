@@ -109,10 +109,10 @@ export function renderPending(file: PendingFile, all: readonly Entry[], relation
     );
     if (it.seenAt?.length) L.push(`        同一指纹在新批中出现于：${it.seenAt.join('、')}`);
     L.push('可选动作');
-    L.push('        a) supersededBy → 指向 <新条目 id>（内容移到了别处时，指向新位置上的条目）');
-    L.push('        b) supersededBy → 指向 <容器 id>（整节重组，无法逐条对应）');
-    L.push('        c) inherit（所属容器已被整体取代，随容器取得答案）');
-    L.push('        d) retire（废止且无替代）');
+    L.push('        a) supersededBy → 指向 <新条目 id>（内容移到了别处时，指向新位置上的条目；必须在 basis 中写依据）');
+    L.push('        b) supersededBy → 指向 <容器 id>（整节重组，无法逐条对应；必须在 basis 中写依据）');
+    L.push('        c) inherit（所属容器已被整体取代，随容器取得答案；必须填写理由）');
+    L.push('        d) retire（废止且无替代；必须填写理由）');
     L.push(it.reason === 'moved' ? '        e) keep（确认按位置配对，这一条是修订；必须填写理由）' : '        e) keep（判断为误报，必须填写理由）');
     L.push('        f) skip（本轮不决定）');
     L.push('```', '');
@@ -220,13 +220,15 @@ export function decide(
     }
     if (!d.target) throw new Error(`'${d.key}' 选择了 ${d.action} 但未提供 --target。`);
     assertSupersession(rels, id, d.target, (x) => known.has(x));
-    rels.push({ from: id, type: d.action, to: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
+    const basis = d.basis?.trim() || d.reason?.trim();
+    if (!basis) throw new Error(`'${d.key}' 选择了 ${d.action} 但未填写 basis。取代与注销一样是一项决定，依据必须写得下来；无法写出时应选择 skip。`);
+    rels.push({ from: id, type: d.action, to: d.target, provenance: d.provenance ?? 'human', basis });
     // 取代等于 retired 加出向关系。
     status[id] = 'retired';
     delete kept[id];
     delete noSuccessor[id];
     applied += 1;
-    log.push({ key: d.key, id, action: d.action, target: d.target, provenance: d.provenance ?? 'human', basis: d.basis });
+    log.push({ key: d.key, id, action: d.action, target: d.target, provenance: d.provenance ?? 'human', basis });
   }
 
   // 旧批位置冲突上的 keep：对账排除已注销的条目，同一 key 下只剩一条时冲突才消除，keep 才有意义。

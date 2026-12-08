@@ -77,7 +77,8 @@
   - 提案：Agent 提交的 `assert-fact` 不再自动写入事实库，一律等人裁定；`correct` 模式被拒绝；`retire` 项的载荷缺少 `basis` 且没有 `why` 时被拒绝。
 - 核心不再解释插件的声明。`KindSpec` 接受插件自己的键；核心只校验 `CORE_SPEC_KEYS`。`assertsOf`、`mentionKindsFor` 移到事实库插件，新增 `resourcify kg kinds [--json]`。`describe` 不再打印「设立事实」与「参与反查」；`source add`、`commit` 不再提示外部契约。
 - 版本核对按记录比较。`resolve` 记下被引用那一版的完整记录，现行记录与它相同时不带 `changed`，即使版本 id 更新（例如改动后又改回）。此前只比较指纹。
-- 注销必须写理由。`resourcify retire` 必须给出 `--basis`；裁定中 `retire` 与 `inherit` 必须填写 `reason`，与 `keep` 相同，写不出理由时选 `skip`。
+- 注销与取代必须写理由。`resourcify retire` 必须给出 `--basis`；裁定中 `retire` 与 `inherit` 必须填写 `reason`，与 `keep` 相同；`supersededBy` 必须填写 `basis`（也接受 `reason`）。写不出理由时选 `skip`。
+- 提案在进入队列之前被整份拒绝时抛出 `ProposalRejected`（带 `code`）。REST 据此返回 400（范围外为 404），正文 `{ code: "REJECTED", reason, message }`，不再是 500。
 - 对账复用已注销条目留下的位置时，`reconcileStaged` 返回 `reused`，CLI 打印线索，待裁定文件增加 `_reports` 段。线索不阻塞提交。
 - 接入方式只暴露已声明的插件：
   - MCP：七个核心工具始终注册；`find`、`current-value`、`proposals` 与 `propose` 只在清单 `plugins` 声明对应插件时注册。search/fetch 外壳在未声明入口层插件时启动失败。

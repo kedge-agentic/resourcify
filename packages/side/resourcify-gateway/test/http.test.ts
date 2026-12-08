@@ -305,6 +305,16 @@ describe('自述、未归档与提案', () => {
     expect(r.status).toBe(400);
   });
 
+  it('整份拒绝的提案返回带类型的 400，不是 500', async () => {
+    const post = (items: unknown) => get('/proposals', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer T' }, body: JSON.stringify({ items }) });
+    const correct = await post([{ mode: 'correct', payload: { id: stepId } }]);
+    expect(correct.status).toBe(400);
+    expect(await correct.json()).toMatchObject({ code: 'REJECTED', reason: 'correct' });
+    const retire = await post([{ mode: 'retire', payload: { id: stepId } }]);
+    expect(retire.status).toBe(400);
+    expect(await retire.json()).toMatchObject({ code: 'REJECTED', reason: 'no-basis' });
+  });
+
   it('不存在的提案返回 404，并说明已处理完毕的提案在哪里', async () => {
     const r = await get('/proposals/prop_nope', AUTH);
     expect(r.status).toBe(404);

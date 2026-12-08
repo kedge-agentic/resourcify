@@ -28,7 +28,7 @@
 | `GET /inbox` | `{ count, items }`，未归档材料。只代表「零派生产物」，不是完整性检查 |
 | `GET /proposals` | `{ proposals }`，未决提案 |
 | `GET /proposals/<id>` | 一份提案；已归档时返回 404 |
-| `POST /proposals` `{ "items": [], "prompt"? }` | 202 `{ id, applied, open, outcomes }`；形状不合法时 400。**`by` 固定为 agent，不是请求字段** |
+| `POST /proposals` `{ "items": [], "prompt"? }` | 202 `{ id, applied, open, outcomes }`；形状不合法时 400。整份拒绝时（`correct` 模式、`retire` 项没有理由、不认识的模式）400，目标不在挂载范围内时 404，正文均为 `{ code: "REJECTED", reason, message }`。**`by` 固定为 agent，不是请求字段** |
 | `GET /nominations` | `{ nominations }`，按依据强度排序，只含范围内的候选 |
 | `POST /nominations` `{ "nominations": [] }` | 202 `{ accepted, queued, note }`；形状不合法时 400；证据或目标不在范围内时 404 |
 
