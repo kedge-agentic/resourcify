@@ -76,6 +76,10 @@ function assertModes(items: readonly DraftItem[]): void {
   if (bad.length) {
     throw new Error(`变更模式是闭表，不认识：${[...new Set(bad)].join('、')}。可用的模式：${CHANGE_MODES.join('、')}。无法归入任何一种时请停止并报告，不要选最接近的一个。`);
   }
+  // 更正就是同一对象的新版本。在提交时就拒绝，不让它进入队列再在接受时受阻。
+  if (items.some((d) => d.mode === 'correct')) {
+    throw new Error('correct 模式不再接收：更正就是同一对象的新版本，请改用 revise，修改条目本身。');
+  }
 }
 
 /**

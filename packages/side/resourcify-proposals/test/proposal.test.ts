@@ -35,7 +35,10 @@ describe('闭表与自动接受', () => {
   });
 
   it('新增与内容修订可自动；结构变化、冲突、实体解析、入口层一律不自动', () => {
-    for (const m of ['add', 'revise', 'assert-fact'] as const) expect(isAutoAcceptable(m, 'agent')).toBe(true);
+    for (const m of ['add', 'revise'] as const) expect(isAutoAcceptable(m, 'agent')).toBe(true);
+    // 事实只接受人工确认的写入：Agent 产出的事实进入队列。
+    expect(isAutoAcceptable('assert-fact', 'agent')).toBe(false);
+    expect(isAutoAcceptable('assert-fact', 'human')).toBe(true);
     for (const m of ['supersede', 'correct', 'retire', 'conflict', 'link-entity', 'alias', 'axis', 'entrypoint', 'declare-kind', 'migrate-kind', 'out-of-coverage'] as const) {
       expect(isAutoAcceptable(m, 'human')).toBe(false);
     }
@@ -131,11 +134,27 @@ describe('接受时的基线校验', () => {
     await ctx.store.entries('notice').write([{ id: 'ntc_1', key: '体系/1号', kind: 'notice', title: '通知', fingerprint: 'f1' }]);
     await kgDoc(ctx.store).write({ facts: [{ id: 'fact_1', subject: '复核人', attribute: 'role-holder', value: '王芳', from: '2026-07-01', to: null, evidence: 'ntc_1', provenance: 'printed', status: 'active' }], entities: [] });
     const r = await propose(ctx, {
-      by: 'agent',
+      by: 'human',
       items: [{ mode: 'assert-fact', payload: { kind: 'notice', subject: '复核人', attribute: 'role-holder', value: '赵强', from: '2026-08-01', evidence: 'ntc_1' }, base: { currentValue: '李明' } }],
     });
     expect(r.proposal.items[0].status).toBe('blocked');
     expect(r.proposal.items[0].reason).toMatch(/现行值已经改变/);
+  });
+});
+
+describe('Agent 只能提交候选', () => {
+  it('Agent 产出的事实不自动写入，留在队列中', async () => {
+    const ctx = await ctxOf();
+    await ctx.store.entries('notice').write([{ id: 'ntc_1', key: '体系/1号', kind: 'notice', title: '通知', fingerprint: 'f1' }]);
+    const r = await propose(ctx, { by: 'agent', items: [{ mode: 'assert-fact', payload: { kind: 'notice', subject: '复核人', attribute: 'role-holder', value: '赵强', from: '2026-08-01', evidence: 'ntc_1' } }] });
+    expect(r.proposal.items[0].auto).toBe(false);
+    expect(r.proposal.items[0].status).toBe('pending');
+    expect((await kgDoc(ctx.store).read()).facts).toEqual([]);
+  });
+
+  it('correct 在提交时即被拒绝', async () => {
+    const ctx = await ctxOf();
+    await expect(propose(ctx, { by: 'human', items: [{ mode: 'correct', payload: { from: 'a', to: 'b' } }] })).rejects.toThrow(/revise/);
   });
 });
 

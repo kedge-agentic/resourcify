@@ -134,8 +134,10 @@ export function isAutoAcceptable(mode: ChangeMode, producer: Producer): boolean 
   switch (mode) {
     case 'add':
     case 'revise':
-    case 'assert-fact':
       return true;
+    case 'assert-fact':
+      // 事实库只接受人工确认的写入：Agent 产出的事实一律只进入队列（Agent 只能提交候选）。
+      return producer === 'human';
     case 'advise':
       // 人工录入的警示随条目返回；Agent 产出的一律只进入队列。
       return producer === 'human';
