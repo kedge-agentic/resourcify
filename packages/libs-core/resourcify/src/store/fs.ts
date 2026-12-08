@@ -80,10 +80,26 @@ function replaceDir(dir: string, fill: (into: string) => void): void {
     rmSync(next, { recursive: true, force: true });
     throw e;
   }
-  rmSync(prev, { recursive: true, force: true });
+  discardDir(prev);
   if (existsSync(dir)) renameSync(dir, prev);
   renameSync(next, dir);
-  rmSync(prev, { recursive: true, force: true });
+  discardDir(prev);
+}
+
+/**
+ * 删除 `dir.prev`。读者可能正在读它，就地递归删除时，读者列出的目录会少几个文件而不报错，
+ * 读到的是不完整的一份。先改名到读者不会访问的名字，读者随后的读取得到 ENOENT 并重读，再删除。
+ */
+function discardDir(path: string): void {
+  if (!existsSync(path)) return;
+  const trash = tmpName(path);
+  try {
+    renameSync(path, trash);
+  } catch (e) {
+    if (isMissing(e)) return;
+    throw e;
+  }
+  rmSync(trash, { recursive: true, force: true });
 }
 
 /** 上一次替换在两次 rename 之间中断：把 `dir.prev` 放回原位，再继续写入。 */
