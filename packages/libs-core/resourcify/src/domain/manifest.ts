@@ -27,6 +27,13 @@ export interface Manifest {
   fingerprintVersion: number;
   /** 创建时的核心包版本，仅供排查问题。 */
   core?: string;
+  /**
+   * 挂到 `resourcify` 命令下的插件：包名或相对于注册表根目录的路径。
+   *
+   * 插件属于这一份注册表，而不属于核心：核心只描述资源、维护版本，其余能力由插件提供，
+   * 核心从不引用任何插件的包名。插件只增加命令，不参与读取路径的判断。
+   */
+  plugins?: string[];
 }
 
 export function newManifest(input: { at: string; name?: string; core?: string }): Manifest {
@@ -45,6 +52,7 @@ export function isManifest(value: unknown): value is Manifest {
   const m = value as Record<string, unknown>;
   if (m.schema !== MANIFEST_SCHEMA || typeof m.createdAt !== 'string') return false;
   if (typeof m.fingerprintVersion !== 'number' || !Number.isInteger(m.fingerprintVersion) || m.fingerprintVersion < 1) return false;
+  if (m.plugins !== undefined && !(Array.isArray(m.plugins) && m.plugins.every((p) => typeof p === 'string' && p.trim().length > 0))) return false;
   const s = m.storage as Record<string, unknown> | undefined;
   if (!s || typeof s !== 'object') return false;
   if (s.kind === 'local') return typeof s.path === 'string';

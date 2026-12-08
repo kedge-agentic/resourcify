@@ -22,6 +22,8 @@
 
 ### 破坏性变更
 
+- 核心收缩为「描述资源与维护版本」，其余能力拆为插件包，挂到 `resourcify` 命令下。插件由注册表清单 `resourcify.json` 的 `plugins` 声明（`resourcify init --plugin <包名或路径>`），核心不引用任何插件。插件的命令首词与核心或其他插件重复时整体加载失败。
+- REST 门面移出核心，成为插件 `@kedge-agentic/resourcify-gateway`。`resourcify serve` 需要先在清单中声明该插件；`serve`、`handle`、`ServeOptions` 不再由核心导出，改由该包导出。
 - 裁定动作 `retire` 改为表示废止且无替代：记入 `marks.json` 的 `noSuccessor`，所属容器被整体取代时这一条不再继承，读取时返回 `retired`。随容器取得答案的子项改用新动作 `inherit`；没有任何一级容器被取代时 `inherit` 被拒绝。`resourcify retire` 不给替代者时同样记为废止且无替代。已有数据中没有 `noSuccessor` 标记的已注销条目，仍按容器继承。
 - 事实的区间冲突改为抛出 `FactConflict`（列出对端事实 id），消息改为中文：与更晚事实重叠的补录、同一天两项有效事实。CLI 以退出码 2 结束（此前为 1），REST `GET /kg/facts` 返回 409 `CONFLICT`（此前为 500）。
 - 警示增加 `from` 与 `fact`：查询日期早于 `from` 时伴随信息与 `resolve` 不返回这条警示，此前对任何查询日期都返回。`kg sweep` 产生的候选自动填入；`nominate --type advisory` 增加 `--from`、`--fact`，`advise` 提案的载荷同样接受这两项。已有的警示没有 `from`，行为不变。

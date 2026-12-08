@@ -1,23 +1,32 @@
 /**
  * REST 门面，基于 `node:http`，没有外部依赖。
  *
- * 这一层只做三件事：路由、把 `Unreachable` 转换为状态码、鉴权。取数与规则全部在 `app/query.ts`，
- * 因为 CLI、REST、MCP 必须共用同一条读取路径。
+ * 这一层只做三件事：路由、把 `Unreachable` 转换为状态码、鉴权。取数与规则全部在核心包的
+ * `openRegistry` 中，因为 CLI、REST、MCP 必须共用同一条读取路径。
  *
  * 不提供关系查询接口：S1 与 S3 已经把前向指针和闭包末端放进每一次返回，单独的关系接口
  * 会引导调用方沿指针逐跳查询，而 S3 正是为避免这一点而设立。
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { FactConflict, isIsoDate } from '../domain/facts.js';
-import { isNomination, nominationInScope } from '../domain/support.js';
-import { compareKey } from '../domain/entry.js';
-import type { Registry, Scope } from '../app/query.js';
-import type { Context } from '../app/context.js';
-import { describe as describeRegistry } from '../app/describe.js';
-import { unfiled } from '../app/inbox.js';
-import { audit } from '../app/audit.js';
-import { getProposal, listProposals, propose, type DraftItem } from '../app/proposal.js';
-import { openContext, openRegistry } from '../open.js';
+import {
+  audit,
+  compareKey,
+  describeRegistry,
+  FactConflict,
+  getProposal,
+  isIsoDate,
+  isNomination,
+  listProposals,
+  nominationInScope,
+  openContext,
+  openRegistry,
+  propose,
+  unfiled,
+  type Context,
+  type DraftItem,
+  type Registry,
+  type Scope,
+} from '@kedge-agentic/resourcify';
 
 export interface ServeOptions extends Scope {
   root: string;

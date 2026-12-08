@@ -6,6 +6,7 @@
   "type": "module",
   "workspaces": [
     "packages/libs-core/*",
+    "packages/side/*",
     "packages/mcp/*",
     "skills"
   ],

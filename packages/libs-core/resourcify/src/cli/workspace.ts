@@ -7,7 +7,7 @@ import { seedDemo } from '../demo/seed.js';
 import { isRegistry, listRegistries, registriesDir, setActive } from '../workspace/config.js';
 import { initRegistry } from '../workspace/init.js';
 import { resolveRegistry } from '../workspace/resolve.js';
-import { one, type Command } from './args.js';
+import { all, one, type Command } from './args.js';
 
 const CORE_VERSION = '0.1.0';
 
@@ -16,14 +16,18 @@ export const cmdInit: Command = async (_root, a) => {
   if (!isTemplate(template)) throw new Error(`--template 只能是 ${TEMPLATES.join(' 或 ')}`);
   if (one(a, 'remote')) throw new Error('远端存储尚未提供。当前版本只支持本地目录，请使用 --path 或 --name。');
 
-  const r = initRegistry({ name: one(a, 'name'), path: one(a, 'path'), template, core: CORE_VERSION });
+  const plugins = all(a, 'plugin').map((p) => p.trim());
+  if (plugins.some((p) => !p)) throw new Error('--plugin 需要一个包名或路径。');
+  const r = initRegistry({ name: one(a, 'name'), path: one(a, 'path'), template, core: CORE_VERSION, plugins });
   console.log(`注册表：${r.root}`);
+  if (r.pluginsAdded.length) console.log(`已声明插件：${r.pluginsAdded.join('、')}。其命令挂在 resourcify 下，见 resourcify 的用法说明。`);
   if (r.created) {
     console.log(`已写入类型声明：${r.kinds.join('、')}`);
     console.log('这是起步模板，不是建模的结果。真实场景请通过 model-scenarios 与 add-kind 重新确定段位与指纹口径。');
     console.log('\n下一步：resourcify describe 查看结构，或 resourcify demo 创建一份带内容的示范注册表。');
   } else {
-    console.log(r.manifestAdded ? '该目录已经是一份注册表，仅补写了清单，类型声明与数据未作改动。' : '该目录已经是一份注册表，清单也已存在，未作任何改动。');
+    const touched = r.manifestAdded ? '仅补写了清单' : r.pluginsAdded.length ? '仅追加了插件声明' : '';
+    console.log(touched ? `该目录已经是一份注册表，${touched}，类型声明与数据未作改动。` : '该目录已经是一份注册表，清单也已存在，未作任何改动。');
   }
 };
 

@@ -15,7 +15,6 @@ import { parse, type Args, type Command } from './args.js';
 import { cmdCommit, cmdGet, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
 import { cmdEntry, cmdFindability } from './findability.js';
 import { cmdChanges, cmdKg, cmdNominate } from './facts.js';
-import { cmdServe } from './serve.js';
 import { cmdDescribe, cmdList } from './describe.js';
 import { cmdDemo, cmdInit, cmdRegistry } from './workspace.js';
 import { cmdAdd, cmdRetire } from './capture.js';
@@ -25,11 +24,12 @@ import { cmdConnect } from './connect.js';
 import { cmdAudit } from './audit.js';
 import { cmdMigrate } from './migrate.js';
 import { NO_REGISTRY, resolveRegistry } from '../workspace/resolve.js';
+import { loadPlugins, type Loaded } from './plugin.js';
 
 const USAGE = `resourcify <命令>
 
-  init [--name <名称> | --path <目录>] [--template note|empty]
-                                            创建一份注册表。已经存在时只补写清单，不触碰数据
+  init [--name <名称> | --path <目录>] [--template note|empty] [--plugin <包名或路径> …]
+                                            创建一份注册表。已经存在时只补写清单与插件声明，不触碰数据
   registry list | registry use <名称或路径>  列出已知的注册表 / 切换当前激活的一份
   demo [--lang zh|en] [--name <名称>] [--reset]
                                             创建一份带内容的示范注册表，独立于其他注册表
@@ -82,15 +82,14 @@ const USAGE = `resourcify <命令>
   nominate --from <候选文件>                 批量提交候选（事实判定规则运行完成后一次提交一批）
   nominate --list | --apply <裁定文件>       事实队列。与内容队列分开，裁定者不同
   changes [--since <日期>]                   变更订阅：新原件、指纹变更或状态变更
-  serve [--port 8787] [--host 127.0.0.1] [--kinds a,b] [--token <t>]
-                                            REST 门面。--kinds 是挂载范围（I7），给出时不得为空：
-                                            不同资源种类可以由不同实例分别提供，不能跨范围访问
   keystat --kind <kind> --sample <候选.json> [--candidate-sep <字符>] …
                                             位置冲突与分隔符统计。确定段位之前先实际统计一遍
   get <id>                                  取得一条条目
   resolve <ref://kind/id?v=指纹 或 id> … [--as-of <日期>]
                                             批量读取引用的现状：现行 / 已被取代 / 已注销 / 不存在 / 不在范围。
                                             有任何一条不是现行或内容已改时退出码 2
+
+插件：注册表清单 resourcify.json 的 plugins 中声明的插件，其命令挂在 resourcify 下，用法附在本说明之后。
 
 全局参数：--registry <名称或路径>
   解析顺序：--registry → $RESOURCIFY_REGISTRY → 当前目录本身 → ./registry → 当前激活的注册表`;
@@ -133,7 +132,6 @@ export const COMMANDS = [
   'entry build',
   'findability misses',
   'findability eval',
-  'serve',
   'kg facts',
   'kg assert',
   'kg sweep',
@@ -167,7 +165,6 @@ const TABLE: Record<string, Command> = {
   view: cmdView,
   entry: cmdEntry,
   findability: cmdFindability,
-  serve: cmdServe,
   kg: cmdKg,
   nominate: cmdNominate,
   changes: cmdChanges,
@@ -187,32 +184,55 @@ const WITHOUT_REGISTRY = new Set(['init', 'registry', 'demo']);
  * 解析链里「当前目录」与「当前激活的一份」并存，两者并存正是「提交到了错误的注册表」
  * 得以发生的条件。写完之后再说为时已晚，因此这一行在执行之前打印。
  */
-const WRITES = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'proposals', 'inbox dismiss', 'migrate']);
+const WRITES: ReadonlySet<string> = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'kg assert', 'kg sweep', 'nominate', 'add', 'retire', 'proposals', 'inbox dismiss', 'migrate']);
+
+/** 核心用法，加上已加载插件的用法。 */
+function usage(loaded?: Loaded): string {
+  const extra = (loaded?.plugins ?? []).filter((p) => p.usage).map((p) => `\n\n插件 ${p.name}：\n${p.usage}`);
+  return USAGE + extra.join('');
+}
+
+/** 需要人工裁定的情况：退出码 2。插件可能装着另一份核心，因此也按名称识别，不只依据 instanceof。 */
+const isBlocked = (e: unknown): boolean => e instanceof Blocked || e instanceof FactConflict || (e instanceof Error && (e.name === 'Blocked' || e.name === 'FactConflict'));
 
 export async function main(argv: readonly string[]): Promise<number> {
   const a = parse(argv);
-  const cmd = dispatch(a);
-  if (!cmd) {
-    console.log(USAGE);
-    return a._.length ? 1 : 0;
-  }
   const head = a._[0] ?? '';
   const two = [a._[0], a._[1]].filter(Boolean).join(' ');
+  let cmd = dispatch(a);
   let root = '';
-  if (!WITHOUT_REGISTRY.has(head)) {
+  let loaded: Loaded | undefined;
+  let writes = WRITES;
+  if (!cmd || !WITHOUT_REGISTRY.has(head)) {
     const found = resolveRegistry({ flag: a.flags.get('registry')?.[0] });
-    if (!found) {
+    if (found) {
+      root = found.root;
+      if (!cmd) {
+        // 核心不认识的命令才去插件里找：插件不能改变核心命令的行为。
+        try {
+          loaded = await loadPlugins(root, COMMANDS);
+        } catch (e) {
+          console.error(`resourcify: ${(e as Error).message}`);
+          return 1;
+        }
+        cmd = loaded.table.get(two) ?? loaded.table.get(head);
+        writes = loaded.writes;
+      }
+    } else if (cmd) {
       console.error(`resourcify: ${NO_REGISTRY}`);
       return 1;
     }
-    root = found.root;
-    if (WRITES.has(two) || WRITES.has(head)) console.error(`注册表：${root}`);
   }
+  if (!cmd) {
+    console.log(usage(loaded));
+    return a._.length ? 1 : 0;
+  }
+  if (root && (writes.has(two) || writes.has(head))) console.error(`注册表：${root}`);
   try {
     return (await cmd(root, a)) ?? 0;
   } catch (e) {
-    if (e instanceof Blocked || e instanceof FactConflict) {
-      console.error(e.message);
+    if (isBlocked(e)) {
+      console.error((e as Error).message);
       return 2;
     }
     console.error(`resourcify: ${(e as Error).message}`);

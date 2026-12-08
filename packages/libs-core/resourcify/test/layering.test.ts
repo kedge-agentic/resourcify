@@ -58,6 +58,18 @@ describe('硬性规则 · 依赖方向', () => {
     expect(bad).toEqual([]);
   });
 
+  /**
+   * 核心只描述资源、维护版本。其余能力在 `packages/side/` 下的插件包中，依赖方向只能是插件指向核心。
+   * 动态 import 不经过上一条的静态检查，因此这里按文本检查：核心的源码中不得出现任何插件包的名称。
+   */
+  it('核心不引用任何插件包：插件由注册表清单声明，在运行时按名称加载', () => {
+    const SIDE = fileURLToPath(new URL('../../../side', import.meta.url));
+    const names = readdirSync(SIDE, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => JSON.parse(readFileSync(join(SIDE, e.name, 'package.json'), 'utf8')).name as string);
+    expect(names.length).toBeGreaterThan(0);
+    const bad = src.flatMap((f) => names.filter((n) => readFileSync(join(PKG, f), 'utf8').includes(n)).map((n) => `${f} → ${n}`));
+    expect(bad).toEqual([]);
+  });
+
   it('core 不依赖任何框架：除 node: 内置模块外没有任何运行时引用', () => {
     const bad = src.flatMap((f) => imports(f).filter((i) => !i.startsWith('.') && !i.startsWith('node:')).map((i) => `${f} → ${i}`));
     expect(bad).toEqual([]);

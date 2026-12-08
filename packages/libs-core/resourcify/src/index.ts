@@ -8,10 +8,11 @@
  * | `domain/` | 身份、对账、伴随信息、验收、入口层、事实，全部为纯规则 | node:*、全局状态、其他层 |
  * | `store/` | 持久化端口 `Store`（异步）与两个实现 `FsStore`、`MemoryStore` | app、cli |
  * | `app/` | 用例：输入参数，输出结果对象 | node:fs、console、process.exit |
- * | `cli/` `http/` | 适配器：argv 或 HTTP 到用例再到输出 | 业务规则 |
+ * | `cli/` | 适配器：argv 到用例再到输出；插件的加载 | 业务规则 |
  *
  * 本包不依赖任何框架：core 一旦引用任何非 Node 内置的运行时依赖，分层测试会使构建失败。
  * 宿主框架的绑定由消费方自行维护；标准 MCP 在 `@kedge-agentic/resourcify-mcp` 中。
+ * 核心之外的能力由插件提供，插件在注册表清单中声明，核心不引用任何插件。
  */
 export * from './domain/kind.js';
 export * from './domain/entry.js';
@@ -54,4 +55,6 @@ export * from './app/adjudicate.js';
 export * from './app/findability.js';
 export * from './app/facts.js';
 export * from './open.js';
-export * from './http/server.js';
+// 插件契约与命令行参数的辅助函数：插件挂到 `resourcify` 命令下，需要与核心命令相同的参数解析。
+export { all, kindsFlag, need, one, parse, type Args, type Command } from './cli/args.js';
+export { PLUGIN_API, type Plugin } from './cli/plugin.js';

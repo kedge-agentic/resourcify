@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FsStore, Kinds, type Entry } from '../src/index.js';
-import { serve } from '../src/http/server.js';
+import { FsStore, Kinds, type Entry } from '@kedge-agentic/resourcify';
+import { serve } from '../src/server.js';
 
 const KINDS = {
   'web-step': { prefix: 'wst', position: { segments: ['流程', '步'] }, fingerprint: { fields: ['data.text'] } },

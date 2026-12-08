@@ -1,6 +1,12 @@
-import { serve } from '../http/server.js';
-import { openRegistry } from '../open.js';
-import { kindsFlag, one, type Command } from './args.js';
+/**
+ * 挂到 `resourcify` 命令下的插件：`resourcify serve`。
+ *
+ * 在注册表清单 `resourcify.json` 的 `plugins` 中声明本包后，`resourcify serve` 可用：
+ *
+ *   resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-gateway
+ */
+import { kindsFlag, one, openRegistry, PLUGIN_API, type Command, type Plugin } from '@kedge-agentic/resourcify';
+import { serve } from './server.js';
 
 export const cmdServe: Command = async (root, a) => {
   const kinds = kindsFlag(a);
@@ -26,3 +32,14 @@ export const cmdServe: Command = async (root, a) => {
       `  GET  /index/<kind>/<路径>.tsv        explore 使用的索引文件`,
   );
 };
+
+const plugin: Plugin = {
+  api: PLUGIN_API,
+  name: 'gateway',
+  commands: { serve: cmdServe },
+  usage: `  serve [--port 8787] [--host 127.0.0.1] [--kinds a,b] [--token <t>]
+                                            REST 门面。--kinds 是挂载范围（I7），给出时不得为空：
+                                            不同资源种类可以由不同实例分别提供，不能跨范围访问`,
+};
+
+export default plugin;
