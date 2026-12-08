@@ -38,7 +38,7 @@ const USAGE = `resourcify <命令>
                                             列出资源某个字段下的单元：id、key、标题，按 key 排序，不含正文
   add --segment <值> … (--text <正文> | --file <路径>) [--kind note] [--title <标题>] [--source-kind source]
                                             人工写入一条：先登记不可变的原件，再派生出条目
-  retire <id> [--superseded-by <id>] [--basis <理由>]
+  retire <id> [--superseded-by <id>] [--basis <理由>] [--from <日期>]
                                             注销一条条目。仍然按 id 取得到，不再进入索引
   audit [--schema] [--json]                 定期审计：积压了哪些需要决定的事。只读，不自动运行
   migrate --kind <kind> --to <新声明.json> [--keys <映射.json>] [--apply]

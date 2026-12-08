@@ -19,6 +19,7 @@
  * 只是写入范围缩小到受影响的那一个分片。
  */
 import type { Segment } from '../domain/kind.js';
+import { isIsoDate } from '../domain/date.js';
 import { compareKey, type Entry, type Provenance } from '../domain/entry.js';
 import { assertSupersession, buildClosure, indexable, type Status } from '../domain/companion.js';
 import { versionChanges } from '../domain/support.js';
@@ -172,6 +173,8 @@ export interface RetireInput {
   /** 指向替代者。缺省表示废止且无替代，这是最容易遗漏的一种情况，因为没有任何指针指向它。 */
   supersededBy?: string;
   basis?: string;
+  /** 只用于废止且无替代：废止的生效日期（YYYY-MM-DD）。只在显式给出查询日期时比较。 */
+  from?: string;
 }
 
 export interface RetireResult {
@@ -194,6 +197,9 @@ async function retireLocked(ctx: Context, input: RetireInput): Promise<RetireRes
   const { store } = ctx;
   const entry = (await allEntries(ctx)).find((e) => e.id === input.id);
   if (!entry) throw new Error(`条目 ${input.id} 不存在。`);
+  if (input.from !== undefined && (input.supersededBy || !isIsoDate(input.from))) {
+    throw new Error(input.supersededBy ? 'from 只用于废止且无替代；取代的生效时间读自替代者的生效期。' : `日期的写法不对：${input.from}。应为 YYYY-MM-DD。`);
+  }
   if (input.supersededBy && !(await allIds(ctx)).has(input.supersededBy)) {
     throw new Error(`替代者 ${input.supersededBy} 不是一条已登记的条目。`);
   }
@@ -208,7 +214,7 @@ async function retireLocked(ctx: Context, input: RetireInput): Promise<RetireRes
   // 不给替代者即为废止且无替代：记下这一点，容器被取代时它也不继承（S3 的例外）。
   const noSuccessor = { ...(marks.noSuccessor ?? {}) };
   if (input.supersededBy) delete noSuccessor[input.id];
-  else noSuccessor[input.id] = { ...(input.basis ? { reason: input.basis } : {}), at: stamp(ctx) };
+  else noSuccessor[input.id] = { ...(input.basis ? { reason: input.basis } : {}), at: stamp(ctx), ...(input.from ? { from: input.from } : {}) };
   await store.marks.write({ ...marks, status, noSuccessor });
 
   // 去重后追加：注销本身是幂等的（重复设置同一个状态没有影响），关系却不是。

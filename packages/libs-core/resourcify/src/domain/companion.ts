@@ -63,7 +63,7 @@ export interface Marks {
    * 负责人已经说明这一条没有去向，继承会把它指向一个并不承担它的单元。
    * 没有这一标记的已注销条目，仍按容器继承（S3）。
    */
-  noSuccessor?: Record<string, { reason?: string; by?: string; at?: string }>;
+  noSuccessor?: Record<string, { reason?: string; by?: string; at?: string; /** 废止的生效日期。只在显式给出查询日期时比较；不给日期时注销立即成立。 */ from?: string }>;
 }
 
 /** 取代链。`cycle` 表示链成环；`ambiguous` 表示链在某一处有多个继任者，在那里停下。两者都需要人工裁定。 */
@@ -95,6 +95,8 @@ export interface Companion {
   advisory?: Advisory[];
   /** 已失效且无替代。这是最容易遗漏的一种情况，因为没有任何指针指向它。 */
   retiredWithoutSuccessor?: true;
+  /** 废止无替代的裁定记录了生效日期，而显式给出的查询日期早于它：在那一天本条仍是现行。只是预告。 */
+  pendingRetirement?: string;
 }
 
 // ---------------------------------------------------------------- S3 · 闭包
@@ -286,6 +288,13 @@ export function companionOf(entry: Entry, ctx: CompanionContext): Companion {
 
   if (at !== undefined && validity?.from && validity.from > at) c.notYetEffective = true;
   const expired = at !== undefined && !!validity?.to && validity.to < at;
+  // 废止无替代的裁定带有生效日期、查询日期早于它时，在那一天本条仍是现行。不给日期时注销立即成立。
+  const ns = ctx.marks.noSuccessor?.[entry.id];
+  if (!expired && c.status === 'retired' && at !== undefined && ns?.from && ns.from > at && !c.supersededBy && !c.ambiguousSuccessors) {
+    c.status = 'active';
+    c.pendingRetirement = ns.from;
+    return c;
+  }
   if ((expired || c.status === 'retired') && !c.supersededBy && !c.ambiguousSuccessors) c.retiredWithoutSuccessor = true;
   return c;
 }

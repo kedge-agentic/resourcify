@@ -40,7 +40,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 | `registry use <名称或路径>` | 切换当前激活的注册表。目标不是注册表时以退出码 1 结束 |
 | `demo [--lang zh\|en] [--name <名称>] [--reset]` | 创建一份带内容的示范注册表。语料由程序化种子生成，每次真正跑一遍流水线，因此不会与实现脱节。`--reset` 重建并丢弃在其上做过的改动 |
 | `add --segment <值> … (--text <正文> \| --file <路径>) [--kind note] [--title <标题>] [--source-kind source]` | 人工写入一条。先把正文登记为不可变的原件，再由它派生出条目。同一个 key 再次写入是修订，条目的 id 不变；此前那一次捕获的原件被本次取代并注销，仍然按 id 取得到 |
-| `retire <id> [--superseded-by <id>] [--basis <理由>]` | 注销一条条目。不再进入索引，仍然按 id 取得到。不给替代者即为废止且无替代，所属容器被取代时也不继承 |
+| `retire <id> [--superseded-by <id>] [--basis <理由>] [--from <日期>]` | 注销一条条目。不再进入索引，仍然按 id 取得到。不给替代者即为废止且无替代，所属容器被取代时也不继承；`--from` 只用于这种情况，记下废止的生效日期，只在读取时显式给出 `--as-of` 时比较 |
 | `proposals [--json]` | 列出未决提案 |
 | `proposals <id> [--json]` | 查看一份提案 |
 | `proposals <id> --accept <序号>… [--reject <序号>… --basis <理由>]` | 逐项裁定。存在受阻的项时以退出码 2 结束 |
@@ -110,7 +110,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 |---|---|
 | `get <id> [--version <版本 id>]` | 条目与伴随信息。给出版本 id 时取回那一版的完整记录，不在该对象历史中时返回 `version-not-found`。未命中或范围外时以退出码 2 结束 |
 | `history <id>` | 一个对象的全部版本，按时间顺序：版本 id、上一版、时刻、变化范围（`added`、`content`、`metadata`）、指纹 |
-| `resolve <ref>… [--as-of <日期>]` | 批量读取引用的现状，默认与日期无关；`--as-of` 只指生效时间，见[引用](protocol.md#引用)。`<ref>` 为 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id；状态见[引用](protocol.md#引用)。有任何一条需要处理时以退出码 2 结束：不是现行、记录在引用之后改过（`changed`）、引用的版本查不到、带有警示、kind 写错、冲突、尚未生效（只在给出 `--as-of` 时判断），或取代链成环。继任者尚未生效（`pendingSuccessor`）只是预告，不算 |
+| `resolve <ref>… [--as-of <日期>]` | 批量读取引用的现状，默认与日期无关；`--as-of` 只指生效时间，见[引用](protocol.md#引用)。`<ref>` 为 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id；状态见[引用](protocol.md#引用)。有任何一条需要处理时以退出码 2 结束：不是现行、记录在引用之后改过（`changed`）、引用的版本查不到、带有警示、kind 写错、冲突、尚未生效（只在给出 `--as-of` 时判断），或取代链成环。继任者尚未生效（`pendingSuccessor`）和废止尚未生效（`pendingRetirement`）只是预告，不算 |
 | `view <容器 id> [--as-of <日期>]` | 容器的现行视图。默认与日期无关；给出日期时按那一天的生效期取舍子项 |
 
 ## 入口层（插件 `@kedge-agentic/resourcify-findability`）

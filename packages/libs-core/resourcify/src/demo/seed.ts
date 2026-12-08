@@ -60,6 +60,7 @@ async function toAdjudication(ctx: Context, spec: AdjudicationSpec): Promise<Adj
       ...(d.provenance ? { provenance: d.provenance } : {}),
       ...(d.basis ? { basis: d.basis } : {}),
       ...(d.reason ? { reason: d.reason } : {}),
+      ...(d.from ? { from: d.from } : {}),
     })),
   );
   return { kind: spec.kind, by: spec.by, decisions };

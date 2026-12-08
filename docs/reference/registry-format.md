@@ -198,7 +198,7 @@
 | `<kind>/entries/*.json` | `{ schema: "resourcify/entries/1", kind, extractorVersion, entries: Entry[] }` |
 | `<kind>/index/*.tsv` | 首行列名 `id\tkey\ttitle\tfingerprint`；制表符与换行替换为空格 |
 | `relations.json` | `{ schema: "resourcify/relations/1", relations: [{ from, type, to, provenance, basis? }] }` |
-| `marks.json` | `{ status?: { [id]: "active" \| "retired" }, advisory?: [{ id, text, provenance, evidence?, at? }], kept?: { [id]: { reason, by?, at?, staging? } } }`。`kept` 记录裁定为 `keep` 的条目；`staging` 是裁定时那一批的 staging 指纹，keep 只对该批有效 |
+| `marks.json` | `{ status?: { [id]: "active" \| "retired" }, advisory?: [{ id, text, provenance, evidence?, at? }], kept?: { [id]: { reason, by?, at?, staging? } }, noSuccessor?: { [id]: { reason?, by?, at?, from? } } }`。`noSuccessor` 记录裁定为废止且无替代的条目，`from` 是废止的生效日期，只在显式给出查询日期时比较。`kept` 记录裁定为 `keep` 的条目；`staging` 是裁定时那一批的 staging 指纹，keep 只对该批有效 |
 | `kg/store.json` | `{ schema: "resourcify/kg/1", facts: Fact[], entities: [{ id, name, aliases, provenance }] }` |
 | `_staging/<kind>.json` | `{ schema: "resourcify/staging/1", kind, extractorVersion, records: Staged[] }` |
 | `_staging/<kind>.resolved.json` | `{ schema: "resourcify/resolved/1", kind, extractorVersion, stagedFingerprint, entries: Entry[] }` |

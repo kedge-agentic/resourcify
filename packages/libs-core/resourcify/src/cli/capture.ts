@@ -55,11 +55,12 @@ export const cmdAdd: Command = async (root, a) => {
 
 export const cmdRetire: Command = async (root, a) => {
   const id = a._[1];
-  if (!id) throw new Error('用法：resourcify retire <id> [--superseded-by <id>] [--basis <理由>]');
+  if (!id) throw new Error('用法：resourcify retire <id> [--superseded-by <id>] [--basis <理由>] [--from <日期>]');
   const r = await retire(await openContext(root), {
     id,
     ...(one(a, 'superseded-by') ? { supersededBy: need(a, 'superseded-by') } : {}),
     ...(one(a, 'basis') ? { basis: need(a, 'basis') } : {}),
+    ...(one(a, 'from') ? { from: need(a, 'from') } : {}),
   });
   console.log(`${r.entry.id}\t${r.entry.key}\t已注销`);
   console.log(r.supersededBy ? `建立取代关系：指向 ${r.supersededBy}（关系共 ${r.relations} 条，闭包已重算）` : '废止且无替代。没有任何指针指向它，这是最容易被遗漏的一种情况。');

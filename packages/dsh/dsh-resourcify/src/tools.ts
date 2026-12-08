@@ -110,7 +110,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     description:
       'Check the references cited in a document in one call. Each ref is ref://<kind>/<id>?v=<version id> or a bare id (an older ref may carry a fingerprint in v). '
       + 'Every result has one state: current, superseded (follow supersededBy; if successors or cycle is given instead, report it and do not choose one), retired (no replacement), not-found, or out-of-scope. '
-      + '`pendingSuccessor` (only with asOf) on a current entry names a successor that is not yet effective on that date. `conflict` means the entry contradicts another one: report both sides, do not choose one. '
+      + '`pendingSuccessor` (only with asOf) on a current entry names a successor that is not yet effective on that date; `pendingRetirement` (only with asOf) gives the date a withdrawal with no successor takes effect. `conflict` means the entry contradicts another one: report both sides, do not choose one. '
       + '`version` is the current version id. `changed` means the record is no longer the cited version: `content` (the text changed) or `metadata` (title, sources or provenance changed, the text did not); read the cited version back with resourcify_history. '
       + '`versionNotFound` means the cited version is not in this resource\'s history: report it, do not treat the ref as unchanged. '
       + '`inherited.via` means the entry was not replaced one-to-one: its container was replaced as a whole. `advisory` reports a change outside the material, such as a person it names: the entry is still current, but tell the author.',

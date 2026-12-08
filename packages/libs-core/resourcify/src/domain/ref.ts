@@ -52,7 +52,7 @@ export function formatRefLink(name: string, ref: Required<Pick<Ref, 'kind' | 'id
  *
  * | state | 含义 | 附带 |
  * |---|---|---|
- * | `current` | 在查询日期现行 | 继任者尚未生效时 `pendingSuccessor` |
+ * | `current` | 在查询日期现行 | 继任者尚未生效时 `pendingSuccessor`，废止尚未生效时 `pendingRetirement` |
  * | `superseded` | 已被取代 | `supersededBy`：取代链上在查询日期已生效的最后一条；多个继任者时为 `successors`，成环时为 `cycle`，均不择一 |
  * | `retired` | 已注销或已过期，没有可用的替代 | |
  * | `not-found` | 本注册表中没有这个 id | |
@@ -84,6 +84,8 @@ export interface ResolvedRef {
   successorOutOfScope?: true;
   /** 已登记继任者，但在显式给出的查询日期尚未生效。在那之前本条仍是现行。不给日期时不出现。 */
   pendingSuccessor?: string;
+  /** 废止无替代在显式给出的查询日期尚未生效：本条在那一天仍是现行，这是废止生效的日期。只是预告。 */
+  pendingRetirement?: string;
   successors?: string[];
   /** 取代链成环（存量数据错误），没有可用的继任者。 */
   cycle?: true;
@@ -104,7 +106,7 @@ export interface ResolvedRef {
 
 /**
  * 这条引用是否需要处理：不是现行，或者虽然现行，但记录已变、引用的版本查不到、带警示、kind 写错、
- * 冲突未裁定、尚未生效、取代链成环。`pendingSuccessor` 只是预告，不算。
+ * 冲突未裁定、尚未生效、取代链成环。`pendingSuccessor` 与 `pendingRetirement` 只是预告，不算。
  * 命令行据此决定退出码，流水线据此决定是否通过。
  */
 export function needsAttention(r: ResolvedRef): boolean {
@@ -141,5 +143,6 @@ export function refStateOf(
     if (target.companion.retiredWithoutSuccessor) return { ...out, state: 'retired' };
     return { ...out, state: 'superseded', supersededBy: chosen, ...(s.inherited ? { inherited: { via: s.inherited.via } } : {}) };
   }
+  if (c.pendingRetirement) return { ...out, state: 'current', pendingRetirement: c.pendingRetirement };
   return c.retiredWithoutSuccessor || c.status === 'retired' ? { ...out, state: 'retired' } : out;
 }

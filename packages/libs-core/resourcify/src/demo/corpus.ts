@@ -64,6 +64,8 @@ export interface DecisionSpec {
   provenance?: Provenance;
   basis?: string;
   reason?: string;
+  /** 只用于 retire：废止的生效日期。 */
+  from?: string;
 }
 
 export interface AdjudicationSpec {

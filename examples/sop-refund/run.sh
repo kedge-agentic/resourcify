@@ -97,7 +97,8 @@ cat > "$REG/裁定-步.json" <<J
     { "key": "跨境退款/受理/01", "action": "skip" },
     { "key": "跨境退款/受理/02", "action": "skip" },
     { "key": "跨境退款/受理/03", "action": "retire",
-      "reason": "登记差错单改由业务系统自动生成，新规程中没有对应的步骤；废止且无替代" }
+      "reason": "登记差错单改由业务系统自动生成，新规程中没有对应的步骤；废止且无替代",
+      "from": "2026-05-01" }
   ] }
 J
 r reconcile --apply "$REG/裁定-步.json"

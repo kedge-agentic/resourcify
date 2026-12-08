@@ -5,6 +5,7 @@
  * 都可能使一条既有引用静默指向另一个对象，且不产生任何报错。因此这里不存在「自动处理剩余部分」的选项。
  */
 import type { Entry } from './entry.js';
+import { isIsoDate } from './date.js';
 import { KEY_SEPARATOR } from './kind.js';
 import type { Reconcilable, Reconciliation } from './reconcile.js';
 import { assertSupersession, buildClosure, type Closure, type Marks, type Relation } from './companion.js';
@@ -137,6 +138,8 @@ export interface Decision {
   basis?: string;
   /** `keep` 必须填写理由。无法写出理由时应选择 `skip`。 */
   reason?: string;
+  /** 只用于 `retire`：废止的生效日期（YYYY-MM-DD），通常是新版原件的施行日期。只在显式给出查询日期时比较。 */
+  from?: string;
 }
 
 export interface Adjudication {
@@ -202,10 +205,13 @@ export function decide(
       log.push({ key: d.key, id, action: 'keep', reason: d.reason });
       continue;
     }
+    if (d.from !== undefined && (d.action !== 'retire' || !isIsoDate(d.from))) {
+      throw new Error(d.action !== 'retire' ? `'${d.key}' 给出了 from，但 from 只用于 retire。` : `'${d.key}' 的 from 写法不对：${d.from}。应为 YYYY-MM-DD。`);
+    }
     if (d.action === 'retire' || d.action === 'inherit') {
       status[id] = 'retired';
       delete kept[id];
-      if (d.action === 'retire') noSuccessor[id] = { ...(d.reason ? { reason: d.reason } : {}), by: adj.by, ...(at ? { at } : {}) };
+      if (d.action === 'retire') noSuccessor[id] = { ...(d.reason ? { reason: d.reason } : {}), by: adj.by, ...(at ? { at } : {}), ...(d.from ? { from: d.from } : {}) };
       else delete noSuccessor[id];
       applied += 1;
       log.push({ key: d.key, id, action: d.action, ...(d.reason ? { reason: d.reason } : {}) });

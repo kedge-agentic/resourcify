@@ -79,3 +79,39 @@ describe('更正即新版本', () => {
     expect(companionOf(all[0], ctx(all, [{ from: 'sop_A', type: 'correctedBy', to: 'sop_B', provenance: 'human' }])).correctedBy).toEqual(['sop_B']);
   });
 });
+
+describe('废止无替代可以带生效日期（Q16）', () => {
+  const stage = e('stg_1', '退款/受理', 'stage');
+  const gone = e('sop_G', '退款/受理/3', 'step');
+  const all = [stage, gone];
+  const marks = { status: { sop_G: 'retired' as const }, noSuccessor: { sop_G: { reason: '并入业务系统', from: '2026-05-01' } } };
+
+  it('不给日期：注销立即成立', () => {
+    const c = companionOf(gone, ctx(all, [], { marks }));
+    expect(c.retiredWithoutSuccessor).toBe(true);
+    expect(c.pendingRetirement).toBeUndefined();
+  });
+
+  it('查询日期早于废止日期：仍是现行，带 pendingRetirement；视图保留这一条', () => {
+    const c = ctx(all, [], { marks, asOf: '2026-04-01' });
+    expect(companionOf(gone, c)).toMatchObject({ status: 'active', pendingRetirement: '2026-05-01' });
+    expect(companionOf(gone, c).retiredWithoutSuccessor).toBeUndefined();
+    const v = currentView(stage, all, c);
+    expect(v.items.map((i) => i.entry.id)).toEqual(['sop_G']);
+    expect(v.removed).toEqual([]);
+  });
+
+  it('查询日期不早于废止日期：已注销，视图移除', () => {
+    const c = ctx(all, [], { marks, asOf: '2026-05-01' });
+    expect(companionOf(gone, c).retiredWithoutSuccessor).toBe(true);
+    expect(currentView(stage, all, c).removed.map((r) => r.id)).toEqual(['sop_G']);
+  });
+
+  it('from 只用于 retire，且必须是 YYYY-MM-DD', () => {
+    const pending = { kind: 'step', items: [{ key: '退款/受理/3', reason: 'missing', side: 'previous', entries: [{ id: 'sop_G', fingerprint: 'f' }], nearby: [] }] } as unknown as PendingFile;
+    expect(() => decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'retire', from: '2026/05/01' }] }, pending, all, [], {})).toThrow(/YYYY-MM-DD/);
+    expect(() => decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'inherit', from: '2026-05-01' }] }, pending, all, [], {})).toThrow(/只用于 retire/);
+    const d = decide({ kind: 'step', by: 'x', decisions: [{ key: '退款/受理/3', action: 'retire', from: '2026-05-01' }] }, pending, all, [], {});
+    expect(d.marks.noSuccessor?.sop_G?.from).toBe('2026-05-01');
+  });
+});

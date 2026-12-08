@@ -50,7 +50,7 @@
 
 | `state` | 含义 | 附带字段 |
 |---|---|---|
-| `current` | 现行 | `title`、`fingerprint`、`version`（现行版本 id）；给出 `asOf` 且继任者在那一天尚未生效时带 `pendingSuccessor` |
+| `current` | 现行 | `title`、`fingerprint`、`version`（现行版本 id）；给出 `asOf` 且继任者在那一天尚未生效时带 `pendingSuccessor`；废止无替代的裁定带生效日期 `from` 而那一天尚早时，仍为现行并带 `pendingRetirement` |
 | `superseded` | 已被取代，包括经所属容器继承的取代。给出 `asOf` 时只取那一天已生效的继任者 | `supersededBy`（取代链末端；给出 `asOf` 时为那一天已生效的最后一个继任者）；经由容器继承时带 `inherited: { via }`，`via` 是被整体取代的那一级容器；有多个继任者时为 `successors`，不择一；取代链成环时为 `cycle`；继任者不在挂载范围时带 `successorOutOfScope` |
 | `retired` | 已注销且没有替代；给出 `asOf` 时，生效期在那一天已过且没有已生效的替代也落在这里。裁定为废止且无替代的条目（`marks.json` 的 `noSuccessor`）不继承容器的取代，也落在这里 | |
 | `not-found` | 本注册表中没有这个 id | |
