@@ -86,11 +86,11 @@ export const cmdDemo: Command = async (_root, a) => {
   console.log(`注册表：${r.root}`);
   console.log(`示范语料（${lang}）：${corpus.summary}`);
   const extra = Object.entries(r.extra).map(([k, n]) => ` · ${k} ${n}`).join('');
-  console.log(`条目 ${r.entries} 条 · 警示 ${r.advisories} 条 · 未命中记录 ${r.misses} 条${extra}`);
-  if (!plugins.length) console.log('未加载插件：事实库等示范数据由插件补写，例如 resourcify demo --reset --plugin @kedge-agentic/<插件包>。');
+  console.log(`条目 ${r.entries} 条 · 警示 ${r.advisories} 条${extra}`);
+  if (!plugins.length) console.log('未加载插件：事实库、入口层等示范数据由插件补写，例如 resourcify demo --reset --plugin @kedge-agentic/<插件包>。');
   if (r.adjudicated.length) {
     console.log(`对账在 ${[...new Set(r.adjudicated)].join('、')} 上因存在无法配对的记录而停下，已按语料自带的裁定处理，裁定记录保留在注册表中。`);
   }
   console.log('\n这是示范数据，不对应真实人员、文件或业务授权。');
-  console.log('下一步：resourcify describe 查看结构，或 resourcify entry find \'<任务原话>\' 提出一个问题。');
+  console.log('下一步：resourcify describe 查看结构，或 resourcify resolve <id> 核对一条引用。');
 };

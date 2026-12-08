@@ -42,6 +42,7 @@
     "@deepseek-ai/schemastery": "^3.18.2",
     "@kedge-agentic/resourcify": "link:../../libs-core/resourcify",
     "@kedge-agentic/resourcify-facts": "link:../../side/resourcify-facts",
+    "@kedge-agentic/resourcify-findability": "link:../../side/resourcify-findability",
     "@kedge-agentic/resourcify-proposals": "link:../../side/resourcify-proposals",
     "@kedge-agentic/resourcify-skills": "link:../../../skills"
   },

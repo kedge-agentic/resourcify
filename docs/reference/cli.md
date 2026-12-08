@@ -112,12 +112,14 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 | `history <id>` | 一个对象的全部版本，按时间顺序：版本 id、上一版、时刻、变化范围（`added`、`content`、`metadata`）、指纹 |
 | `resolve <ref>… [--as-of]` | 批量读取引用的现状。`<ref>` 为 `ref://<kind>/<id>?v=<版本 id>` 或单独的 id；状态见[引用](protocol.md#引用)。有任何一条需要处理时以退出码 2 结束：不是现行、记录在引用之后改过（`changed`）、引用的版本查不到、带有警示、kind 写错、冲突未裁定、尚未生效，或取代链成环。继任者尚未生效（`pendingSuccessor`）只是预告，不算 |
 | `view <容器 id> [--as-of <日期>]` | 容器在指定日期的现行视图 |
-| `entry find '<任务原话>'` | 依次尝试场景入口、别名、轴、索引。空结果输出类型并以退出码 2 结束 |
 
-## 入口层
+## 入口层（插件 `@kedge-agentic/resourcify-findability`）
+
+以下命令由入口层插件提供，注册表需要先声明它：`resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-findability`。场景覆盖声明 `coverage.json`、入口层候选与未命中记录都由这个插件读写。示范注册表：`resourcify demo --reset --plugin @kedge-agentic/resourcify-findability`。
 
 | 命令 | 说明 |
 |---|---|
+| `entry find '<任务原话>'` | 依次尝试场景入口、别名、轴、索引。空结果输出类型并以退出码 2 结束 |
 | `entry axes` | 列出轴 |
 | `entry nominate --type alias --from <任务词> --to <材料词> --evidence <记录> [--provenance <来源>]` | 提交别名候选 |
 | `entry nominate --type axis --name <轴名> (--value '<取值>=<id>,<id>')… \| --values <JSON> --evidence <记录>` | 提交轴候选 |
@@ -127,6 +129,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 | `entry build` | 从已采纳的候选重建入口层 |
 | `findability misses [--since <日期>] [--format json]` | 未命中记录按目的原话聚类 |
 | `findability eval [--set <场景表>] [--baseline <上次结果>] [--out <文件>]` | 三项指标。给出基线且指标下降时以退出码 2 结束 |
+| `findability audit [--format json]` | 未命中记录、覆盖声明的缺口（期望 id 已不在现行条目中、条目没有被任何场景声明）与待采纳的候选 |
 
 ## 事实（插件 `@kedge-agentic/resourcify-facts`）
 

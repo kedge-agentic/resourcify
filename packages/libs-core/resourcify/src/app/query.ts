@@ -8,13 +8,12 @@
 import type { KindSpec } from '../domain/kind.js';
 import { indexEntries, type Entry } from '../domain/entry.js';
 import { companionOf, containersOf, currentView, type Companion, type CompanionContext, type ContainerRef, type CurrentView, type Validity } from '../domain/companion.js';
-import { find, type FindResult } from '../domain/findability.js';
 import { describeResource, listField, pageOf, type FieldListing, type FieldOutOfScope, type NoSuchField, type NotDescribed, type ResourceDescription } from '../domain/fields.js';
 import { isIsoDate } from '../domain/date.js';
 import type { Change } from '../domain/support.js';
 import { parseRef, formatRef, refStateOf, type Ref, type ResolvedRef } from '../domain/ref.js';
 import { isVersionId, type VersionRecord, type VersionScope } from '../domain/version.js';
-import { stamp, type Context } from './context.js';
+import type { Context } from './context.js';
 
 /**
  * I7 · 隔离依据类型实现，不依据过滤实现。一个挂载范围对应一组 kind。
@@ -82,8 +81,6 @@ export interface Registry {
    * 单元 kind 不在挂载范围内时返回 `out-of-scope`。分页参数不合法时报错。
    */
   list(id: string, field: string, page?: { offset?: number; limit?: number }): FieldListing | NotDescribed | NoSuchField | FieldOutOfScope | Unreachable;
-  /** 入口层 · 从任务的用词出发。空结果区分 not-covered 与 not-found（S5）。 */
-  find(purpose: string, opts?: { log?: boolean }): Promise<FindResult>;
   /** 索引文件。范围外的 kind 返回 `null`，与列表共用同一个范围判断。 */
   indexFiles(kind: string): Promise<string[] | null>;
   indexFile(kind: string, path: string): Promise<string | null>;
@@ -231,13 +228,6 @@ export async function openRegistry(ctx: Context, scope: Scope = {}): Promise<Reg
       const hit = byId.get(id);
       if (!hit) return outOfScope(id);
       return listField(hit, declared[hit.kind], field, entries, new Set(mountedNames), marks.status, page);
-    },
-    async find(purpose, opts = {}) {
-      const [layer, coverage] = await Promise.all([store.layer.read(), store.coverage.read()]);
-      const r = find(purpose, layer, entries, coverage, marks.status);
-      // 未命中记录同时是 curate-entry 的输入。是否记录由调用方决定。
-      if (opts.log && r.empty?.result === 'not-found') await store.misses.append([{ purpose, path: ['find'], result: 'not-found', at: stamp(ctx) }]);
-      return r;
     },
     indexFiles: async (kind) => (kind in mounted ? store.index(kind).files() : null),
     indexFile: async (kind, path) => (kind in mounted ? store.index(kind).file(path) : null),

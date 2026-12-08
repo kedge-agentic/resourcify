@@ -45,6 +45,7 @@ import {
   type Scope,
 } from '@kedge-agentic/resourcify';
 import { describeFacts, factAudit, factUses, openFacts } from '@kedge-agentic/resourcify-facts';
+import { describeFindability, findabilityAudit, openFindability } from '@kedge-agentic/resourcify-findability';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 export { createSearchFetchServer } from './search-fetch.js';
@@ -125,7 +126,10 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
         'Find candidate resource IDs by scenario, aliases, and index fields. Distinguish not-covered from not-found. Do not invent missing evidence. A resource match does not satisfy external requirements declared by the scenario.',
       inputSchema: { purpose: z.string().describe('使用者的任务原话，一句话') },
     },
-    async ({ purpose }) => text(await (await open()).find(purpose, { log: true })),
+    async ({ purpose }) => {
+      const { ctx, reg } = await withFacts();
+      return text(await openFindability(ctx, reg).find(purpose, { log: true }));
+    },
   );
 
   server.registerTool(
@@ -192,7 +196,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     async ({ id }) => {
       if (id) return text((await open()).describe(id));
       const { ctx, reg } = await withFacts();
-      return text({ ...(await describeRegistry(ctx, scope, await factUses(ctx, reg))), facts: await describeFacts(ctx, reg) });
+      return text({ ...(await describeRegistry(ctx, scope, await factUses(ctx, reg))), facts: await describeFacts(ctx, reg), findability: await describeFindability(ctx, reg) });
     },
   );
 
@@ -238,7 +242,7 @@ export async function createServer(opts: McpOptions): Promise<McpServer> {
     },
     async () => {
       const { ctx, reg } = await withFacts();
-      return text({ ...(await audit(ctx, scope, await factUses(ctx, reg))), facts: await factAudit(ctx, reg) });
+      return text({ ...(await audit(ctx, scope, await factUses(ctx, reg))), facts: await factAudit(ctx, reg), findability: await findabilityAudit(ctx, reg) });
     },
   );
 

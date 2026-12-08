@@ -11,6 +11,7 @@ import { decideProposal, getProposal, listProposals, propose, supersedeProposals
 import { CHANGE_MODES, isAutoAcceptable, relationDigest, statusOf } from '../src/model.js';
 import { proposalsDoc } from '../src/store.js';
 import { kgDoc } from '@kedge-agentic/resourcify-facts';
+import { coverageDoc } from '@kedge-agentic/resourcify-findability';
 
 const KINDS = { ...templateKinds('note'), notice: { prefix: 'ntc', position: { segments: ['体系', '文号'] }, asserts: ['role-holder'] } };
 let clock = Date.parse('2026-09-15T10:00:00.000Z');
@@ -142,7 +143,7 @@ describe('裁定与归档', () => {
     });
     const r = await decideProposal(ctx, { id: created.proposal.id, accept: [1, 2] });
     expect(r.outcomes.map((o) => o.status)).toEqual(['accepted', 'blocked']);
-    expect((await ctx.store.coverage.read()).scenarios).toHaveLength(1);
+    expect((await coverageDoc(ctx.store).read()).scenarios).toHaveLength(1);
     expect(r.proposal.status).toBe('open');
   });
 
@@ -159,7 +160,7 @@ describe('裁定与归档', () => {
     const created = await propose(ctx, { by: 'agent', items: [{ mode: 'out-of-coverage', payload: { scenario: '月结规则' } }] });
     const r = await decideProposal(ctx, { id: created.proposal.id, reject: [1], basis: '这个场景本轮要做' });
     expect(r.proposal.items[0].reason).toBe('这个场景本轮要做');
-    expect((await ctx.store.coverage.read()).scenarios).toEqual([]);
+    expect((await coverageDoc(ctx.store).read()).scenarios).toEqual([]);
   });
 
   it('前置项未被接受时本项不执行', async () => {
@@ -190,7 +191,7 @@ describe('裁定与归档', () => {
     await proposalsDoc(ctx).write([{ ...done.proposal, status: 'open' }]);
     const again = await decideProposal(ctx, { id: done.proposal.id, accept: [1] });
     expect(again.outcomes[0].note).toMatch(/此前已经应用/);
-    expect((await ctx.store.coverage.read()).scenarios).toHaveLength(1);
+    expect((await coverageDoc(ctx.store).read()).scenarios).toHaveLength(1);
   });
 
   /**
@@ -208,7 +209,7 @@ describe('裁定与归档', () => {
     const again = await decideProposal(ctx, { id: done.proposal.id, accept: [1] });
     expect(again.outcomes[0].status).toBe('accepted');
     expect(again.outcomes[0].note).toMatch(/已在覆盖声明中/);
-    expect((await ctx.store.coverage.read()).scenarios).toHaveLength(1);
+    expect((await coverageDoc(ctx.store).read()).scenarios).toHaveLength(1);
   });
 
   /**

@@ -12,7 +12,6 @@ import { fileURLToPath } from 'node:url';
 import { Blocked } from '../app/context.js';
 import { parse, type Args, type Command } from './args.js';
 import { cmdCommit, cmdGet, cmdHistory, cmdIndexBuild, cmdResolve, cmdIngest, cmdKeystat, cmdKinds, cmdReconcile, cmdSourceAdd, cmdValidate, cmdView } from './ingest.js';
-import { cmdEntry, cmdFindability } from './findability.js';
 import { cmdChanges } from './changes.js';
 import { cmdDescribe, cmdList } from './describe.js';
 import { cmdDemo, cmdInit, cmdRegistry } from './workspace.js';
@@ -33,7 +32,7 @@ const USAGE = `resourcify <命令>
                                             创建一份带内容的示范注册表，独立于其他注册表。
                                             给出插件时一并声明，并由插件补写它那一部分示范数据
   describe [<资源 id>] [--kinds a,b] [--json]
-                                            自述：结构、关系、事实库、入口层、覆盖声明与队列。
+                                            自述：结构、关系、队列与未归档材料。
                                             给出 id 时描述这个资源：有哪些字段、各有多少单元、什么格式
   list <资源 id> <字段> [--offset n] [--limit n] [--kinds a,b] [--json]
                                             列出资源某个字段下的单元：id、key、标题，按 key 排序，不含正文
@@ -61,14 +60,6 @@ const USAGE = `resourcify <命令>
   reconcile --pending --kind <kind>         列出待裁定项（无法配对的记录与候选）。只呈现，不代替人工决定
   reconcile --apply <裁定文件>               按裁定建立关系、注销条目，并重算闭包
   view <容器 id> [--as-of <日期>]            现行视图：由服务方组装的有效子项序列
-  entry find '<任务原话>'                    依次尝试场景入口、别名、轴、索引
-  entry axes                                列出全部轴
-  entry nominate --type alias|axis|entrypoint … --evidence <未命中记录>
-                                            提交候选。每一条都必须带 --evidence
-  entry adopt --index <n> | entry build     采纳候选 / 重建入口层（整层可以删除并重建）
-  findability misses [--since <日期>]        未命中记录，按目的原话聚类
-  findability eval [--set <场景表>] [--baseline <上次结果>]
-                                            首步收窄率、到达步数、空答案正确率
   changes [--since <日期>]                   变更订阅：新版本、新原件或状态变更
   keystat --kind <kind> --sample <候选.json> [--candidate-sep <字符>] …
                                             位置冲突与分隔符统计。确定段位之前先实际统计一遍
@@ -114,14 +105,6 @@ export const COMMANDS = [
   'history',
   'resolve',
   'view',
-  'entry',
-  'entry find',
-  'entry axes',
-  'entry nominate',
-  'entry adopt',
-  'entry build',
-  'findability misses',
-  'findability eval',
   'changes',
 ] as const;
 
@@ -149,8 +132,6 @@ const TABLE: Record<string, Command> = {
   history: cmdHistory,
   resolve: cmdResolve,
   view: cmdView,
-  entry: cmdEntry,
-  findability: cmdFindability,
   changes: cmdChanges,
 };
 
@@ -168,7 +149,7 @@ const WITHOUT_REGISTRY = new Set(['init', 'registry', 'demo']);
  * 解析链里「当前目录」与「当前激活的一份」并存，两者并存正是「提交到了错误的注册表」
  * 得以发生的条件。写完之后再说为时已晚，因此这一行在执行之前打印。
  */
-const WRITES: ReadonlySet<string> = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'entry nominate', 'entry adopt', 'entry build', 'add', 'retire', 'inbox dismiss', 'migrate']);
+const WRITES: ReadonlySet<string> = new Set(['source add', 'ingest', 'reconcile', 'commit', 'index build', 'add', 'retire', 'inbox dismiss', 'migrate']);
 
 /** 核心用法，加上已加载插件的用法。 */
 function usage(loaded?: Loaded): string {

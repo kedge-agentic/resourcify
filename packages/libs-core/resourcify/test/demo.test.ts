@@ -54,20 +54,9 @@ describe('种子程序建出来的注册表', () => {
     expect(decisions.some((f) => f.startsWith('sop-step'))).toBe(true);
   });
 
-  it('不加载插件时没有事实与警示：它们由事实插件补写', () => {
+  it('不加载插件时没有事实、警示与入口层：它们由插件补写', () => {
     expect(seeded.extra).toEqual({});
     expect(seeded.advisories).toBe(0);
-  });
-
-  it('覆盖声明齐备：四个场景，两个覆盖、两个不覆盖', () => {
-    expect(d.coverage).toEqual({ scenarios: 4, covered: 2, notCovered: 2 });
-  });
-
-  it('入口层有别名与场景入口，且来自真实的未命中记录', () => {
-    expect(d.layer.aliases).toBe(1);
-    expect(d.layer.entrypoints).toBe(1);
-    expect(d.layer.adopted).toBe(2);
-    expect(d.misses).toBeGreaterThanOrEqual(1);
   });
 
   it('未归档材料只有任免通知：它只充当事实证据，而事实库是插件，核心看不到这一用途', async () => {
@@ -78,22 +67,6 @@ describe('种子程序建出来的注册表', () => {
     });
     expect(docs.length).toBeGreaterThan(0);
     expect(docs.every((doc) => ZH.facts.some((f) => f.evidenceDoc === doc))).toBe(true);
-  });
-});
-
-describe('从任务原话到达条目', () => {
-  it('使用者的表述与材料上印刷的用词不一致时，经由入口层到达步骤', async () => {
-    const reg = await openRegistry(root);
-    const r = await reg.find('客户说钱退不回来');
-    expect(r.empty).toBeUndefined();
-    expect(r.candidates.length).toBeGreaterThan(0);
-    expect(r.via).toBeTruthy();
-  });
-
-  it('超出覆盖范围的问题返回带类型的空结果，不返回无类型的空结果', async () => {
-    const reg = await openRegistry(root);
-    const r = await reg.find('财务为了核对口径需要月结规则');
-    expect(r.empty?.result).toBe('not-covered');
   });
 });
 
@@ -133,11 +106,10 @@ describe('英文语料', () => {
     en = await describeRegistry(await openContext(enRoot));
   }, 60_000);
 
-  it('与中文语料建出同样的形状：条目数、资源种类、关系、覆盖', () => {
+  it('与中文语料建出同样的形状：条目数、资源种类、关系', () => {
     expect(en.entries).toBe(d.entries);
     expect(en.kinds.map((k) => k.kind).sort()).toEqual(d.kinds.map((k) => k.kind).sort());
     expect(en.relations.supersededBy).toBe(d.relations.supersededBy);
-    expect(en.coverage).toEqual(d.coverage);
     expect(en.unfiled.count).toBe(d.unfiled.count);
   });
 
@@ -146,19 +118,6 @@ describe('英文语料', () => {
       .flatMap((s) => s.position?.segments ?? [])
       .concat(EN.editions.flatMap((e) => (e.adjudications ?? []).flatMap((a) => a.decisions.map((x) => x.key))));
     expect(keys.filter((k) => k.includes(' '))).toEqual([]);
-  });
-
-  it('用词不一致时经由入口层到达步骤', async () => {
-    const reg = await openRegistry(enRoot);
-    const r = await reg.find('the customer says the money never came back', { log: false });
-    expect(r.via).toBe('alias');
-    expect(r.candidates.length).toBeGreaterThan(0);
-  });
-
-  it('超出覆盖范围的问题返回带类型的空结果', async () => {
-    const reg = await openRegistry(enRoot);
-    const r = await reg.find('finance needs the month-end reconciliation rule', { log: false });
-    expect(r.empty?.result).toBe('not-covered');
   });
 
   it('两种语料都已登记，命令行的 --lang 两者都接受', () => {

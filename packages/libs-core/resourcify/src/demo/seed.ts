@@ -11,13 +11,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Entry } from '../domain/entry.js';
 import type { Adjudication } from '../domain/adjudicate.js';
-import type { Nomination } from '../domain/findability.js';
 import { Blocked, type Context } from '../app/context.js';
 import { commit, indexBuild, ingest, reconcileStaged, sourceAdd, validateStaged } from '../app/ingest.js';
 import { applyAdjudication } from '../app/adjudicate.js';
-import { adoptNomination, nominateEntry, rebuildLayer } from '../app/findability.js';
 import { byteFingerprint, writeJson } from '../store/fs.js';
-import { openContext, openRegistry } from '../open.js';
+import { openContext } from '../open.js';
 import type { AdjudicationSpec, Corpus } from './corpus.js';
 import { extract } from './extract.js';
 
@@ -27,7 +25,6 @@ export interface SeedResult {
   /** 对账在哪几个 kind 上因无法配对而停下，并交由预先录好的裁定处理。 */
   adjudicated: string[];
   advisories: number;
-  misses: number;
   /** 插件补写的示范数据，键由插件决定，例如事实条数。 */
   extra: Record<string, number>;
 }
@@ -46,7 +43,7 @@ export function sourceIdByDoc(entries: readonly Entry[], docNumber: string): str
 }
 
 /** 语料以 key 指代条目，运行时在此解析为 id。已写入的优先，其次是本轮已生成尚未提交的。 */
-async function idByKey(ctx: Context, kind: string, key: string): Promise<string> {
+export async function idByKey(ctx: Context, kind: string, key: string): Promise<string> {
   const hit = (await ctx.store.entries(kind).read()).find((e) => e.key === key);
   if (hit) return hit.id;
   const minted = (await ctx.store.minted(kind).read())[key];
@@ -81,7 +78,6 @@ export async function seedDemo(input: { root: string; corpus: Corpus; extensions
   mkdirSync(dir, { recursive: true });
   for (const m of corpus.materials) writeFileSync(join(dir, m.file), m.text);
   writeJson(join(root, 'kinds.json'), corpus.kinds);
-  writeJson(join(root, 'coverage.json'), corpus.coverage);
 
   const ctx = await openContext(root);
   const adjudicated: string[] = [];
@@ -130,28 +126,6 @@ export async function seedDemo(input: { root: string; corpus: Corpus; extensions
     }
   }
 
-  // 先查询再提交候选：别名必须指向一次真实的未命中记录，凭想象编写的同义词会使入口层膨胀。
-  const reg = await openRegistry(ctx);
-  for (const purpose of corpus.probes) await reg.find(purpose, { log: true });
-
-  const at = ctx.now().toISOString();
-  for (const n of corpus.nominations) {
-    const nomination: Nomination =
-      n.type === 'alias'
-        ? { type: 'alias', at, from: n.from, to: n.to, evidence: n.evidence, provenance: n.provenance }
-        : {
-            type: 'entrypoint',
-            at,
-            scenario: n.scenario,
-            ids: await Promise.all(n.idKeys.map((k) => idByKey(ctx, n.idKind, k))),
-            evidence: n.evidence,
-            provenance: n.provenance,
-          };
-    await nominateEntry(ctx, nomination);
-  }
-  for (let i = 0; i < corpus.nominations.length; i += 1) await adoptNomination(ctx, 1);
-  await rebuildLayer(ctx);
-
   // 插件的部分放在最后：它们可能读取前面写下的条目与入口层。
   const extra: Record<string, number> = {};
   for (const ext of input.extensions ?? []) Object.assign(extra, await ext(ctx, corpus));
@@ -162,7 +136,6 @@ export async function seedDemo(input: { root: string; corpus: Corpus; extensions
     entries: all.flat().length,
     adjudicated,
     advisories: ((await ctx.store.marks.read()).advisory ?? []).length,
-    misses: (await ctx.store.misses.read()).length,
     extra,
   };
 }

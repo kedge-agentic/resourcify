@@ -8,7 +8,7 @@
  * <root>/_staging/<kind>[.resolved|.minted].json
  * <root>/_pending/<kind>.json
  * <root>/_reports/ · _decisions/ · _derived/ · _changes/
- * <root>/relations.json · marks.json · coverage.json · entry/*
+ * <root>/relations.json · marks.json
  * ```
  *
  * ponytail: 同步的 fs 调用包装为 Promise。注册表是文件，读取耗时为毫秒级；性能不足时换用 `fs/promises`，接口不变。
@@ -20,7 +20,6 @@ import { fingerprint, type KindSpec } from '../domain/kind.js';
 import { compareKey, type Entry } from '../domain/entry.js';
 import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
-import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
 import type { Manifest } from '../domain/manifest.js';
 import type { Change } from '../domain/support.js';
 import type { VersionRecord } from '../domain/version.js';
@@ -144,11 +143,6 @@ export class FsStore implements Store {
   readonly relations: Doc<Relation[]>;
   readonly marks: Doc<Marks>;
   readonly closure: Doc<Closure>;
-  readonly nominations: Doc<Nomination[]>;
-  readonly adopted: Doc<Nomination[]>;
-  readonly layer: Doc<EntryLayer>;
-  readonly coverage: Doc<Coverage>;
-  readonly misses: Log<Miss>;
   readonly changes: Log<Change>;
 
   constructor(readonly root: string) {
@@ -163,11 +157,6 @@ export class FsStore implements Store {
       (v) => ({ schema: 'resourcify/closure/1', ...v }),
       (r: Partial<Closure>) => ({ superseded: r.superseded ?? {}, ambiguous: r.ambiguous ?? {}, corrected: r.corrected ?? {}, conflicts: r.conflicts ?? {} }),
     );
-    this.nominations = this.file<Nomination[]>(join('entry', 'nominations.json'), () => []);
-    this.adopted = this.file<Nomination[]>(join('entry', 'adopted.json'), () => []);
-    this.layer = this.file<EntryLayer>(join('_derived', 'entry.json'), () => EMPTY_LAYER);
-    this.coverage = this.file<Coverage>('coverage.json', () => ({ scenarios: [] }));
-    this.misses = this.jsonl<Miss>(join('entry', 'misses.jsonl'));
     this.changes = this.jsonl<Change>(join('_changes', 'log.jsonl'));
   }
 

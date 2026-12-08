@@ -57,8 +57,7 @@ export function initRegistry(input: InitInput = {}): InitResult {
   if (!existing) {
     const kinds = templateKinds(input.template ?? 'note');
     writeJson(join(root, 'kinds.json'), kinds);
-    // 覆盖声明是 not-covered 的唯一依据。空表意味着一切未命中都报 not-found，这是正确的起点。
-    writeJson(join(root, 'coverage.json'), { scenarios: [] });
+    // 覆盖声明（coverage.json）归入口层插件：没有这个文件时插件按空表处理，一切未命中都报 not-found。
   }
   if (manifestAdded || pluginsAdded.length) writeJson(manifestPath, manifest);
   if (input.activate !== false) setActive(root, env);

@@ -150,6 +150,8 @@
 
 ## coverage.json
 
+这个文件由入口层插件 `@kedge-agentic/resourcify-findability` 读写，核心不读取它，`init` 也不再创建它。
+
 ```json
 { "scenarios": [
     { "scenario": "<场景原话>", "covered": true, "expectedIds": ["sop_…"] },
@@ -163,26 +165,25 @@
 ```
 <root>/
   kinds.json                     类型声明
-  coverage.json                  场景覆盖声明，同时作为评估集
   <kind>/entries/<分片>.json      条目全文；分片路径的前两段即 key 的前两段
   <kind>/history.jsonl           版本历史，只追加
-  <kind>/index/<分片>.tsv         索引：id、key、title、fingerprint 四列，正文不在其中
+  <kind>/index/<分片>.tsv         索引：id、key、title、fingerprint、version 五列，正文不在其中
   relations.json                 关系层
   marks.json                     伴随信息：状态与警示
-  coverage.json
-  kg/store.json                  事实与实体
-  entry/nominations.json         入口层候选队列
-  entry/adopted.json             已采纳的入口层候选
-  entry/misses.jsonl             未命中记录
+  coverage.json                  场景覆盖声明，同时作为评估集（入口层插件）
+  kg/store.json                  事实与实体（事实插件）
+  entry/nominations.json         入口层候选队列（入口层插件）
+  entry/adopted.json             已采纳的入口层候选（入口层插件）
+  entry/misses.jsonl             未命中记录（入口层插件）
   _staging/<kind>.json           ingest 的产物：已拼接 key、已计算指纹、未定 id
   _staging/<kind>.resolved.json  已对账的产物，记录对应 staging 的指纹
   _staging/<kind>.minted.json    已生成但未提交的 key → id
   _pending/<kind>.json           内容类待裁定队列
-  _pending/facts.json            事实类待裁定队列
+  _pending/facts.json            事实类待裁定队列（事实插件）
   _reports/<kind>-<时间>.md      对账文件
   _decisions/<名称>-<时间>.json  裁定记录
   _derived/closure.json          传递闭包，可重建
-  _derived/entry.json            入口层，可重建
+  _derived/entry.json            入口层，可重建（入口层插件）
   _changes/log.jsonl             变更记录
   _lock                          写锁：持有者、令牌、取得时刻
   _lock.takeover                 接管失效写锁时的短暂标记

@@ -86,36 +86,6 @@ describe('段位不足', () => {
   });
 });
 
-describe('覆盖', () => {
-  it('覆盖声明引用了已经不存在的 id 时报告，这说明声明本身已经腐坏', async () => {
-    const ctx = await ctxOf();
-    await ctx.store.coverage.write({ scenarios: [{ scenario: '退款怎么办', covered: true, expectedIds: ['note_gone'] }] });
-    const r = await audit(ctx);
-    expect(r.coverage.brokenExpectations).toEqual([{ scenario: '退款怎么办', missing: ['note_gone'] }]);
-  });
-
-  it('反复出现却未声明的目的进入覆盖缺口，只出现一次的不进', async () => {
-    const ctx = await ctxOf();
-    await ctx.store.misses.append([
-      { purpose: '月结规则', path: ['find'], result: 'not-found', at: '2026-09-01T00:00:00.000Z' },
-      { purpose: '月结规则', path: ['find'], result: 'not-found', at: '2026-09-02T00:00:00.000Z' },
-      { purpose: '只问过一次', path: ['find'], result: 'not-found', at: '2026-09-03T00:00:00.000Z' },
-    ]);
-    const r = await audit(ctx);
-    expect(r.coverage.undeclared).toEqual([{ purpose: '月结规则', count: 2 }]);
-  });
-
-  it('已经写进覆盖声明的目的不再报告为缺口', async () => {
-    const ctx = await ctxOf();
-    await ctx.store.coverage.write({ scenarios: [{ scenario: '月结规则', covered: false }] });
-    await ctx.store.misses.append([
-      { purpose: '月结规则', path: ['find'], result: 'not-found', at: '2026-09-01T00:00:00.000Z' },
-      { purpose: '月结规则', path: ['find'], result: 'not-found', at: '2026-09-02T00:00:00.000Z' },
-    ]);
-    expect((await audit(ctx)).coverage.undeclared).toEqual([]);
-  });
-});
-
 describe('队列与适用性', () => {
   /**
    * 用数据库写博客是合法的，只是通常不划算。四条判据全中才提示：任何一条不成立，

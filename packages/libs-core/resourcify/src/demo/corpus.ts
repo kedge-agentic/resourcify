@@ -9,7 +9,6 @@
  */
 import type { Provenance } from '../domain/entry.js';
 import type { KindSpec } from '../domain/kind.js';
-import type { Coverage } from '../domain/findability.js';
 
 export const LANGS = ['zh', 'en'] as const;
 export type Lang = (typeof LANGS)[number];
@@ -114,7 +113,8 @@ export interface Corpus {
   materialDir: string;
   materials: Material[];
   kinds: Record<string, KindSpec>;
-  coverage: Coverage;
+  /** 覆盖声明。由入口层插件写入，核心不解释。 */
+  coverage: { scenarios: Array<{ scenario: string; covered: boolean; expectedIds?: string[] }> };
   sources: SourceSpec[];
   extract: ExtractSpec;
   editions: EditionSpec[];

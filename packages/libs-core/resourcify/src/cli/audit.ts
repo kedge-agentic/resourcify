@@ -27,25 +27,6 @@ function render(r: AuditReport): string {
   L.push(`审计 · ${r.at.slice(0, 10)}`);
   renderSchema(r, L);
 
-  const misses = r.misses.filter((c) => !c.hold);
-  if (misses.length) {
-    L.push('', '反复出现的未命中：');
-    for (const m of misses.slice(0, 10)) L.push(`  ×${m.count}\t${m.purpose}`);
-    L.push('  可以据此补别名或场景入口（curate-entry），也可以声明为本轮不覆盖。');
-  }
-
-  if (r.coverage.undeclared.length) {
-    L.push('', '反复出现却没有写进覆盖声明的目的：');
-    for (const c of r.coverage.undeclared.slice(0, 10)) L.push(`  ×${c.count}\t${c.purpose}`);
-    L.push('  未声明时这一类问题会持续返回 not-found，而不是 not-covered。');
-  }
-  if (r.coverage.brokenExpectations.length) {
-    L.push('', '覆盖声明引用了已经不存在的 id：');
-    for (const b of r.coverage.brokenExpectations) L.push(`  ${b.scenario}\t缺失 ${b.missing.join(' ')}`);
-  }
-
-  if (r.queues.contentNominations) L.push('', `队列：内容候选 ${r.queues.contentNominations}`);
-
   for (const f of r.fitness) {
     L.push('', `${f.kind} 实际上没有用到框架的任何机制：`);
     for (const reason of f.reasons) L.push(`  ${reason}`);

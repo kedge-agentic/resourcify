@@ -45,6 +45,7 @@
     "node": ">=20.19"
   },
   "dependencies": {
-    "@kedge-agentic/resourcify-facts": "^0.1.0"
+    "@kedge-agentic/resourcify-facts": "^0.1.0",
+    "@kedge-agentic/resourcify-findability": "^0.1.0"
   }
 }

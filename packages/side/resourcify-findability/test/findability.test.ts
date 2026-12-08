@@ -4,8 +4,8 @@
  * 这一层的失效方式与其他部分不同：出错时没有任何检查会报警。因此这组测试是唯一能够发现问题的手段。
  */
 import { describe, expect, it } from 'vitest';
-import type { Entry } from '../src/domain/entry.js';
-import { EMPTY_LAYER, clusterMisses, evaluate, find, type Coverage, type EntryLayer, type Miss } from '../src/domain/findability.js';
+import type { Entry } from '@kedge-agentic/resourcify';
+import { EMPTY_LAYER, clusterMisses, evaluate, find, type Coverage, type EntryLayer, type Miss } from '../src/model.js';
 
 const e = (id: string, key: string, title: string): Entry => ({ id, key, kind: 'fnd-step', title, fingerprint: 'f' });
 
@@ -119,5 +119,13 @@ describe('clusterMisses', () => {
     const c = clusterMisses([m('钱退不回来', '2026-09-01'), m('退款卡住了', '2026-09-02'), m('钱退不回来', '2026-09-03')]);
     expect(c[0]).toMatchObject({ purpose: '钱退不回来', count: 2, hold: false });
     expect(c[1]).toMatchObject({ purpose: '退款卡住了', count: 1, hold: true });
+  });
+});
+
+describe('缺陷 13 · find 不经由正文扫描返回已注销条目', () => {
+  it('直接匹配跳过已注销条目', () => {
+    const all = [{ id: 'sop_1', key: '退款/受理/1', kind: 'step', title: '核对订单', fingerprint: 'f' }, { id: 'sop_2', key: '退款/受理/2', kind: 'step', title: '核对订单（旧）', fingerprint: 'f' }];
+    const r = find('核对订单', EMPTY_LAYER, all, { scenarios: [] }, { sop_2: 'retired' });
+    expect(r.candidates.map((x) => x.id)).toEqual(['sop_1']);
   });
 });

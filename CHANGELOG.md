@@ -22,6 +22,11 @@
 
 ### 破坏性变更
 
+- 入口层拆为插件包 `@kedge-agentic/resourcify-findability`，命令 `entry …`（含 `entry find`）、`findability …` 挂在它下面，另增 `findability audit`。`add`、`capture` 留在核心。数据位置不变（`coverage.json`、`entry/nominations.json`、`entry/adopted.json`、`entry/misses.jsonl`、`_derived/entry.json`），既有注册表声明插件即可：`resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-findability`。
+  - 核心删除：`Store` 的 `nominations`、`adopted`、`layer`、`coverage`、`misses`；`Registry.find`；`domain/findability`、`app/findability` 的导出（改用插件的 `openFindability(ctx, registry)`、`buildLayer`、`evaluate` 等）。
+  - 核心 `describeRegistry` 不再带 `layer`、`coverage`、`misses` 与 `queues.contentNominations`；`audit` 不再带 `misses`、`coverage` 与队列。MCP、REST、dsh 的自述与审计照旧带出，放在 `findability` 字段下（插件的 `describeFindability`、`findabilityAudit`）。MCP 的 `find` 工具、search/fetch 外壳与 REST `GET /find` 改为依赖该包。
+  - `resourcify init` 不再创建 `coverage.json`。`resourcify demo` 的入口层与未命中部分由 `--plugin @kedge-agentic/resourcify-findability` 补写；`SeedResult.misses` 删除。
+  - 变更提案的 `adopt` 类条目改为依赖该包。
 - 事实库拆为插件包 `@kedge-agentic/resourcify-facts`，命令 `kg …`、`nominate …` 挂在它下面，另增 `kg audit`。数据位置不变（`kg/store.json`、`_pending/facts.json`），既有注册表声明插件即可：`resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-facts`。
   - 核心删除：`Store.kg`、`Store.factQueue`；`Registry.facts`、`currentValue`、`nominations`、`nominate`（改用插件的 `openFacts(ctx, registry)`）；`domain/facts`、事实候选（`isNomination`、`sortNominations`、`sweepMentions` 等）与 `app/facts` 的导出。`isIsoDate` 留在核心。
   - 核心 `describeRegistry` 不再带 `facts` 与 `queues.factNominations`；`audit` 不再带 `expiredFacts` 与 `queues.factNominations`。MCP、REST、dsh 的自述与审计照旧带出这些内容，放在 `facts` 字段下（插件的 `describeFacts`、`factAudit`）。

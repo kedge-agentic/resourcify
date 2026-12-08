@@ -16,7 +16,6 @@ import type { Manifest } from '../domain/manifest.js';
 import type { Entry, Staged } from '../domain/entry.js';
 import type { Closure, Marks, Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
-import type { Coverage, EntryLayer, Miss, Nomination } from '../domain/findability.js';
 import type { Change } from '../domain/support.js';
 import type { VersionRecord } from '../domain/version.js';
 
@@ -167,16 +166,6 @@ export interface Store {
   /** 派生物：关系变更时整层重算。 */
   readonly closure: Doc<Closure>;
 
-  readonly nominations: Doc<Nomination[]>;
-  readonly adopted: Doc<Nomination[]>;
-  /** 派生物：整层可删除，从 adopted 重建。 */
-  readonly layer: Doc<EntryLayer>;
-  readonly coverage: Doc<Coverage>;
-  readonly misses: Log<Miss>;
-
-  /**
-   * 未决提案。关闭的提案归档为决定记录并移出这里，因此这份文档始终很小，整读整写的成本可以忽略。
-   */
 
   /**
    * 已明确决定不建模的材料。

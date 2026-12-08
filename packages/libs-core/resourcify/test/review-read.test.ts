@@ -7,7 +7,6 @@ import { indexEntries } from '../src/domain/entry.js';
 import { Kinds } from '../src/domain/kind.js';
 import { buildClosure, companionOf, currentView, type CompanionContext, type Relation } from '../src/domain/companion.js';
 import { decide, type PendingFile } from '../src/domain/adjudicate.js';
-import { find, EMPTY_LAYER } from '../src/domain/findability.js';
 
 const SPECS = {
   source: { prefix: 'src', position: { segments: ['体系', '文号'] } },
@@ -108,13 +107,5 @@ describe('缺陷 10 · key 只在 kind 内唯一', () => {
   it('同一 key 的另一种资源不是容器的直接下级', () => {
     const all = [e('stg_C', '退款/受理', 'stage'), e('sop_1', '退款/受理/1', 'step'), e('src_Z', '退款/受理/1', 'source')];
     expect(currentView(all[0], all, ctx(all, [])).items.map((i) => i.entry.id)).toEqual(['sop_1']);
-  });
-});
-
-describe('缺陷 13 · find 不经由正文扫描返回已注销条目', () => {
-  it('直接匹配跳过已注销条目', () => {
-    const all = [e('sop_1', '退款/受理/1', 'step', { title: '核对订单' }), e('sop_2', '退款/受理/2', 'step', { title: '核对订单（旧）' })];
-    const r = find('核对订单', EMPTY_LAYER, all, { scenarios: [] }, { sop_2: 'retired' });
-    expect(r.candidates.map((x) => x.id)).toEqual(['sop_1']);
   });
 });

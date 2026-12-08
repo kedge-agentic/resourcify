@@ -1,11 +1,9 @@
 /** curate-entry 与入口层的命令。 */
 import { existsSync, readFileSync } from 'node:fs';
-import type { Coverage, EvalResult, Nomination } from '../domain/findability.js';
-import { adoptNomination, axes, entryNominations, missClusters, nominateEntry, rebuildLayer, runEval } from '../app/findability.js';
-import { Blocked } from '../app/context.js';
-import { writeJson } from '../store/fs.js';
-import { openContext, openRegistry } from '../open.js';
-import { all, need, one, type Args, type Command } from './args.js';
+import { all, Blocked, need, one, openContext, openRegistry, writeJson, type Args, type Command } from '@kedge-agentic/resourcify';
+import type { Coverage, EvalResult, Nomination } from './model.js';
+import { adoptNomination, axes, entryNominations, missClusters, nominateEntry, rebuildLayer, runEval } from './findability.js';
+import { findabilityActionable, findabilityAudit, openFindability } from './view.js';
 
 const readJsonFile = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
 
@@ -34,7 +32,8 @@ export const cmdEntry: Command = async (root, a) => {
   if (sub === 'find') {
     const purpose = a._[2];
     if (!purpose) throw new Error("用法：resourcify entry find '<任务原话>'");
-    const r = await (await openRegistry(root)).find(purpose, { log: true });
+    const ctx = await openContext(root);
+    const r = await openFindability(ctx, await openRegistry(ctx)).find(purpose, { log: true });
     if (r.empty) {
       console.log(JSON.stringify(r.empty, null, 2));
       console.error(
@@ -113,5 +112,29 @@ export const cmdFindability: Command = async (root, a) => {
     if (one(a, 'out')) writeJson(one(a, 'out')!, r);
     return;
   }
-  throw new Error('用法：resourcify findability misses|eval');
+  if (sub === 'audit') {
+    const r = await findabilityAudit(ctx, await openRegistry(ctx));
+    if (one(a, 'format') === 'json') return void console.log(JSON.stringify(r, null, 2));
+    if (!findabilityActionable(r).length) return void console.log('入口层没有需要决定的事。');
+    const L: string[] = [];
+    const misses = r.misses.filter((c) => !c.hold);
+    if (misses.length) {
+      L.push('反复出现的未命中：');
+      for (const m of misses.slice(0, 10)) L.push(`  ×${m.count}\t${m.purpose}`);
+      L.push('  可以据此补别名或场景入口（curate-entry），也可以声明为本轮不覆盖。');
+    }
+    if (r.coverage.undeclared.length) {
+      L.push('', '反复出现却没有写进覆盖声明的目的：');
+      for (const c of r.coverage.undeclared.slice(0, 10)) L.push(`  ×${c.count}\t${c.purpose}`);
+      L.push('  未声明时这一类问题会持续返回 not-found，而不是 not-covered。');
+    }
+    if (r.coverage.brokenExpectations.length) {
+      L.push('', '覆盖声明引用了已经不存在的 id：');
+      for (const b of r.coverage.brokenExpectations) L.push(`  ${b.scenario}\t缺失 ${b.missing.join(' ')}`);
+    }
+    if (r.contentNominations) L.push('', `队列：内容候选 ${r.contentNominations}`);
+    console.log(L.join('\n').trim());
+    return 2;
+  }
+  throw new Error('用法：resourcify findability misses|eval|audit');
 };

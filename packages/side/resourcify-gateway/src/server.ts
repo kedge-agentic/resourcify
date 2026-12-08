@@ -21,6 +21,7 @@ import {
   type Scope,
 } from '@kedge-agentic/resourcify';
 import { describeFacts, factAudit, FactConflict, factUses, isNomination, nominationInScope, openFacts } from '@kedge-agentic/resourcify-facts';
+import { describeFindability, findabilityAudit, openFindability } from '@kedge-agentic/resourcify-findability';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 export interface ServeOptions extends Scope {
@@ -123,7 +124,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   if (seg[0] === 'find') {
     const purpose = q('q');
     if (!purpose) return json(res, 400, { code: 'BAD_REQUEST', message: '缺少 ?q=<任务原话>' });
-    const r = await reg.find(purpose, { log: true });
+    const r = await openFindability(ctx, reg).find(purpose, { log: true });
     if (r.empty?.result === 'not-covered') return json(res, 400, { code: 'NOT_COVERED', ...r.empty });
     return json(res, r.empty ? 404 : 200, r);
   }
@@ -151,7 +152,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
   }
   // 自述与未归档清单走同一条读取路径，因此挂载范围同样生效：范围之外的结构不出现在这里。
   // 事实库在插件中：自述与审计在这里合并它那一部分，形状与拆分之前相同。
-  if (seg.length === 1 && seg[0] === 'describe') return json(res, 200, { ...(await describeRegistry(ctx, scope, await factUses(ctx, reg))), facts: await describeFacts(ctx, reg) });
+  if (seg.length === 1 && seg[0] === 'describe') return json(res, 200, { ...(await describeRegistry(ctx, scope, await factUses(ctx, reg))), facts: await describeFacts(ctx, reg), findability: await describeFindability(ctx, reg) });
   // 一个资源的描述。该 kind 没有声明 fields 时 404 并带类型：它不是一个被描述的资源，不是不存在。
   if (seg.length === 2 && seg[0] === 'describe') {
     const r = reg.describe(seg[1]);
@@ -168,7 +169,7 @@ export async function handle(ctx: Context, reg: Registry, opts: ServeOptions, re
     }
     return 'result' in r ? json(res, 404, r) : json(res, 200, r);
   }
-  if (seg.length === 1 && seg[0] === 'audit') return json(res, 200, { ...(await audit(ctx, scope, await factUses(ctx, reg))), facts: await factAudit(ctx, reg) });
+  if (seg.length === 1 && seg[0] === 'audit') return json(res, 200, { ...(await audit(ctx, scope, await factUses(ctx, reg))), facts: await factAudit(ctx, reg), findability: await findabilityAudit(ctx, reg) });
   if (seg.length === 1 && seg[0] === 'inbox') {
     const list = await unfiled(ctx, scope, await factUses(ctx, reg));
     return json(res, 200, { count: list.length, items: list.map((u) => ({ id: u.entry.id, key: u.entry.key, waiting: u.waiting })) });

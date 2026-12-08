@@ -22,7 +22,7 @@ node scripts/review-check.mjs
 node scripts/check-links.mjs
 echo "== 发布 @kedge-agentic/resourcify@$V"
 npm publish -w @kedge-agentic/resourcify --access public "${otp[@]}"
-for P in resourcify-facts resourcify-proposals resourcify-gateway; do
+for P in resourcify-facts resourcify-findability resourcify-proposals resourcify-gateway; do
   echo "== 发布 @kedge-agentic/$P"
   npm publish -w "@kedge-agentic/$P" --access public "${otp[@]}"
 done
@@ -41,6 +41,7 @@ const d = JSON.parse(fs.readFileSync(p, 'utf8'));
 d.dependencies['@kedge-agentic/resourcify'] = `^${v}`;
 d.dependencies['@kedge-agentic/resourcify-skills'] = `^${v}`;
 d.dependencies['@kedge-agentic/resourcify-facts'] = `^${v}`;
+d.dependencies['@kedge-agentic/resourcify-findability'] = `^${v}`;
 d.dependencies['@kedge-agentic/resourcify-proposals'] = `^${v}`;
 fs.writeFileSync(p, `${JSON.stringify(d, null, 2)}\n`);
 JS

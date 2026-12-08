@@ -8,7 +8,6 @@ import { fingerprint, type KindSpec } from '../domain/kind.js';
 import { compareKey, type Entry } from '../domain/entry.js';
 import { EMPTY_CLOSURE, type Closure, type Marks, type Relation } from '../domain/companion.js';
 import type { PendingFile } from '../domain/adjudicate.js';
-import { EMPTY_LAYER, type Coverage, type EntryLayer, type Miss, type Nomination } from '../domain/findability.js';
 import type { Manifest } from '../domain/manifest.js';
 import type { Change } from '../domain/support.js';
 import type { VersionRecord } from '../domain/version.js';
@@ -25,11 +24,6 @@ export class MemoryStore implements Store {
   readonly relations: Doc<Relation[]>;
   readonly marks: Doc<Marks>;
   readonly closure: Doc<Closure>;
-  readonly nominations: Doc<Nomination[]>;
-  readonly adopted: Doc<Nomination[]>;
-  readonly layer: Doc<EntryLayer>;
-  readonly coverage: Doc<Coverage>;
-  readonly misses: Log<Miss>;
   readonly changes: Log<Change>;
 
   /** 逻辑路径到文档的映射。与文件系统布局同名，便于对照。 */
@@ -44,11 +38,6 @@ export class MemoryStore implements Store {
     this.relations = this.file<Relation[]>('relations.json', () => []);
     this.marks = this.file<Marks>('marks.json', () => ({}));
     this.closure = this.file<Closure>('_derived/closure.json', () => EMPTY_CLOSURE);
-    this.nominations = this.file<Nomination[]>('entry/nominations.json', () => []);
-    this.adopted = this.file<Nomination[]>('entry/adopted.json', () => []);
-    this.layer = this.file<EntryLayer>('_derived/entry.json', () => EMPTY_LAYER);
-    this.coverage = this.file<Coverage>('coverage.json', () => ({ scenarios: [] }));
-    this.misses = this.jsonl<Miss>('entry/misses.jsonl');
     this.changes = this.jsonl<Change>('_changes/log.jsonl');
   }
 

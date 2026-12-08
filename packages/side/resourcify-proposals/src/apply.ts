@@ -17,7 +17,6 @@ import {
   allIds,
   assertSupersession,
   buildClosure,
-  buildLayer,
   capture,
   declareKind,
   isIsoDate,
@@ -28,12 +27,12 @@ import {
   type Context,
   type Entry,
   type KindSpec,
-  type Nomination,
   type Provenance,
   type RelationType,
   type Status,
 } from '@kedge-agentic/resourcify';
 import { assertFactFor, currentValue, kgDoc } from '@kedge-agentic/resourcify-facts';
+import { adoptedDoc, buildLayer, coverageDoc, layerDoc, type Nomination } from '@kedge-agentic/resourcify-findability';
 import { relationDigest, type ChangeMode, type ProposalItem } from './model.js';
 
 export interface Applied {
@@ -337,13 +336,13 @@ async function applyEntityLink(ctx: Context, p: Record<string, unknown>): Promis
 /** 入口层整层可以删除并重建，因此采纳之后立即重建，不留下待重建的中间状态。 */
 async function applyLayer(ctx: Context, mode: 'alias' | 'axis' | 'entrypoint', p: Record<string, unknown>): Promise<Applied> {
   const n = { ...p, type: mode, at: ctx.now().toISOString() } as unknown as Nomination;
-  const current = await ctx.store.adopted.read();
+  const current = await adoptedDoc(ctx.store).read();
   // 去重时不比对 `at`：同一条采纳在重试时时间戳会不同，比对它等于永远认不出重复。
   const same = (a: Nomination, b: Nomination): boolean => JSON.stringify({ ...a, at: '' }) === JSON.stringify({ ...b, at: '' });
   if (current.some((x) => same(x, n))) return { ids: [], note: '该条已经采纳过，未重复加入' };
   const adopted = [...current, n];
-  await ctx.store.adopted.write(adopted);
-  await ctx.store.layer.write(buildLayer(adopted));
+  await adoptedDoc(ctx.store).write(adopted);
+  await layerDoc(ctx.store).write(buildLayer(adopted));
   return { ids: [], note: `入口层已重建（已采纳 ${adopted.length} 条）` };
 }
 
@@ -351,9 +350,9 @@ async function applyLayer(ctx: Context, mode: 'alias' | 'axis' | 'entrypoint', p
 async function applyCoverage(ctx: Context, p: Record<string, unknown>): Promise<Applied> {
   const scenario = pick(p, 'scenario');
   if (!scenario) throw new Error('载荷缺少 scenario');
-  const coverage = await ctx.store.coverage.read();
+  const coverage = await coverageDoc(ctx.store).read();
   if (coverage.scenarios.some((s) => s.scenario === scenario)) return { ids: [], note: '该场景已在覆盖声明中' };
-  await ctx.store.coverage.write({ scenarios: [...coverage.scenarios, { scenario, covered: false }] });
+  await coverageDoc(ctx.store).write({ scenarios: [...coverage.scenarios, { scenario, covered: false }] });
   return { ids: [], note: '已声明为本轮不覆盖' };
 }
 

@@ -24,6 +24,7 @@ import {
   type Registry,
 } from '@kedge-agentic/resourcify';
 import { describeFacts, factAudit, factUses, isNomination, nominationInScope, openFacts, type Nominated } from '@kedge-agentic/resourcify-facts';
+import { describeFindability, findabilityAudit, openFindability } from '@kedge-agentic/resourcify-findability';
 import { getProposal, listProposals, propose, type DraftItem } from '@kedge-agentic/resourcify-proposals';
 
 /** dsh 的 JSON 值类型，通过其导出的推断类型取得，不直接依赖 dsh-util-values。 */
@@ -71,7 +72,8 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     parameters: { purpose: { type: 'string', required: true, description: 'The task as the user phrased it.' } },
     output: OUTPUT,
     async execute(args) {
-      return json(await (await open()).find(args.purpose, { log: true }));
+      const { ctx: c, reg } = await withFacts();
+      return json(await openFindability(c, reg).find(args.purpose, { log: true }));
     },
   }));
 
@@ -191,7 +193,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     async execute(args) {
       if (args.id) return json((await open()).describe(args.id));
       const { ctx: c, reg } = await withFacts();
-      return json({ ...(await describeRegistry(c, scope, await factUses(c, reg))), facts: await describeFacts(c, reg) });
+      return json({ ...(await describeRegistry(c, scope, await factUses(c, reg))), facts: await describeFacts(c, reg), findability: await describeFindability(c, reg) });
     },
   }));
 
@@ -234,7 +236,7 @@ export function registerTools(ctx: Context, open: () => Promise<Registry>, openC
     output: OUTPUT,
     async execute() {
       const { ctx: c, reg } = await withFacts();
-      return json({ ...(await audit(c, scope, await factUses(c, reg))), facts: await factAudit(c, reg) });
+      return json({ ...(await audit(c, scope, await factUses(c, reg))), facts: await factAudit(c, reg), findability: await findabilityAudit(c, reg) });
     },
   }));
 

@@ -16,6 +16,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { formatRef, openContext, openRegistry, unitContent, unitForms, type Entry } from '@kedge-agentic/resourcify';
+import { openFindability } from '@kedge-agentic/resourcify-findability';
 import type { McpOptions } from './index.js';
 
 const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] });
@@ -38,8 +39,9 @@ export async function createSearchFetchServer(opts: McpOptions): Promise<McpServ
       inputSchema: { query: z.string().describe('任务原话，一句话') },
     },
     async ({ query }) => {
-      const reg = await open();
-      const r = await reg.find(query, { log: true });
+      const ctx = await openContext(opts.root);
+      const reg = await openRegistry(ctx, { kinds: opts.kinds });
+      const r = await openFindability(ctx, reg).find(query, { log: true });
       const byId = new Map(reg.entries.map((e) => [e.id, e]));
       const results = r.candidates.map((c) => byId.get(c.id)).filter((e): e is Entry => !!e).map((e) => ({ id: e.id, title: e.title, url: urlOf(e) }));
       return text(r.empty ? { results, empty: r.empty } : { results });

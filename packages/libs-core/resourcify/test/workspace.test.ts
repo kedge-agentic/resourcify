@@ -4,7 +4,7 @@
  * 解析顺序是使用者最容易被意外影响的一处：一条链排错，命令就会作用到另一份库上，
  * 而写入之后再打印目标为时已晚。因此每一级都要有两侧样本。
  */
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -34,7 +34,7 @@ describe('init', () => {
     expect(r.created).toBe(true);
     expect(r.kinds).toEqual(['source', 'note']);
     expect(Object.keys(read(join(r.root, 'kinds.json')))).toEqual(['source', 'note']);
-    expect(read(join(r.root, 'coverage.json'))).toEqual({ scenarios: [] });
+    expect(existsSync(join(r.root, 'coverage.json'))).toBe(false);
   });
 
   it('source 的指纹声明为 external：source add 直接写入字节 sha256，不经过声明的字段', () => {

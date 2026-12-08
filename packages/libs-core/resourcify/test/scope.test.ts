@@ -23,12 +23,6 @@ async function seeded() {
   await store.entries('open').write([e('opn_1', 'open', 'a/1')]);
   await store.entries('secret').write([e('sec_1', 'secret', 'a/1'), e('sec_2', 'secret', 'a/2')]);
   await store.relations.write([{ from: 'opn_1', type: 'supersededBy', to: 'sec_1', provenance: 'human' }]);
-  await store.layer.write({
-    aliases: [],
-    axes: [],
-    entrypoints: [{ scenario: '指向范围外', ids: ['sec_1'], provenance: 'human' }],
-  });
-  await store.nominations.write([{ type: 'entrypoint', at: '2026-09-16', scenario: '也指向范围外', ids: ['sec_2'], evidence: 'm', provenance: 'human' }]);
   return ctx;
 }
 
@@ -36,12 +30,6 @@ describe('自述遵守挂载范围', () => {
   it('指向范围外条目的关系不计入', async () => {
     const d = await describeRegistry(await seeded(), { kinds: ['open'] });
     expect(d.relations.total).toBe(0);
-  });
-
-  it('指向范围外条目的场景入口与候选不计入', async () => {
-    const d = await describeRegistry(await seeded(), { kinds: ['open'] });
-    expect(d.layer.entrypoints).toBe(0);
-    expect(d.queues.contentNominations).toBe(0);
   });
 
 });

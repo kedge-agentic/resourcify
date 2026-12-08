@@ -6,8 +6,7 @@
  * 不生成 id，不修改条目。一条错误的别名不会导致引用断裂，但会使使用者无法到达正确的条目，
  * 而这件事没有任何检查会报告，只有 §11.4 的评估集能够发现。
  */
-import type { Entry, Provenance } from './entry.js';
-import type { Status } from './companion.js';
+import type { Entry, Provenance, Status } from '@kedge-agentic/resourcify';
 
 export interface Alias {
   /** 任务的用词（使用者的原话）。 */
