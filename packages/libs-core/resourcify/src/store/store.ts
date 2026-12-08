@@ -54,6 +54,12 @@ export interface Dismissal {
 /** 释放锁。重复调用无副作用。 */
 export type Unlock = () => Promise<void>;
 
+/** 扩展包文档的磁盘形状。缺省时原样读写。 */
+export interface DocCodec<T> {
+  wrap(value: T): unknown;
+  unwrap(raw: never): T;
+}
+
 export interface Log<T> {
   append(items: readonly T[]): Promise<void>;
   /** `since` 按 ISO 时间字符串比较，记录自带 `at`。 */
@@ -177,6 +183,16 @@ export interface Store {
    * 这比它要防的交错写入更糟。
    */
   lock(owner: string, staleAfterMs?: number): Promise<Unlock>;
+
+  /**
+   * 扩展包的存储。核心不解释其中的内容：事实库、入口层、提案这类不属于版本维护的数据，
+   * 由各自的包经这里读写，核心对它们没有任何依赖。
+   *
+   * `rel` 是注册表根目录下的相对路径，以 `/` 分隔；绝对路径与 `..` 段被拒绝。
+   * 扩展包应当使用自己的目录，不得写核心的文件。
+   */
+  doc<T>(rel: string, fallback: () => T, codec?: DocCodec<T>): Doc<T>;
+  log<T extends { at: string }>(rel: string): Log<T>;
 
   readonly kg: Doc<Kg>;
   /** 事实类候选队列。与内容队列分开，因为裁定者不同。 */

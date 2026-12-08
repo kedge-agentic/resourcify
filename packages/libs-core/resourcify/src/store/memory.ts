@@ -13,8 +13,8 @@ import { emptyKg, type Kg } from '../domain/facts.js';
 import type { Manifest } from '../domain/manifest.js';
 import type { Proposal } from '../domain/proposal.js';
 import type { Change, Nominated } from '../domain/support.js';
-import type { Dismissal, Doc, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Rejection, Store, Unlock } from './store.js';
-import { byShard, entriesFile, renderIndex, shardOf } from './layout.js';
+import type { Dismissal, Doc, DocCodec, EntriesDoc, IndexDoc, Log, ResolvedFile, StagingFile, Rejection, Store, Unlock } from './store.js';
+import { byShard, entriesFile, extensionPath, renderIndex, shardOf } from './layout.js';
 
 const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 
@@ -41,31 +41,40 @@ export class MemoryStore implements Store {
 
   constructor(specs?: Record<string, KindSpec>, readonly root = 'memory://') {
     if (specs) this.docs.set('kinds.json', clone(specs));
-    this.manifest = this.doc<Manifest | undefined>('resourcify.json', () => undefined);
-    this.proposals = this.doc<Proposal[]>('_pending/proposals.json', () => []);
-    this.dismissed = this.doc<Dismissal[]>('_decisions/dismissed.json', () => []);
-    this.rejections = this.log<Rejection>('_decisions/rejections.jsonl');
-    this.relations = this.doc<Relation[]>('relations.json', () => []);
-    this.marks = this.doc<Marks>('marks.json', () => ({}));
-    this.closure = this.doc<Closure>('_derived/closure.json', () => EMPTY_CLOSURE);
-    this.nominations = this.doc<Nomination[]>('entry/nominations.json', () => []);
-    this.adopted = this.doc<Nomination[]>('entry/adopted.json', () => []);
-    this.layer = this.doc<EntryLayer>('_derived/entry.json', () => EMPTY_LAYER);
-    this.coverage = this.doc<Coverage>('coverage.json', () => ({ scenarios: [] }));
-    this.misses = this.log<Miss>('entry/misses.jsonl');
-    this.kg = this.doc<Kg>('kg/store.json', emptyKg);
-    this.factQueue = this.doc<Nominated[]>('_pending/facts.json', () => []);
-    this.changes = this.log<Change>('_changes/log.jsonl');
+    this.manifest = this.file<Manifest | undefined>('resourcify.json', () => undefined);
+    this.proposals = this.file<Proposal[]>('_pending/proposals.json', () => []);
+    this.dismissed = this.file<Dismissal[]>('_decisions/dismissed.json', () => []);
+    this.rejections = this.jsonl<Rejection>('_decisions/rejections.jsonl');
+    this.relations = this.file<Relation[]>('relations.json', () => []);
+    this.marks = this.file<Marks>('marks.json', () => ({}));
+    this.closure = this.file<Closure>('_derived/closure.json', () => EMPTY_CLOSURE);
+    this.nominations = this.file<Nomination[]>('entry/nominations.json', () => []);
+    this.adopted = this.file<Nomination[]>('entry/adopted.json', () => []);
+    this.layer = this.file<EntryLayer>('_derived/entry.json', () => EMPTY_LAYER);
+    this.coverage = this.file<Coverage>('coverage.json', () => ({ scenarios: [] }));
+    this.misses = this.jsonl<Miss>('entry/misses.jsonl');
+    this.kg = this.file<Kg>('kg/store.json', emptyKg);
+    this.factQueue = this.file<Nominated[]>('_pending/facts.json', () => []);
+    this.changes = this.jsonl<Change>('_changes/log.jsonl');
   }
 
-  private doc<T>(path: string, fallback: () => T): Doc<T> {
+  /** 内存实现不落盘，不使用磁盘形状。 */
+  doc<T>(rel: string, fallback: () => T, _codec?: DocCodec<T>): Doc<T> {
+    return this.file<T>(extensionPath(rel), fallback);
+  }
+
+  log<T extends { at: string }>(rel: string): Log<T> {
+    return this.jsonl<T>(extensionPath(rel));
+  }
+
+  private file<T>(path: string, fallback: () => T): Doc<T> {
     return {
       read: async () => (this.docs.has(path) ? clone(this.docs.get(path) as T) : fallback()),
       write: async (v) => void this.docs.set(path, clone(v)),
     };
   }
 
-  private log<T extends { at: string }>(path: string): Log<T> {
+  private jsonl<T extends { at: string }>(path: string): Log<T> {
     return {
       append: async (items) => void this.logs.set(path, [...(this.logs.get(path) ?? []), ...clone([...items])]),
       read: async (since) => ((this.logs.get(path) ?? []) as T[]).filter((c) => !since || c.at >= since).map(clone),
@@ -145,20 +154,20 @@ export class MemoryStore implements Store {
   }
 
   staging(kind: string): Doc<StagingFile | undefined> {
-    return this.doc<StagingFile | undefined>(`_staging/${kind}.json`, () => undefined);
+    return this.file<StagingFile | undefined>(`_staging/${kind}.json`, () => undefined);
   }
   async stagingFingerprint(kind: string): Promise<string | undefined> {
     const s = this.docs.get(`_staging/${kind}.json`);
     return s === undefined ? undefined : fingerprint(JSON.stringify(s));
   }
   resolved(kind: string): Doc<ResolvedFile | undefined> {
-    return this.doc<ResolvedFile | undefined>(`_staging/${kind}.resolved.json`, () => undefined);
+    return this.file<ResolvedFile | undefined>(`_staging/${kind}.resolved.json`, () => undefined);
   }
   minted(kind: string): Doc<Record<string, string>> {
-    return this.doc<Record<string, string>>(`_staging/${kind}.minted.json`, () => ({}));
+    return this.file<Record<string, string>>(`_staging/${kind}.minted.json`, () => ({}));
   }
   pending(kind: string): Doc<PendingFile | undefined> {
-    return this.doc<PendingFile | undefined>(`_pending/${kind}.json`, () => undefined);
+    return this.file<PendingFile | undefined>(`_pending/${kind}.json`, () => undefined);
   }
 
   async report(kind: string, text: string, at: string): Promise<string> {

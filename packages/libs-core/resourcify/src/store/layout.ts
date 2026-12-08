@@ -48,3 +48,12 @@ export function renderIndex(list: readonly Entry[]): string {
 }
 
 export const entriesFile = (kind: string, entries: readonly Entry[], extractorVersion?: string) => ({ schema: 'resourcify/entries/1', kind, extractorVersion, entries });
+
+/** 扩展包给出的相对路径。拒绝绝对路径、反斜杠与 `..` 段，避免写到注册表之外。 */
+export function extensionPath(rel: string): string {
+  const parts = rel.split('/');
+  if (!rel || rel.startsWith('/') || rel.includes('\\') || /^[A-Za-z]:/.test(rel) || parts.some((x) => x === '' || x === '.' || x === '..')) {
+    throw new Error(`扩展存储的路径必须是注册表内的相对路径：${rel}`);
+  }
+  return rel;
+}

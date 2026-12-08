@@ -199,6 +199,27 @@ describe.each(BACKENDS)('Store 契约 · %s', (_name, make) => {
     expect(await s.stagingFingerprint('k')).not.toBe(a);
   });
 
+  it('扩展存储：按相对路径读写文档与日志，路径不得越出注册表', async () => {
+    const s = make();
+    const d = s.doc<{ n: number }>('ext/demo.json', () => ({ n: 0 }));
+    expect(await d.read()).toEqual({ n: 0 });
+    await d.write({ n: 2 });
+    expect(await s.doc<{ n: number }>('ext/demo.json', () => ({ n: 0 })).read()).toEqual({ n: 2 });
+    const l = s.log<{ at: string; v: string }>('ext/demo.jsonl');
+    await l.append([{ at: '2026-01-01T00:00:00Z', v: 'a' }, { at: '2026-02-01T00:00:00Z', v: 'b' }]);
+    expect((await l.read('2026-01-15')).map((x) => x.v)).toEqual(['b']);
+    for (const bad of ['/etc/x.json', '../x.json', 'a/../../x.json', 'a//b.json', 'C:/x.json', 'a\\b.json', '']) {
+      expect(() => s.doc(bad, () => 0), bad).toThrow(/相对路径/);
+    }
+  });
+
+  it('扩展存储与专用成员读写同一份数据', async () => {
+    const s = make();
+    await s.kg.write({ facts: [], entities: [{ id: 'ent_1', name: 'x', aliases: [] }] } as never);
+    const raw = await s.doc<{ entities: unknown[] }>('kg/store.json', () => ({ entities: [] }), { wrap: (v) => v, unwrap: (r: { entities: unknown[] }) => r }).read();
+    expect(raw.entities).toHaveLength(1);
+  });
+
   it('对账文件与裁定记录返回写入的位置', async () => {
     const s = make();
     expect(await s.report('k', '# 报告', '2026-09-15T00:00:00.000Z')).toContain('k-2026-09-15');
