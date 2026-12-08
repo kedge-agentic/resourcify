@@ -209,7 +209,7 @@ describe('search / fetch 外壳', () => {
     expect((await sf.listTools()).tools.map((t) => t.name).sort()).toEqual(['fetch', 'search']);
   });
 
-  it('search 走 find：url 是带指纹的引用，可以之后用 resolve 核对', async () => {
+  it('search 走 find：url 是带版本 id 的引用，可以之后用 resolve 核对', async () => {
     const d = (await call('search', { query: '核对订单号' })) as { results: Array<{ id: string; title: string; url: string }> };
     expect(d.results[0]).toMatchObject({ id: stepIds[0], title: '核对订单号' });
     expect(d.results[0].url).toMatch(new RegExp(`^ref://mcp-step/${stepIds[0]}\\?v=`));

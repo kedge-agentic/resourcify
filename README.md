@@ -8,20 +8,22 @@ Retrieval of text chunks is one projection of this model: a resource with a sing
 
 ## Design principles
 
-resourcify does two things: it **describes resources** and it **maintains their versions**.
+resourcify is a version registry for content units. It does two things: it **describes resources** and it **maintains their versions**.
 
-1. **Once consumed, no longer its concern.** After a resource has been taken, resourcify does not track where it is used and does not push updates.
-2. **Versions are cheap to check.** Every unit has a permanent ID and a fingerprint that changes with its content; a reference is written `ref://<kind>/<id>?v=<fingerprint>`. A skill can cache resources by ID and fingerprint and, before use, check them against the fingerprint column of the index or with `resolve`: still current, content changed, superseded by what, or retired.
-3. **Keeping up is the business system's decision.** Whether a cited resource should stay current, and when to replace a reference in a document, is decided by the business system. So are facts about the world (who holds a role), who may read what, and how users' wording maps to resources.
+1. **Every cited version can be retrieved.** Each unit has a permanent ID. Every change to its record, including a change of title or source, records a new immutable version with an opaque version ID (`ver_…`). History is append-only. A reference names both, `ref://<kind>/<id>?v=<version id>`, and the version it names can always be read back.
+2. **Staleness follows from versions.** Because the cited version is known, checking a reference is a comparison: still the current version, content changed, only metadata changed, superseded by what, or retired. This check is called the version check. A skill can cache resources by ID and version and run the check with `resolve` or against the version column of the index before use.
+3. **Once consumed, no longer its concern.** resourcify does not track where a resource is used and does not push updates. Whether a reference keeps up, and when, is the business system's decision.
+
+The arrangement is the one package registries use. The object ID plays the part of a package name, the version ID that of a published version that never changes, the references in a document that of a lockfile, and supersession or retirement that of a deprecation notice. The upgrade policy belongs to the consumer, as it does with packages.
 
 | Role | Responsible for |
 |---|---|
-| resourcify | Describing resources; issuing permanent IDs; maintaining fingerprints, supersession and retirement; answering "is this version still current, and which one is?" |
+| resourcify | Describing resources; issuing permanent IDs and version IDs; keeping history, supersession and retirement; answering "is the cited version still current, and if not, what is?" |
 | Content owner | Importing new editions, deciding entries that cannot be paired, migrating kind declarations |
-| Consuming skill / agent | Taking resources, caching them by ID and fingerprint, checking for staleness before use |
+| Consuming skill / agent | Taking resources, caching them by ID and version, running the version check before use |
 | Business system | Deciding whether references keep up, and everything outside the resource: facts, permissions, entry points for search |
 
-Whether a feature belongs in the core comes down to one question: **is it version maintenance or a hash check?** If not, it is provided by a separate package or by the business system, and the core does not depend on it. The core package still contains a fact store, an entry layer and proposals; these will move to separate packages. Reasoning: [rationale](docs/rationale.md#范围描述与版本).
+Whether a feature belongs in the core comes down to one question: **does it describe resources or maintain versions, including the version check?** If not, it is a plugin package mounted under the `resourcify` command, and the core does not depend on it. The fact store, the entry layer, proposals and the REST service are such plugins; a registry declares the ones it uses. Reasoning: [rationale](docs/rationale.md#范围描述与版本).
 
 Developer preview · not yet published to npm, install from source · Apache-2.0 · Node.js 20.19 or later · the core package has no runtime dependencies
 
@@ -31,10 +33,10 @@ A support agent answers from a refund procedure and cites "Intake, step 1" in a 
 
 | Situation | Usual result | What resourcify does |
 |---|---|---|
-| A typo is fixed in the material | IDs derived from a content hash all change; every reference breaks | The ID stays; only the content fingerprint changes |
+| A typo is fixed in the material | IDs derived from a content hash all change; every reference breaks | The ID stays; a new version is recorded and the old one can still be read |
 | The new edition reorganises the process | Re-chunking overwrites the old data; old references now point at different content, with no error | Entries that cannot be paired stop the write until a person confirms "the new Screening stage supersedes the old Intake stage" |
 | The agent reads an old reference | The old step comes back as if current; the agent follows a withdrawn procedure | The same response says "superseded, use … instead" |
-| The question is outside the material | An empty result; the agent answers from its own knowledge | `not-covered`, distinct from "covered but not found" (`not-found`) |
+| The question is outside the material | An empty result; the agent answers from its own knowledge | With the entry-layer plugin, `not-covered`, distinct from "covered but not found" (`not-found`) |
 
 In each case the wrong answer looks exactly like a right one, and no check raises an alarm. resourcify makes each case an explicit state.
 
@@ -48,56 +50,49 @@ npm install -g ./packages/libs-core/resourcify    # provides the resourcify comm
 resourcify demo --lang en                          # a demo registry: two editions of a refund procedure
 ```
 
-Find content from the customer's own words:
-
-```console
-$ resourcify entry find 'customer says the money never came back'
-via alias · 3 条
-stg_01M968ADJNMM6E3N9DRZE7PYY6	cross-border-refund/Screening	Screening
-sop_01M968ADJWMDWJM1S36GMFTV1N	cross-border-refund/Screening/01	Check that the order number, the receivi…
-…
-```
-
 Ask a resource what it offers, then list one field. Neither call returns any body text:
 
 ```console
-$ resourcify describe stg_01M968ADJNMM6E3N9DRZE7PYY6
+$ resourcify describe stg_01M9A3MDQ3QBSARYEZK9CQ24E7
 Screening
-  sop-stage  stg_01M968ADJNMM6E3N9DRZE7PYY6  cross-border-refund/Screening
+  sop-stage  stg_01M9A3MDQ3QBSARYEZK9CQ24E7  cross-border-refund/Screening
 
 steps	The operating steps of this stage
-  单元 sop-step   2 个单元   形式 text/plain
-$ resourcify list stg_01M968ADJNMM6E3N9DRZE7PYY6 steps
-sop_01M968ADJWMDWJM1S36GMFTV1N	cross-border-refund/Screening/01	Check that the order number, the receivi
-sop_01M968ADJW5PXTCHQ7WZ4GR72R	cross-border-refund/Screening/02	Confirm the request falls inside the ret
+  单元 sop-step   2 个单元   形式 text/plain @ data.text
+$ resourcify list stg_01M9A3MDQ3QBSARYEZK9CQ24E7 steps
+steps（sop-step）  第 1–2 个，共 2 个
+sop_01M9A3MDQSCTHKTJG475QN5RKF	cross-border-refund/Screening/01	Check that the order number, the receivi
+sop_01M9A3MDQS8H3QDVY45TEN5X3J	cross-border-refund/Screening/02	Confirm the request falls inside the ret
 ```
 
 `resourcify get <id>` returns one unit with its containers, nearest first, so an agent can move back up to the stage.
 
-Check an old reference. The old Intake stage has been superseded, so `entry find` no longer returns its steps; take their IDs from the change log:
+Now check two references written against the first edition. `changes` lists every version recorded; take the IDs and version IDs from it:
 
 ```console
-$ resourcify changes | grep 'added.*Intake/01'
-…	added	sop-step	sop_01M968ADJG0EG56NB3M63Q7FD4	cross-border-refund/Intake/01
-$ resourcify resolve 'ref://sop-step/sop_01M968ADJG0EG56NB3M63Q7FD4'
-[{ "state": "superseded", "title": "Check the order number against the recei",
-   "supersededBy": "stg_01M968ADJNMM6E3N9DRZE7PYY6",
-   "inherited": { "via": "stg_01M968ADJCCDXCBSKX03XCPFGB" }, … }]
+$ resourcify resolve 'ref://sop-step/sop_01M9A3MDPQJ2YJZ13CNC5MJ422?v=ver_01M9A3MDPVE3SYMSXSS81J85XN' \
+                     'ref://sop-step/sop_01M9A3MDPQAC6V0APFYPHAMFZK?v=ver_01M9A3MDPVV3KMFJV41ZEFFW04'
+[{ "state": "current", "title": "Amounts of 800 or less are approved by t",
+   "version": "ver_01M9A3MDR1JTFNDNYBSQA5H3AN", "changed": "content", … },
+ { "state": "superseded", "title": "Check the order number against the recei",
+   "supersededBy": "stg_01M9A3MDQ3QBSARYEZK9CQ24E7",
+   "inherited": { "via": "stg_01M9A3MDPGWAPA472F00XHC15H" }, … }]
 ```
 
-The step was not matched one to one. Its stage, Intake, was superseded as a whole by Screening, and `inherited` says so.
+The command exits with 2 because both references need attention. The approval step is still current, but its content changed after it was cited. The intake step was not matched one to one: its stage, Intake, was superseded as a whole by Screening, and `inherited` says so.
+
+The version the first reference cited is still there:
 
 ```console
+$ resourcify get sop_01M9A3MDPQJ2YJZ13CNC5MJ422 --version ver_01M9A3MDPVE3SYMSXSS81J85XN
+{ "version": "ver_01M9A3MDPVE3SYMSXSS81J85XN", "scope": "added",
+  "entry": { "title": "Amounts of 500 or less are approved by t",
+             "data": { "text": "Amounts of 500 or less are approved by the duty supervisor." }, … } }
 ```
 
-Ask about something the material does not cover:
+`resourcify history <id>` lists every version of one resource. IDs differ on every run; take them from the output of `changes`. `resourcify describe` lists what the registry holds. Command-line messages are currently in Chinese only.
 
-```console
-$ resourcify entry find 'finance needs the month-end reconciliation rule'
-{ "result": "not-covered", … }
-```
-
-IDs differ on every run; take them from the output of `entry find` or `changes`. `resourcify describe` lists what the registry holds. Command-line messages are currently in Chinese only.
+Finding content from a user's own wording, such as `entry find 'customer says the money never came back'`, is provided by the entry-layer plugin: `resourcify demo --reset --lang en --plugin @kedge-agentic/resourcify-findability`.
 
 ## Connect an agent
 
@@ -107,11 +102,11 @@ resourcify connect claude-desktop   # prints the snippet for claude_desktop_conf
 resourcify serve --kinds sop-stage,sop-step --token <token>   # REST service
 ```
 
-All three read through the same path and return the same results:
+`resourcify serve` is provided by the REST plugin `@kedge-agentic/resourcify-gateway`; declare it with `resourcify init --plugin`. All three read through the same path and return the same results:
 
 | Facade | For |
 |---|---|
-| MCP (`resourcify-mcp`) | Claude Code, Claude Desktop and other MCP clients. Tools: `describe`, `list`, `find`, `view`, `resolve`, `current-value` and others; units are read as `resource://{kind}/{id}`. `--shell search-fetch` exposes only `search` and `fetch` |
+| MCP (`resourcify-mcp`) | Claude Code, Claude Desktop and other MCP clients. Tools: `describe`, `list`, `get`, `history`, `view`, `resolve` and others, plus `find` and `current-value` from the entry-layer and fact plugins; units are read as `resource://{kind}/{id}`. `--shell search-fetch` exposes only `search` and `fetch` |
 | REST (`resourcify serve`) | Host application backends |
 | DeepSeek Harness bundle | Agents running in dsh |
 
@@ -120,24 +115,26 @@ All three read through the same path and return the same results:
 ## Citing resources in documents
 
 ```text
-[Check the order number](ref://sop-step/sop_01M968ADJWMDWJM1S36GMFTV1N?v=1pqfcrs)
+[Check the order number](ref://sop-step/sop_01M9A3MDQSCTHKTJG475QN5RKF?v=ver_01M9A3MDR1B8PG5R2M8SDQ047N)
 ```
 
 - The `id` is the identity; nothing else is.
-- `v` is the fingerprint at citation time and may be omitted. When given, `resolve` reports whether the content has changed since.
+- `v` is the version ID at citation time and may be omitted. When given, `resolve` reports whether the record has changed since, and the cited version can be read back. An older `v` that does not start with `ver_` is read as a content fingerprint.
 - The name is a snapshot; display the `title` that `resolve` returns.
 
 When a document is saved or shown, check all its references in one call with `resolve` (CLI, `POST /resolve`, or the MCP tool `resolve`). Each reference gets one state:
 
 | State | Meaning |
 |---|---|
-| `current` | Current. `pendingSuccessor` names a successor that is recorded but not yet effective |
+| `current` | Current |
 | `superseded` | Replaced; `supersededBy` gives the current entry |
-| `retired` | Withdrawn or expired, with no replacement |
+| `retired` | Withdrawn, with no replacement |
 | `not-found` | No such ID in this registry |
 | `out-of-scope` | The ID belongs to a kind this instance does not mount |
 
-A result may also carry `changed` (the content changed after it was cited), `inherited` (the replacement came from a container superseded as a whole, not a one-to-one match), `advisory` (a fact the entry mentions has changed, for example the person it names has left the role) and `conflict` (it contradicts another entry; tell the reader). The CLI exits with 2 when any reference needs attention: not current, changed, carrying an advisory, cited under the wrong kind, in an unresolved conflict, or not yet effective. All fields: [protocol](docs/reference/protocol.md#引用).
+A result may also carry `version` (the current version ID), `changed` (`content` if the text changed after it was cited, `metadata` if only the title, sources or provenance did), `versionNotFound` (the cited version is not in this resource's history), `inherited` (the replacement came from a container superseded as a whole, not a one-to-one match), `advisory` (a fact the entry mentions has changed, for example the person it names has left the role) and `conflict` (it contradicts another entry; tell the reader). The CLI exits with 2 when any reference needs attention: not current, changed, cited version not found, carrying an advisory, cited under the wrong kind, or in a conflict.
+
+Reading does not depend on the date. A registered supersession applies at once, and validity periods are reported as description only. `--as-of <date>` asks about the effective date explicitly: a successor not yet effective on that date is reported as `pendingSuccessor`, and an entry not yet effective as `notYetEffective`. It does not reconstruct old text; version IDs do that. All fields: [protocol](docs/reference/protocol.md#引用).
 
 Whether to update a reference in the document is the author's or the agent's decision. resourcify never rewrites documents.
 
@@ -152,11 +149,12 @@ Whether to update a reference in the document is the author's or the agent's dec
 | Container | A resource whose field holds another kind: a stage contains steps, a chapter contains sections. Replacing a container passes to its units unless a unit was withdrawn explicitly |
 | `id` | The identity, such as `sop_01M927…`. Minted once, never reused, carries no business meaning |
 | `key` | The position in the material, such as `cross-border-refund/Screening/01`. Re-extraction pairs new and old entries by it |
-| Fingerprint | A digest of the content. It answers "has the content changed", not "is this the same entry" |
+| Version | One immutable state of a resource's record, named by an opaque version ID (`ver_…`). Any change to the record records a new version; history is append-only |
+| Fingerprint | A digest of the content. It answers "has the content changed", not "is this the same entry" or "which version" |
 | Reconcile | Pairs a new extraction with the registry by `key`: unchanged, revised, new, or unmatched. Unmatched entries stop the process for a human decision |
 | Companion | The current state returned with every entry: superseded or not, validity period (taken from the source when the unit has none of its own), conflicts, advisories |
-| Fact | A value outside the material that changes over time, such as who holds a role. Kept in a fact store with its validity and evidence, never written back into the material |
-| Current view | The children of a container (a stage, a chapter) that apply on a given date, assembled by the service so the agent never mixes old and new steps |
+| Fact | A value outside the material that changes over time, such as who holds a role. Kept by the fact plugin with its validity and evidence, never written back into the material |
+| Current view | The children of a container (a stage, a chapter) that apply now, or on a date given explicitly, assembled by the service so the agent never mixes old and new steps |
 
 Full definitions: [concepts](docs/reference/concepts.md). Design reasons: [rationale](docs/rationale.md). Most documentation is in Chinese.
 
@@ -182,7 +180,7 @@ Step-by-step guides: [build an instance](docs/guide/build-an-instance.md) and [q
 - Command-line messages are in Chinese only.
 - Writes take a file lock for a single writer. There is no atomic transaction across entries, indexes and closures; build offline and publish after validation.
 - The mount scope limits which resources are visible; it is not tenant isolation. User authorisation belongs to the deployment.
-- `view --as-of` filters validity over the stored content; it is not a historical snapshot.
+- `--as-of` filters by effective date over the current records; it is not a historical snapshot. Earlier states are read by version ID.
 
 Full list: [known limitations](docs/contributing/limitations.md).
 
@@ -190,7 +188,11 @@ Full list: [known limitations](docs/contributing/limitations.md).
 
 | Package | Role |
 |---|---|
-| [`packages/libs-core/resourcify`](packages/libs-core/resourcify) | Core: identity, reconciliation, companions, storage, CLI, REST |
+| [`packages/libs-core/resourcify`](packages/libs-core/resourcify) | Core: identity, versions, reconciliation, companions, storage, CLI |
+| [`packages/side/resourcify-facts`](packages/side/resourcify-facts) | Plugin: fact store and advisories (`kg`, `nominate`) |
+| [`packages/side/resourcify-findability`](packages/side/resourcify-findability) | Plugin: entry layer and findability evaluation (`entry`, `findability`) |
+| [`packages/side/resourcify-proposals`](packages/side/resourcify-proposals) | Plugin: change proposals (`proposals`) |
+| [`packages/side/resourcify-gateway`](packages/side/resourcify-gateway) | Plugin: REST service (`serve`) |
 | [`packages/mcp/resourcify-mcp`](packages/mcp/resourcify-mcp) | Standard MCP server |
 | [`packages/dsh/dsh-resourcify`](packages/dsh/dsh-resourcify) | DeepSeek Harness bundle |
 | [`skills`](skills) | Nine `SKILL.md` files |

@@ -11,6 +11,8 @@ npm install @kedge-agentic/resourcify @kedge-agentic/resourcify-findability
 resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-findability
 ```
 
+声明之后，把场景覆盖声明 `coverage.json` 放进注册表目录，格式见 [docs/reference/registry-format.md](../../../docs/reference/registry-format.md#coveragejson)。`resourcify init` 不创建它；只使用核心的注册表不需要它。
+
 示范注册表：`resourcify demo --reset --plugin @kedge-agentic/resourcify-findability`。
 
 ## 命令
@@ -27,4 +29,4 @@ resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-findabilit
 
 ## 库接口
 
-`openFindability(ctx, registry).find(purpose)` 在一个挂载范围内查找，范围判断仍由核心 `openRegistry` 完成。`describeFindability`、`findabilityAudit` 供 MCP 等门面合并进自述与审计。数据存放在注册表的 `coverage.json`、`entry/` 与 `_derived/entry.json`，与拆分之前相同。
+`openFindability(ctx, registry).find(purpose)` 在一个挂载范围内查找，范围判断仍由核心 `openRegistry` 完成。`describeFindability`、`findabilityAudit` 供 MCP 等门面合并进自述与审计。数据存放在注册表的 `coverage.json`、`entry/` 与 `_derived/entry.json`。

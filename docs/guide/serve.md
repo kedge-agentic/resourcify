@@ -4,7 +4,10 @@
 
 ## REST
 
+REST 门面由插件 `@kedge-agentic/resourcify-gateway` 提供。`resourcify serve` 之前先在注册表中声明它；`GET /find` 另需入口层插件，事实查询另需事实库插件：
+
 ```bash
+resourcify init --path /srv/registry --plugin @kedge-agentic/resourcify-gateway --plugin @kedge-agentic/resourcify-findability --plugin @kedge-agentic/resourcify-facts
 resourcify serve --registry /srv/registry --kinds sop-stage,sop-step --token <token> --port 8787
 ```
 
@@ -32,7 +35,7 @@ curl -H 'Authorization: Bearer <token>' localhost:8787/entries/<id>
 
 包尚未发布到 npm，`command` 用 node 运行源码仓库中的构建产物。`resourcify connect claude-code` 或 `connect claude-desktop` 打印填好路径的配置。发布之后改为 `"command": "npx", "args": ["-y", "@kedge-agentic/resourcify-mcp", …]`。
 
-使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有十个：`find`、`view`、`resolve`、`current-value`、`describe`、`list`、`inbox`、`audit`、`proposals`、`propose`。远程传输与认证需要另行适配。
+使用 stdio 传输。资源列表中枚举的是索引文件 `index://<kind>/<路径>.tsv`；客户端在索引中检索得到 id，再读取 `resource://{kind}/{id}` 取得正文与伴随信息。工具有十一个：`find`、`view`、`resolve`、`history`、`current-value`、`describe`、`list`、`inbox`、`audit`、`proposals`、`propose`。远程传输与认证需要另行适配。
 
 只接受 `search` 与 `fetch` 两个工具的客户端，在 `args` 末尾加上 `"--shell", "search-fetch"`。见 [API 参考](../reference/api.md#search--fetch-外壳)。
 
@@ -61,16 +64,20 @@ dsh 的 MCP 客户端只桥接工具，不呈现 `resource://` 与 `index://` �
 宿主框架的绑定由消费方在自己的仓库中维护，只依赖核心包的公开 API：
 
 ```ts
-import { openRegistry } from '@kedge-agentic/resourcify';
+import { openContext, openRegistry } from '@kedge-agentic/resourcify';
+import { openFindability } from '@kedge-agentic/resourcify-findability';
+import { openFacts } from '@kedge-agentic/resourcify-facts';
 
-const reg = await openRegistry('/srv/registry', { kinds: ['sop-stage', 'sop-step'] });
+const ctx = await openContext('/srv/registry');
+const reg = await openRegistry(ctx, { kinds: ['sop-stage', 'sop-step'] });
 reg.get(id);                                   // { entry, companion, containers } | { result: 'not-found' | 'out-of-scope' }
-reg.view(containerId, '2026-09-15');
-await reg.find(purpose, { log: true });
-await reg.currentValue(subject, attribute);
+reg.view(containerId);                         // 不给日期时与日期无关；给出日期只按生效期过滤
+await reg.history(id);                         // 全部版本
+await openFindability(ctx, reg).find(purpose, { log: true });   // 入口层插件
+await openFacts(ctx, reg).currentValue(subject, attribute);     // 事实库插件
 ```
 
-路由、鉴权、用户与租户由宿主负责。完整 API 见 [api.md](../reference/api.md)。
+挂载范围只由 `openRegistry` 判断，插件视图使用它的结果。路由、鉴权、用户与租户由宿主负责。完整 API 见 [api.md](../reference/api.md)。
 
 ## 部署前提
 

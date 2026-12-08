@@ -2,7 +2,7 @@
 
 本页说明如何为自己的材料建立注册表：声明资源类型、接入抽取器、编写场景表，完成第一次引入和一次更新。请先完成[快速上手](quickstart.md)。
 
-一个实例需要提供三样东西：`kinds.json`、产出候选文件的抽取器、`coverage.json`。框架不提供抽取器，也不要求以特定方式实现它。
+一个实例需要提供两样东西：`kinds.json` 与产出候选文件的抽取器。框架不提供抽取器，也不要求以特定方式实现它。使用入口层插件 `@kedge-agentic/resourcify-findability` 时，另需提供 `coverage.json`。
 
 ## 1. 先列出场景，再阅读材料
 
@@ -16,7 +16,7 @@
 
 列不出三条具体场景时，这批材料暂时不需要资源化。将场景按「需要什么东西」归类，每一类是一种候选资源；每类中的「什么形态」是这种资源需要提供的表现形式。粒度的判断标准是是否有场景需要单独引用它；会被单独引用的每个层级都应当是一条资源，包括阶段、章、节这类容器。
 
-将场景表写入 `coverage.json`，标明本轮是否覆盖：
+使用入口层插件时，将场景表写入 `coverage.json`，标明本轮是否覆盖：
 
 ```json
 { "scenarios": [
@@ -24,19 +24,18 @@
     { "scenario": "财务为了核对口径需要月结规则", "covered": false } ] }
 ```
 
-这份声明决定检索无结果时返回 `not-covered` 还是 `not-found`，同时作为可达性的评估集。
+这份声明决定 `entry find` 无结果时返回 `not-covered` 还是 `not-found`，同时作为可达性的评估集。见 [findability.md](../reference/findability.md)。
 
 ## 2. 声明资源类型
 
-每种资源需要确定六项：key 的段位、段数与可选段、分隔符、指纹的参与字段、provenance 的取值范围、冲突策略。段位的每一段必须表示位置而不是内容；标题进入 key 后，修改一个错字就会改变身份。
+每种资源需要确定五项：key 的段位、段数与可选段、分隔符、指纹的参与字段、provenance 的取值范围。冲突一律交由人工裁定，不需要声明策略。段位的每一段必须表示位置而不是内容；标题进入 key 后，修改一个错字就会改变身份。
 
 ```json
 {
   "source":   { "prefix": "src", "position": { "segments": ["体系", "文号"] },
                 "fingerprint": { "fields": ["data.locator"] }, "asserts": ["role-holder"] },
   "sop-step": { "prefix": "sop", "position": { "segments": ["流程", "阶段", "步"] },
-                "fingerprint": { "fields": ["data.text"] }, "conflictPolicy": "latest-effective",
-                "mentions": ["role-holder"] }
+                "fingerprint": { "fields": ["data.text"] }, "mentions": ["role-holder"] }
 }
 ```
 
@@ -81,6 +80,7 @@ resourcify validate --kind sop-step --fixtures fixtures/sop-step
 
 ```bash
 export RESOURCIFY_REGISTRY=/srv/registry
+resourcify init --path /srv/registry --plugin @kedge-agentic/resourcify-findability --plugin @kedge-agentic/resourcify-facts
 cp kinds.json coverage.json /srv/registry/
 
 resourcify source add --kind source --locator 规程.md --segment 客服规 --segment '客服规〔2024〕7号' \
@@ -95,9 +95,9 @@ resourcify commit    --kind sop-step
 resourcify index build --kind sop-step
 ```
 
-`ingest --source` 在验收之前检查每条记录的 `sources[]` 中包含该 id，且该 id 已经登记。第一次引入时对账结果全部为新增。`validate` 报告 error 时，`commit` 会拒绝提交。
+`init` 创建注册表并在清单 `resourcify.json` 中声明插件；只使用核心时省略 `--plugin`，也不需要复制 `coverage.json`。`ingest --source` 在验收之前检查每条记录的 `sources[]` 中包含该 id，且该 id 已经登记。第一次引入时对账结果全部为新增。`validate` 报告 error 时，`commit` 会拒绝提交。每一条写入的条目都产生一个版本 id（`ver_…`），`resourcify history <id>` 列出一个对象的全部版本。
 
-运行一次评估集并保存基线：
+使用入口层插件时，运行一次评估集并保存基线：
 
 ```bash
 resourcify findability eval --out 基线.json
@@ -118,7 +118,7 @@ resourcify source add --kind source --locator 规程-2026.md --segment 客服规
 | 结果 | 处置 |
 |---|---|
 | 未变 | 沿用原 id |
-| 已修订 | 沿用原 id，更新正文 |
+| 已修订 | 沿用原 id，更新正文，产生新版本 |
 | 新增 | 生成新 id |
 | 无法配对 | 退出码 2，不写入；使用 `reconcile --pending --kind sop-step` 查看队列 |
 
@@ -137,14 +137,14 @@ resourcify source add --kind source --locator 规程-2026.md --segment 客服规
 ```bash
 resourcify reconcile --apply 裁定.json
 resourcify reconcile --kind sop-step && resourcify validate --kind sop-step && resourcify commit --kind sop-step && resourcify index build --kind sop-step
-resourcify findability eval --baseline 基线.json      # 指标下降时退出码 2
+resourcify findability eval --baseline 基线.json      # 入口层插件；指标下降时退出码 2
 ```
 
 流程整体重组时，在容器这一层建立取代关系（旧阶段取代为新阶段），子项按继承规则取得答案，不逐条强行配对。继承的前提是阶段的 kind 在 `fields` 中声明了以步骤为单元的字段；没有这项声明，阶段不是步骤的容器。
 
 ## 6. 材料中提及的事实
 
-材料中出现的人名、额度是「某份材料在某日的表述」，不进入注册表。设立性的材料（例如任免通知）使用 `kg assert` 登记事实，`kg sweep` 反查提及并产出警示候选，事实负责人使用 `nominate --apply` 裁定。只有在 `kinds.json` 中声明了 `asserts` 的 kind 具有设立权。详见 [facts.md](../reference/facts.md)。
+材料中出现的人名、额度是「某份材料在某日的表述」，不进入注册表。事实由事实库插件 `@kedge-agentic/resourcify-facts` 维护。设立性的材料（例如任免通知）使用 `kg assert` 登记事实，`kg sweep` 反查提及并产出警示候选，事实负责人使用 `nominate --apply` 裁定。只有在 `kinds.json` 中声明了 `asserts` 的 kind 具有设立权。详见 [facts.md](../reference/facts.md)。
 
 ## 下一步
 

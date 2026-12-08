@@ -7,9 +7,15 @@ description: Turn something a person just told you into a reviewable change. Cap
 
 A person says a fact changed: someone left a role, a threshold moved, a contact is no longer valid. Turn it into evidence, a fact, and a proposal a person can review. Nothing here rewrites resource text.
 
+Step 3 uses the fact plugin and steps 4–5 use the proposals plugin. The registry must declare both:
+
+```bash
+resourcify init --path <registry> --plugin @kedge-agentic/resourcify-facts --plugin @kedge-agentic/resourcify-proposals
+```
+
 ## What this skill does not do
 
-Do not edit the body of any existing resource. When a fact changes, the resources that mention it stay exactly as they are: the material still said what it said on the day it was published. The change attaches as an advisory alongside them, so their fingerprints do not move and reconciliation is unaffected.
+Do not edit the body of any existing resource. When a fact changes, the resources that mention it stay exactly as they are: the material still said what it said on the day it was published. The change attaches as an advisory alongside them, so their content and versions do not change and reconciliation is unaffected.
 
 Do not guess a missing date, a missing successor, or a missing subject. An incomplete fact is not a small problem: it silently becomes the answer a later question gets.
 

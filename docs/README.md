@@ -7,7 +7,7 @@
 | 页 | 内容 |
 |---|---|
 | [quickstart.md](guide/quickstart.md) | 使用自带的示例语料，从两份规程到一次带证据的应答 |
-| [build-an-instance.md](guide/build-an-instance.md) | 为自己的材料编写 `kinds.json`、接入抽取器、编写场景表，完成第一次引入与一次更新 |
+| [build-an-instance.md](guide/build-an-instance.md) | 为自己的材料编写 `kinds.json`、接入抽取器，完成第一次引入与一次更新 |
 | [serve.md](guide/serve.md) | 通过 REST、标准 MCP 或 DeepSeek Harness 向应用与 Agent 提供注册表 |
 
 ## 参考
@@ -15,10 +15,10 @@
 | 页 | 内容 |
 |---|---|
 | [concepts.md](reference/concepts.md) | 资源的定义、五层产物、粒度、框架与判定规则的边界 |
-| [protocol.md](reference/protocol.md) | 八项不变量、文档引用的写法与 `resolve` 的状态、服务层五条规则、三种关系、伴随信息、生效期、验收检查 |
+| [protocol.md](reference/protocol.md) | 八项不变量、文档引用的写法、版本核对与 `resolve` 的状态、服务层五条规则、时效关系、伴随信息、生效期、验收检查 |
 | [workflow.md](reference/workflow.md) | 主循环、九个 skill 的职责与人工裁定点、每一步对应的命令 |
-| [findability.md](reference/findability.md) | 入口层、覆盖声明、可达性的三项指标 |
-| [facts.md](reference/facts.md) | 事实的治理、支持性系统的三个接口、写入权限规则 |
+| [findability.md](reference/findability.md) | 入口层插件：入口层、覆盖声明、可达性的三项指标 |
+| [facts.md](reference/facts.md) | 事实插件：事实的治理、支持性系统的三个接口、写入权限规则 |
 | [external-systems.md](reference/external-systems.md) | 方案层与场景层的外部能力声明，引入侧与检索侧的义务 |
 | [cli.md](reference/cli.md) | 每条命令的参数与退出码 |
 | [registry-format.md](reference/registry-format.md) | `kinds.json`、候选文件、注册表目录布局、各类文件的格式 |

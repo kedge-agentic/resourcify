@@ -67,7 +67,7 @@
 
 ## DeepSeek Harness
 
-`@kedge-agentic/dsh-resourcify` 注册十二个工具：
+`@kedge-agentic/dsh-resourcify` 注册十三个工具：
 
 | 工具 | 参数 | 返回 |
 |---|---|---|
@@ -98,17 +98,19 @@ reg.mounted                                   // { [kind]: KindSpec }
 reg.evidenceIds                               // 范围内的 id 集合
 reg.get(id)                                   // { entry, companion, containers } | Unreachable；containers 由近及远
 reg.getByKey(kind, key)                       // { entry, companion, containers } | UnreachableKey；key 只在 kind 内唯一
-reg.view(id, asOf?)                           // CurrentView | Unreachable
-await reg.find(purpose, { log })              // FindResult；log 为 true 时记录未命中
+reg.resolve(refs, asOf?)                      // ResolvedRef[]；不给 asOf 时与日期无关
+reg.view(id, asOf?)                           // CurrentView | Unreachable；不给 asOf 时与日期无关
+await reg.history(id)                         // VersionSummary[] | Unreachable，按时间顺序
+await reg.version(id, version)                // VersionRecord | VersionMissing | Unreachable
+reg.describe(id)                              // 资源描述
+reg.list(id, field, { offset?, limit? })      // 字段下的单元，分页
 await reg.indexFiles(kind)                    // string[] | null（范围外）
 await reg.indexFile(kind, path)               // string | null
-await reg.facts({ subject?, attribute? })     // Fact[]
-await reg.currentValue(subject, attribute, asOf?)
 await reg.changes(since?)
-await reg.nominations()
-await reg.nominate(items)                     // 调用方先用 isNomination 与 nominationInScope 校验
 ```
 
-写入路径是 `app/` 中的用例函数：`sourceAdd`、`ingest`、`reconcileStaged`、`validateStaged`、`commit`、`indexBuild`、`keystat`、`pendingOf`、`applyAdjudication`、`nominateEntry`、`adoptNomination`、`rebuildLayer`、`runEval`、`assertFactFor`、`sweep`、`enqueueNominations`、`applyFactDecisions`。它们接收 `Context`（由 `createContext(store)` 或 `openContext(root)` 创建）和输入参数，返回结果对象；需要人工裁定时抛出 `Blocked`。
+入口层与事实库由插件提供，用法与核心相同：先打开注册表，再交给插件，例如 `openFindability(ctx, reg).find(purpose, { log })`（`@kedge-agentic/resourcify-findability`）、`openFacts(ctx, reg).currentValue(subject, attribute, asOf?)`（`@kedge-agentic/resourcify-facts`）。
 
-领域层的纯函数可以直接使用：`Kinds`、`fingerprint`、`reconcile`、`buildClosure`、`companionOf`、`currentView`、`validateKind`、`find`、`evaluate`、`assertFact`、`currentValue`、`isNomination` 等。存储实现：`FsStore`、`MemoryStore`。
+写入路径是 `app/` 中的用例函数：`sourceAdd`、`ingest`、`reconcileStaged`、`validateStaged`、`commit`、`indexBuild`、`keystat`、`pendingOf`、`applyAdjudication`、`capture`、`retire`、`declareKind`、`planMigration`、`applyMigration`。它们接收 `Context`（由 `createContext(store)` 或 `openContext(root)` 创建）和输入参数，返回结果对象；需要人工裁定时抛出 `Blocked`。
+
+领域层的纯函数可以直接使用：`Kinds`、`fingerprint`、`reconcile`、`buildClosure`、`companionOf`、`currentView`、`validateKind`、`parseRef`、`formatRef`、`needsAttention`、`isVersionId` 等。存储实现：`FsStore`、`MemoryStore`。

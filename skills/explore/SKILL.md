@@ -28,7 +28,7 @@ ls <index-root>/<kind>/
 grep -i '<term>' <index-file.tsv> | cut -f1
 ```
 
-If document paths cannot narrow the task, use the entry layer's alternate search dimensions:
+If document paths cannot narrow the task, use the entry layer's alternate search dimensions. The entry layer is a plugin; these commands work only when the registry declares it (`resourcify init --path <registry> --plugin @kedge-agentic/resourcify-findability`):
 
 ```bash
 resourcify entry axes
@@ -66,29 +66,33 @@ resourcify list <resource-id> <field> --offset 0 --limit 50
 | Returned state | Required handling |
 |---|---|
 | `supersededBy` | Read the returned terminal target when needed; do not reconstruct the forward chain |
-| `correctedBy` | Retain the original entry and apply the correction to the affected part |
-| `conflictsWith` without `resolvedBy` | Present both records and state that the conflict is unresolved |
-| `resolvedBy: policy` | Identify the policy-based selection and the alternative |
-| Expired `validity.to` without a successor | State that no current replacement is available |
+| `correctedBy` (existing data only) | Retain the original entry and apply the correction to the affected part |
+| `conflictsWith` | Present both records and state that the conflict is unresolved; do not choose one |
+| `validity` | Report the effective dates as description; without `--as-of` they do not change the state |
 | Advisory | Explain the relevant external change while preserving the source's original statement |
 
 The returned target ID does not imply that its body has been retrieved. Read replacement content and correction evidence as required.
 
-For a complete effective sequence, request the container:
+For a complete current sequence, request the container:
 
 ```bash
-resourcify view <container-id> --as-of <date>
+resourcify view <container-id>
 ```
 
-Use the returned order, replacement handling, corrections, conflicts, and removal records. Do not interleave children from different versions manually. A date-filtered view does not by itself prove that an earlier revision's original body is retained; verify source versions for historical-text requests.
+Reading is date-independent by default: registered replacements apply at once. Add `--as-of <YYYY-MM-DD>` only when the task names an effective date; the view then keeps or drops children by their effective dates on that day. Use the returned order, replacement handling, corrections, conflicts, and removal records. Do not interleave children from different versions manually. `--as-of` does not reconstruct old text. For an earlier text, list the object's versions and read the one you need:
+
+```bash
+resourcify history <resource-id>
+resourcify get <resource-id> --version <version-id>
+```
 
 When a document already cites resources, check all its references in one call before relying on them:
 
 ```bash
-resourcify resolve 'ref://<kind>/<id>?v=<fingerprint>' …
+resourcify resolve 'ref://<kind>/<id>?v=<version-id>' …
 ```
 
-Handle each result by its `state`. `superseded`: read the `supersededBy` target; when `successors` is given instead, report it and do not choose one. `retired`: state that no replacement exists. `changed`: the content differs from the cited fingerprint; read it again. `kindMismatch`: report the wrong kind in the reference. `inherited.via`: say that the cited entry was not replaced one-to-one; its container was replaced as a whole. `advisory`: the entry is current, but something outside the material changed (for example a person it names); report it to the author. Whether to replace a reference in the document is the author's decision.
+This is the version check. Handle each result by its `state`. `superseded`: read the `supersededBy` target; when `successors` is given instead, report it and do not choose one. `retired`: state that no replacement exists. `changed`: the current version is not the cited one; `content` means the text changed, so read it again; `metadata` means only the title, sources, or provenance changed. `versionNotFound`: the cited version is not in the object's history; do not treat it as unchanged. To see what the citation said, read the cited version with `get --version`. A `v` that does not start with `ver_` is an old fingerprint citation; it can only report `content`. `conflict`: report both sides; do not choose one. `kindMismatch`: report the wrong kind in the reference. `inherited.via`: say that the cited entry was not replaced one-to-one; its container was replaced as a whole. `advisory`: the entry is current, but something outside the material changed (for example a person it names); report it to the author. Whether to replace a reference in the document is the author's decision.
 
 ## Verify external conclusions when required
 
@@ -115,4 +119,4 @@ Record the original task, search path, and result for `curate-entry`, excluding 
 
 ## Output
 
-Provide the supported answer with stable resource IDs and readable labels. Distinguish source statements, externally verified conclusions, and unresolved questions. Include relevant dates, source versions, external evidence, replacements, unresolved conflicts, and expired material without a successor. Use IDs as reference anchors; keys, paths, and titles are descriptive only. When the answer is written into a document, cite each resource as `[title](ref://<kind>/<id>?v=<fingerprint>)` with the fingerprint returned by `get`.
+Provide the supported answer with stable resource IDs and readable labels. Distinguish source statements, externally verified conclusions, and unresolved questions. Include relevant dates, source versions, external evidence, replacements, unresolved conflicts, and expired material without a successor. Use IDs as reference anchors; keys, paths, and titles are descriptive only. When the answer is written into a document, cite each resource as `[title](ref://<kind>/<id>?v=<version-id>)` with the `version` returned by `get`. To cache a resource, key the cache by ID and version, and recheck it with `resolve`.

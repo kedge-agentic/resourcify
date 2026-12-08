@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-The [resourcify](../../../README.md) bundle for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`). It gives an agent twelve tools over a resourcify registry, a system-prompt section that forbids answering from model knowledge when the material is not there, and the nine resourcify skills.
+The [resourcify](../../../README.md) bundle for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`). It gives an agent thirteen tools over a resourcify registry, a system-prompt section that forbids answering from model knowledge when the material is not there, and the nine resourcify skills.
 
 ## Install
 
@@ -35,8 +35,10 @@ Verify with `dsh web --dump-config | grep resourcify`, then ask the agent someth
 |---|---|---|
 | `resourcify_find` | candidate ids from the task wording; `not-covered` and `not-found` are final answers | falls back to model knowledge |
 | `resourcify_get` | one entry plus its companion (supersession, validity, conflicts, advisories) in one response | returns a bare entry |
-| `resourcify_view` | the current view of a container at a date, assembled by the server | lets the agent interleave old and new steps |
-| `resourcify_current_value` | a fact's current value with evidence, only if the evidence is in scope | calls an external provider |
+| `resourcify_view` | the current view of a container, assembled by the server; independent of the date unless `asOf` is given, which filters by effective date only | lets the agent interleave old and new steps |
+| `resourcify_resolve` | checks every cited reference at once; `changed` is `content` or `metadata` when the cited version is no longer current (version check) | treats an unknown version as unchanged |
+| `resourcify_history` | lists every version of an object, or returns the full record of one version id | rewrites or drops a past version |
+| `resourcify_current_value` | a fact's current value with evidence (fact-store plugin), only if the evidence is in scope | calls an external provider |
 | `resourcify_nominate` | queues facts, entity links, or advisories for human review | writes a decision |
 
 The system-prompt section states the same rules to the model. It is emitted only in scopes where the tools are visible.
@@ -59,4 +61,4 @@ pnpm test          # tool behaviour over a temporary registry, through dsh's rea
 pnpm build
 ```
 
-Before publishing, replace the two `link:` dependencies with version ranges of the published `@kedge-agentic/resourcify` and `@kedge-agentic/resourcify-skills`.
+Before publishing, replace the `link:` dependencies with version ranges of the published `@kedge-agentic/resourcify`, `@kedge-agentic/resourcify-facts`, `@kedge-agentic/resourcify-findability`, `@kedge-agentic/resourcify-proposals` and `@kedge-agentic/resourcify-skills`.

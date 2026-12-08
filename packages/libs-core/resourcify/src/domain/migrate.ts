@@ -94,16 +94,6 @@ export function planChanges(before: KindSpec, after: KindSpec): MigrationChange[
     });
   }
 
-  if (!same(before.conflictPolicy ?? 'none', after.conflictPolicy ?? 'none')) {
-    out.push({
-      field: 'conflictPolicy',
-      from: before.conflictPolicy ?? 'none',
-      to: after.conflictPolicy ?? 'none',
-      tier: 'safe',
-      consequence: '只影响伴随信息的计算，条目不变。由策略裁定改为人工裁定后，此前自动裁定过的冲突会重新出现。',
-    });
-  }
-
   for (const field of ['asserts', 'mentions'] as const) {
     if (!same(before[field] ?? [], after[field] ?? [])) {
       const removed = (before[field] ?? []).filter((x) => !(after[field] ?? []).includes(x));

@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-[resourcify](../../../README.zh.md) 的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）bundle。为 Agent 提供五个读取注册表的工具、一段要求在材料未覆盖时不得依据模型自身知识作答的系统提示词，以及七个 resourcify skill。
+[resourcify](../../../README.zh.md) 的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）bundle。为 Agent 提供十三个读取注册表的工具、一段要求在材料未覆盖时不得依据模型自身知识作答的系统提示词，以及九个 resourcify skill。
 
 ## 安装
 
@@ -35,8 +35,10 @@ dsh plugin --profile web add link:$PWD/packages/dsh/dsh-resourcify
 |---|---|---|
 | `resourcify_find` | 依据任务原话查找候选 id；`not-covered` 与 `not-found` 是最终答案 | 转而依据模型自身的知识作答 |
 | `resourcify_get` | 一条条目连同伴随信息（取代、生效期、冲突、警示），在同一个返回中 | 只返回条目而不带伴随信息 |
-| `resourcify_view` | 容器在某个日期的现行视图，由服务方组装 | 由 Agent 自行拼接新旧步骤 |
-| `resourcify_current_value` | 事实的现行值与证据，只在证据处于范围内时可见 | 调用外部提供方 |
+| `resourcify_view` | 容器的现行视图，由服务方组装；默认与日期无关，给出 `asOf` 时只按生效时间取舍 | 由 Agent 自行拼接新旧步骤 |
+| `resourcify_resolve` | 一次核对全部引用；引用的版本不再是现行时，`changed` 为 `content` 或 `metadata`（版本核对） | 把查不到的版本当作未改 |
+| `resourcify_history` | 列出一个对象的全部版本，或取回某个版本 id 的完整记录 | 改写或丢弃过去的版本 |
+| `resourcify_current_value` | 事实的现行值与证据（事实插件），只在证据处于范围内时可见 | 调用外部提供方 |
 | `resourcify_nominate` | 将事实、实体链接、警示提交到人工审核队列 | 直接写入决定 |
 
 系统提示词向模型陈述同样的规则，只在工具可见的范围内出现。
@@ -59,4 +61,4 @@ pnpm test          # 在临时注册表上验证每个工具，schema 经过 dsh
 pnpm build
 ```
 
-发布前将两个 `link:` 依赖替换为已发布的 `@kedge-agentic/resourcify` 与 `@kedge-agentic/resourcify-skills` 的版本范围。
+发布前将 `link:` 依赖替换为已发布的 `@kedge-agentic/resourcify`、`@kedge-agentic/resourcify-facts`、`@kedge-agentic/resourcify-findability`、`@kedge-agentic/resourcify-proposals` 与 `@kedge-agentic/resourcify-skills` 的版本范围。

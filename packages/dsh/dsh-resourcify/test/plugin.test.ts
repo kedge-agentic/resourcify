@@ -82,7 +82,7 @@ beforeAll(async () => {
 afterAll(() => root && rmSync(root, { recursive: true, force: true }));
 
 describe('注册接口', () => {
-  it('五个工具，名称固定', () => {
+  it('工具名称固定', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([...TOOL_NAMES].sort());
     expect(JSON.stringify(tools.find((t) => t.name === 'resourcify_find')!.parameters)).toContain('"purpose"');
   });

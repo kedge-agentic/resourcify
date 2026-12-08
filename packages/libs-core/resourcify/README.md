@@ -1,13 +1,16 @@
 # @kedge-agentic/resourcify
 
-resourcify 的核心包：领域规则、存储端口、用例、`resourcify` 命令行工具和 REST 门面。无运行时依赖，不依赖任何应用框架。
+resourcify 的核心包：描述资源与维护版本。包含领域规则、存储端口、用例与 `resourcify` 命令行工具。无运行时依赖，不依赖任何应用框架。
+
+事实库、入口层、变更提案与 REST 门面由插件包提供，在注册表清单 `resourcify.json` 的 `plugins` 中声明，命令挂到 `resourcify` 下。核心不引用任何插件。
 
 ## 使用
 
 ```bash
 npm install -g @kedge-agentic/resourcify
 resourcify                      # 命令一览
-resourcify serve --registry /srv/registry --kinds sop-stage,sop-step
+resourcify init --path /srv/registry
+resourcify history <id>         # 一个对象的全部版本
 ```
 
 作为库使用：
@@ -17,7 +20,8 @@ import { openRegistry } from '@kedge-agentic/resourcify';
 
 const reg = await openRegistry('/srv/registry', { kinds: ['sop-stage', 'sop-step'] });
 reg.get(id);                          // { entry, companion, containers } | { result: 'not-found' | 'out-of-scope' }
-await reg.find('客户说钱退不回来');
+await reg.history(id);                // 全部版本：版本 id、时刻、变化范围
+await reg.version(id, versionId);     // 那一版的完整记录
 ```
 
 命令参考见 [docs/reference/cli.md](../../../docs/reference/cli.md)，接口与库 API 见 [docs/reference/api.md](../../../docs/reference/api.md)，注册表格式见 [docs/reference/registry-format.md](../../../docs/reference/registry-format.md)。
@@ -26,10 +30,10 @@ await reg.find('客户说钱退不回来');
 
 ```
 src/
-  domain/    纯规则：身份、对账、伴随信息、验收、入口层、事实
+  domain/    纯规则：身份、版本、对账、伴随信息、验收
   store/     存储端口（异步）及文件系统、内存两个实现
   app/       用例：输入参数、输出结果对象；需要人工裁定时抛出 Blocked
-  cli/ http/ 适配器
+  cli/       适配器；插件的加载
   open.ts    组合根
 ```
 

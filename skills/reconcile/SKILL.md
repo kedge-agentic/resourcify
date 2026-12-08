@@ -39,9 +39,9 @@ Report unavailable reference counts as unknown and obtain the owner's assessment
 | Retain the position match (`keep` on `moved`) | The owner confirms the entry was revised in place, not moved |
 | Defer | Evidence or a decision is incomplete |
 
-For a partial correction, use `correctedBy` rather than whole-entry replacement. Include container-level actions when relevant.
+A correction is not a decision action: correct the entry and commit it again, which records a new version of the same ID (`correctedBy` is rejected). Include container-level actions when relevant.
 
-Keep policy resolutions labeled `resolvedBy: policy` and expose the unselected alternative. After owner review, record the decision as a `supersededBy` relation or retire one side; the conflict then no longer exists. Queue reduction is not a reason to dismiss a candidate.
+The framework never selects a side of a conflict. Present both sides to the owner. After owner review, record the decision as a `supersededBy` relation or retire one side; the conflict then no longer exists. Queue reduction is not a reason to dismiss a candidate.
 
 ## Apply approved resource decisions
 
@@ -65,14 +65,14 @@ Return control to `ingest` for reconciliation and validation of the current stag
 
 Fact changes update the selected fact authority, not resource body content. Preserve historical facts, intervals, and evidence. Publish an advisory only after the responsible owner confirms its applicability to the resource.
 
-For local nominations, use the existing nomination queue and apply operation:
+For local nominations, use the existing nomination queue and apply operation. The fact store is a plugin; the registry must declare it (`resourcify init --path <registry> --plugin @kedge-agentic/resourcify-facts`):
 
 ```bash
 resourcify nominate --list
 resourcify nominate --apply <decision-file>
 ```
 
-For externally maintained facts, use the provider's approved workflow rather than duplicating writes locally. Retain low-confidence entity matches as candidates. Resource content and fingerprints remain unchanged when an external fact changes.
+For externally maintained facts, use the provider's approved workflow rather than duplicating writes locally. Retain low-confidence entity matches as candidates. Resource content and versions remain unchanged when an external fact changes.
 
 ## Output
 

@@ -18,10 +18,9 @@ The prefix is the one field that cannot be migrated at all. Ids are minted once 
 | Change | Tier | What it costs |
 |---|---|---|
 | Add or remove `asserts` or `mentions` | Safe | Nothing is touched. Existing facts and advisories stay |
-| Change `conflictPolicy` | Safe | Only companion computation changes. Conflicts previously settled by policy reappear for a person |
 | Rename key segments | Safe | Segment names are labels for error messages. Keys are built from values, so no key changes |
-| Change the number of key segments | Rekey | Every key is recomputed. **The new segment value cannot be inferred and must be supplied per entry** |
-| Change the fingerprint rule | Refingerprint | Every fingerprint is recomputed. Consumers holding fingerprints see the whole library as revised |
+| Change the number of key segments | Rekey | Every key is recomputed, and each rewritten entry gets a new version. **The new segment value cannot be inferred and must be supplied per entry** |
+| Change the fingerprint rule | Refingerprint | Every fingerprint is recomputed, and every entry gets a new `content` version. Consumers holding version ids see the whole library as revised |
 | Change the prefix | Forbidden | Refused |
 
 ## Procedure
@@ -43,7 +42,7 @@ Put the complete new declaration in a file, then:
 resourcify migrate --kind <kind> --to <new-declaration.json>
 ```
 
-The plan changes nothing. It reports each field that differs, the tier, how many entries are affected, which keys change, whether every fingerprint moves, and which open proposals it would invalidate. Read all of it before continuing.
+The plan changes nothing. It reports each field that differs, the tier, how many entries are affected, which keys change, and whether every fingerprint moves. Read all of it before continuing.
 
 ### 3. Supply new segment values when the segment count changes
 
@@ -71,9 +70,9 @@ The plan is written to `_decisions/` so the basis can be reviewed later.
 
 ### 5. Deal with the consequences
 
-**Open proposals for this kind are superseded.** Anything written against the old declaration no longer holds, so the whole batch is invalidated rather than re-evaluated item by item. Regenerate what is still needed.
+**Open proposals for this kind are not cancelled.** When an item is accepted, it is blocked if the declaration of its kind changed after the proposal was generated. Regenerate the blocked items that are still needed.
 
-**After a refingerprint, tell the consumers.** Every party holding a fingerprint will now compute a mismatch and read the library as wholly revised. That is exactly what a fingerprint is for, which is also why a silent change is unacceptable.
+**After a rekey or refingerprint, tell the consumers.** Every rewritten entry has a new version, so every party that runs a version check with `resolve` sees its references as `changed`. That is what the version check is for, which is also why a silent change is unacceptable. The previous versions stay retrievable with `resourcify history` and `resourcify get --version`.
 
 Then verify:
 
@@ -83,4 +82,4 @@ resourcify validate --kind <kind>
 
 ## Completion and output
 
-Report the tier, what changed, how many entries were rewritten, how many proposals were superseded, where the plan was recorded, and which consumers need to be told. State plainly if anything was left unmigrated and why.
+Report the tier, what changed, how many entries were rewritten, where the plan was recorded, and which consumers need to be told. State plainly if anything was left unmigrated and why.

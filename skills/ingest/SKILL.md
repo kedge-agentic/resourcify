@@ -33,7 +33,7 @@ For an existing document identifier, compare original-byte fingerprints. Reuse a
 resourcify ingest --kind <kind> --from <candidate.json> --source <source-id> --extractor-version <version>
 ```
 
-The candidate file follows `{kind, extractorVersion, records:[{segments, title, data, sources, provenance}]}`. The framework generates keys, fingerprints, and IDs. Confirm that each source reference resolves to a registered source and is consistent with the supplied source ID. When the kind is the unit of a field with a `locator` scheme, write each location as `sources[].locator` in that scheme's shape; validation reports a wrong shape as an error and a missing location as a warning.
+The candidate file follows `{kind, extractorVersion, records:[{segments, title, data, sources, provenance}]}`. The framework generates keys, fingerprints, IDs, and version ids. Confirm that each source reference resolves to a registered source and is consistent with the supplied source ID. When the kind is the unit of a field with a `locator` scheme, write each location as `sources[].locator` in that scheme's shape; validation reports a wrong shape as an error and a missing location as a warning.
 
 Use a fresh, dedicated output directory for each extraction batch, or clear only validated generated artifacts owned by the extractor. Prevent stale output from being included in a new batch.
 
@@ -49,8 +49,8 @@ Omit `--against` when comparing against the current registry.
 
 | Result | Condition | Action |
 |---|---|---|
-| Unchanged | Same position and fingerprint | Preserve ID |
-| Revised | Same position, different fingerprint | Preserve ID and update content |
+| Unchanged | Same position and fingerprint | Preserve ID; a change in title, sources, or provenance gets a new `metadata` version |
+| Revised | Same position, different fingerprint | Preserve ID, update content, and record a new `content` version |
 | Added | Present only in the new batch | Assign a new ID |
 | Unmatched | Present only in the previous batch | Stop publication and request a decision |
 
@@ -63,7 +63,7 @@ resourcify validate --kind <kind> --report json
 resourcify findability eval --set <scenario-set> --baseline <previous-evaluation>
 ```
 
-Inspect the report as well as the exit code. Check expected content, unexpected output, coverage, and each `uncovered` reason. Treat unexplained omissions as defects. Compare sampled extraction boundaries with the originals; structural checks alone do not establish extraction accuracy.
+`findability eval` comes from the findability plugin; run it when the registry declares it (`resourcify init --path <registry> --plugin @kedge-agentic/resourcify-findability`). Inspect the report as well as the exit code. Check expected content, unexpected output, coverage, and each `uncovered` reason. Treat unexplained omissions as defects. Compare sampled extraction boundaries with the originals; structural checks alone do not establish extraction accuracy.
 
 Evaluate first-step narrowing, retrieval steps, and empty-result classification against the scenario set. Send retrieval regressions to `curate-entry`. Stop publication after failed validation or unresolved acceptance failures; do not weaken checks to make the batch pass. Current CLI behavior does not enforce every workflow acceptance requirement.
 
@@ -74,13 +74,13 @@ resourcify commit --kind <kind>
 resourcify index build --kind <kind>
 ```
 
-Verify that the index contains ID in the first column and key in the second, and excludes body content. Preserve companion metadata separately from content fingerprints.
+Verify that the index contains ID in the first column and key in the second, and excludes body content. Preserve companion metadata separately from content fingerprints. Each changed entry record gets a new version id; the index carries it in the `version` column.
 
 ## External handoff
 
 Before processing new or updated material, inspect the instance's `external` declaration. When dependencies exist, read the ingestion rules in [External-system collaboration](../../docs/reference/external-systems.md).
 
-After resource publication, pass added, revised, and retired IDs with their fingerprints or versions to the configured adapter. Recheck entity mappings and evidence dependencies. For fact establishment or mention processing, continue with the classification step in `import-doc` without registering the same resources again.
+After resource publication, pass added, revised, and retired IDs with their version ids to the configured adapter (`resourcify changes` lists each new version with its scope and previous version). Recheck entity mappings and evidence dependencies. For fact establishment or mention processing, continue with the classification step in `import-doc` without registering the same resources again.
 
 Resource retirement alone does not terminate an external fact. Use only authorized provider operations. Record resource publication and external processing separately; a provider failure leaves external work pending and does not constitute completion of the combined service.
 

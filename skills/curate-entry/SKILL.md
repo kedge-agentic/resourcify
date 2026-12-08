@@ -7,6 +7,12 @@ description: Maintain aliases, search dimensions, and scenario entry points from
 
 Improve access to existing resources using observed retrieval evidence. The entry layer is rebuildable and references existing IDs; it does not create new reference targets.
 
+The `entry` and `findability` commands come from the findability plugin. The registry must declare it:
+
+```bash
+resourcify init --path <registry> --plugin @kedge-agentic/resourcify-findability
+```
+
 ## Inputs
 
 ```bash

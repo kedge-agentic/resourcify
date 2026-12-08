@@ -5,7 +5,7 @@ The nine [resourcify](https://github.com/kedge-agentic/resourcify) skills, packa
 | Skill | Purpose |
 |---|---|
 | `model-scenarios` | decide which resources a scenario needs, at what granularity, and what this round does not cover |
-| `add-kind` | declare a new resource kind: key segments, fingerprint fields, provenance, conflict policy, two-sided fixtures |
+| `add-kind` | declare a new resource kind: key segments, fingerprint fields, provenance, two-sided fixtures |
 | `migrate-kind` | change a declared kind that already has entries: plan the blast radius, then apply |
 | `ingest` | register sources, stage extractor output, reconcile, validate, publish |
 | `reconcile` | present every unmatched entry with old/new context for a human decision |

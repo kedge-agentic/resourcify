@@ -25,4 +25,4 @@ resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-facts
 
 ## 库接口
 
-`openFacts(ctx, registry)` 给出一个挂载范围内的只读视图（`facts`、`currentValue`、`nominations`、`nominate`），可见性依据核心 `Registry.evidenceIds`。`describeFacts`、`factAudit` 供 MCP 等门面合并进自述与审计。数据存放在注册表的 `kg/store.json` 与 `_pending/facts.json`，与拆分之前相同。
+`openFacts(ctx, registry)` 给出一个挂载范围内的只读视图（`facts`、`currentValue`、`nominations`、`nominate`），可见性依据核心 `Registry.evidenceIds`。`describeFacts`、`factAudit` 供 MCP 等门面合并进自述与审计。数据存放在注册表的 `kg/store.json` 与 `_pending/facts.json`。

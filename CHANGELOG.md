@@ -62,8 +62,7 @@
 - REST `GET /entries` 按 kind 再按 key 排序，`nextCursor` 改为 `<kind>/<key>`；`limit` 不合法时返回 400。
 - 给出挂载范围但为空列表（如 `--kinds ,`）时报错，不再当作「全部」。影响 `openRegistry`、`propose`、`listProposals`、CLI 的 `--kinds`、REST 与 MCP 服务。
 - `CompanionContext` 的 `byKey` 改为 `entries`（`indexEntries` 的结果）与 `containerKinds`；`directChildren` 增加第三个参数 `containerKinds`。祖先继承与直接下级只在容器 kind（段位是本 kind 段位真前缀的 kind，以及本 kind）中按「kind + key」查找。
-- `Closure` 增加 `ambiguous`；`Supersession` 增加 `cycle`、`ambiguous`。环不再静默截断，同一条目的多个继任者不再取最后一条。伴随信息增加 `ambiguousSuccessors`、`policyWinner`，视图条目增加 `alsoReplaces`。
-- `latest-effective` 按查询日期已生效各方的生效日期选出一条；缺少日期或并列时不选择。此前两侧都标注为策略选中。
+- `Closure` 增加 `ambiguous`；`Supersession` 增加 `cycle`、`ambiguous`。环不再静默截断，同一条目的多个继任者不再取最后一条。伴随信息增加 `ambiguousSuccessors`，视图条目增加 `alsoReplaces`。
 - 现行视图中，继任者在查询日期尚未生效时显示原条目，此前原条目被移除。
 - `decide` 的第六个参数改为 `{ at?, mintedIds? }`；`Decision` 增加 `id`。`supersededBy` 拒绝不存在的目标、成环与第二个继任者；新批内的位置冲突只接受 `skip`，不再按 key 回查注册表。
 - `Reconciliation` 增加 `kept`；`reconcile` 增加第四个参数 `keep`。`Marks` 增加 `kept`。
@@ -71,7 +70,6 @@
 - `SourceAddResult` 的 `existing` 分支增加 `edges`。
 - `find` 与 `evaluate` 增加可选参数 `status`：按材料用词扫描时跳过已注销条目。
 - 删除未使用的导出 `PROVENANCE_VALUES`。
-- `Companion.resolvedBy` 只有 `policy` 一个取值。代码从未写入 `human`：人工裁定的方式是建立 `supersededBy` 关系或注销其中一条，裁定之后冲突不再存在。
 - 容器关系改由 `fields` 推出，不再按段位名称推断：A 声明了以 B 为单元的字段，A 才是 B 的容器（可传递）。祖先继承（S3）与现行视图的直接下级（S4）随之改变。**依赖旧推断的实例必须给容器 kind 补上 `fields` 声明**，否则阶段被取代时步骤不再继承，`view` 也列不出步骤；SOP 示范与 `demo` 已经补上。`StructuralPosition.segments` 的名称此后只用于报错与文档。
 
 ### 资源描述
@@ -85,7 +83,7 @@
 
 ### 引用
 
-- 文档引用资源的写法定为 `[名称](ref://<kind>/<id>?v=<指纹>)`，新增 `parseRef`、`formatRef`、`formatRefLink`。
+- 文档引用资源的写法定为 `[名称](ref://<kind>/<id>?v=<版本 id>)`，新增 `parseRef`、`formatRef`、`formatRefLink`。
 - 新增 `Registry.resolve`，在 CLI（`resourcify resolve`）、REST（`POST /resolve`）、MCP（`resolve`）、dsh（`resourcify_resolve`）上提供，用于一次核对一份文档中的全部引用。
 - `resolve` 与现行视图使用同一组规则：只把查询日期已生效的继任者当作取代（尚未生效时本条仍为 `current`，带 `pendingSuccessor`）；生效期已过且没有替代时为 `retired`；冲突带 `conflict`（对端、是否按策略裁定、选中者）；继任者不在挂载范围时带 `successorOutOfScope`。`asOf` 写法不对时整次调用失败。
 - `explore` skill 说明如何核对已有引用、如何在文档中写引用。

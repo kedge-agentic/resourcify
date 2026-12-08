@@ -2,6 +2,8 @@
 
 [协议](protocol.md)保证的都是取得 id 之后的性质：引用不错位、变更可见、过期可知、产物与原件对应。从一个任务出发能否到达对应的 id，由入口层和覆盖声明负责，本页定义它们。
 
+入口层与覆盖声明由插件 `@kedge-agentic/resourcify-findability` 提供，命令为 `entry …` 与 `findability …`。注册表需要先声明它：`resourcify init --path <注册表> --plugin @kedge-agentic/resourcify-findability`。只使用核心的实例不需要 `coverage.json`。核心的自述与审计不包含入口层的内容；MCP、REST、dsh 把它们放在 `findability` 字段下返回。
+
 ## 找不到的四种情况
 
 | | 症状 | 成因 | 处置方 |

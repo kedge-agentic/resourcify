@@ -35,7 +35,7 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 
 | 命令 | 说明 |
 |---|---|
-| `init [--name <名称>] [--path <目录>] [--template note\|empty]` | 创建一份注册表并设为激活。写入起步模板的类型声明、空的覆盖声明与清单。目录已经是注册表时只补写清单，不触碰类型声明与数据 |
+| `init [--name <名称>] [--path <目录>] [--template note\|empty]` | 创建一份注册表并设为激活。写入起步模板的类型声明与清单；`--plugin <包名或路径>` 可以重复，把插件写入清单的 `plugins`。目录已经是注册表时只补写清单，不触碰类型声明与数据 |
 | `registry list` | 列出已知的注册表，`*` 标出当前激活的一份 |
 | `registry use <名称或路径>` | 切换当前激活的注册表。目标不是注册表时以退出码 1 结束 |
 | `demo [--lang zh\|en] [--name <名称>] [--reset]` | 创建一份带内容的示范注册表。语料由程序化种子生成，每次真正跑一遍流水线，因此不会与实现脱节。`--reset` 重建并丢弃在其上做过的改动 |
@@ -45,14 +45,14 @@ resourcify <命令> [参数] [--registry <名称或路径>]
 | `proposals <id> [--json]` | 查看一份提案 |
 | `proposals <id> --accept <序号>… [--reject <序号>… --basis <理由>]` | 逐项裁定。存在受阻的项时以退出码 2 结束 |
 | `migrate --kind <kind> --to <新声明.json> [--keys <映射.json>] [--json]` | 迁移计划。不改动任何内容，受阻时以退出码 2 结束 |
-| `migrate --kind <kind> --to <新声明.json> [--keys <映射.json>] --apply` | 应用迁移。计划写入 `_decisions/`，涉及该资源的未决提案一并作废 |
+| `migrate --kind <kind> --to <新声明.json> [--keys <映射.json>] --apply` | 应用迁移。计划写入 `_decisions/`。改 key 或重算指纹的条目记录新版本。未决提案不作废，接受时声明已经改变的项受阻 |
 | `audit [--schema] [--json]` | 定期审计：积压了哪些需要决定的事。只读，不自动运行，也不定时打断 |
 | `inbox [--kinds a,b] [--json]` | 未归档材料：已登记为原件但尚无派生条目。只代表「零派生产物」，不是完整性检查 |
 | `inbox dismiss <id> --basis <理由>` | 明确决定不建模。原件条目本身不变，仍然按 id 取得到 |
 | `connect claude-code\|claude-desktop\|dsh [--kinds a,b]` | 打印宿主的接入配置。**只打印，不写入宿主的配置文件**。从源码仓库运行时，配置指向本仓库的构建产物；否则指向 npm 包 |
 | `describe <资源 id> [--kinds a,b] [--json]` | 资源描述：这个资源有哪些字段、各有多少单元、以什么形式提供。该 kind 没有声明 `fields` 时返回 `not-described`；id 不存在或不在范围内时返回 `not-found` / `out-of-scope`。三种情况都以退出码 2 结束 |
 | `list <资源 id> <字段> [--offset n] [--limit n] [--kinds a,b] [--json]` | 列出资源某个字段下的单元：id、key、标题，按 key 排序，不含正文。`limit` 默认 50，最大 500。字段名不在声明中时返回 `no-such-field` 并附上已声明的字段；单元 kind 不在范围内时返回 `out-of-scope`；都以退出码 2 结束。分页参数不合法时以退出码 1 结束 |
-| `describe [--kinds a,b] [--json]` | 自述：存储与指纹版本、每个 kind 的完整声明与条目数、关系条数与闭包是否一致、事实库状态与设立方及反查范围、入口层、覆盖声明、三个队列的深度、未命中记录、未归档材料 |
+| `describe [--kinds a,b] [--json]` | 自述：存储与指纹版本、每个 kind 的完整声明与条目数、关系条数与闭包是否一致、待裁定队列的深度、未归档材料。事实库与入口层的状态由插件报告，MCP、REST、dsh 的自述在 `facts`、`findability` 字段下合并给出 |
 
 `init --template` 的两个取值都会写入 `source`：任何一份材料都必须能够先登记为原件，否则不匹配现有类型的材料无处安放。`note` 额外写入一个通用的笔记类型，它的用途是证据捕获，不是通用笔记。两者都是起步模板，不是建模的结果。
 

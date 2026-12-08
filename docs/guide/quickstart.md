@@ -6,14 +6,16 @@
 git clone https://github.com/kedge-agentic/resourcify.git && cd resourcify
 npm install && npm run build
 npm install -g ./packages/libs-core/resourcify   # 包尚未发布到 npm，从源码安装
-resourcify demo --lang zh   # 建出一份带内容的示范注册表；不给 --lang 时按系统语言选择语料
+resourcify demo --lang zh --plugin @kedge-agentic/resourcify-findability   # 建出一份带内容的示范注册表
 resourcify describe         # 看清里面有什么
 resourcify entry find '客户说钱退不回来'
 ```
 
+不给 `--lang` 时按系统语言选择语料。`entry find` 由入口层插件 `@kedge-agentic/resourcify-findability` 提供，`--plugin` 在示范注册表中声明它，并由它补写入口层的示范数据。最后一条命令输出 `via alias · 3 条`，第一行是「初审」阶段的 id。
+
 示范语料是客服退款 SOP：两个版次、一次跨层级取代、一次任职变更。它由程序化的种子每次真正跑一遍流水线建出来，因此不会与实现脱节。原件与裁定记录都保留在注册表中，可以逐条查看。
 
-要从零建立自己的一份，用 `resourcify init`：它写入 `source` 与 `note` 两个起步声明，随后 `resourcify describe` 会告诉你还缺什么。起步模板不是建模的结果，真实语料请走 `model-scenarios` 与 `add-kind`。
+要从零建立自己的一份，用 `resourcify init`：它写入 `source` 与 `note` 两个起步声明；需要插件时用 `--plugin <包名>` 声明，随后 `resourcify describe` 会告诉你还缺什么。起步模板不是建模的结果，真实语料请走 `model-scenarios` 与 `add-kind`。
 
 ## 完整的一遍
 
@@ -36,7 +38,7 @@ npm install && npm run build
 examples/sop-refund/run.sh /tmp/reg
 ```
 
-脚本按 `ingest` skill 的顺序执行。请留意输出中的以下内容：
+脚本先用 `init --plugin` 声明三个插件：事实库、入口层与 REST 门面，随后按 `ingest` skill 的顺序执行。请留意输出中的以下内容：
 
 - `位置冲突 0 组`：确定段位之前对全部段值做过统计，候选分隔符在段值中出现 0 次，位置冲突 0 组。
 - 2024 版的三个阶段与若干步骤写入注册表，索引建立完成。`ls /tmp/reg/sop-step/index/跨境退款/` 可以看到按阶段划分的 TSV 索引文件。
@@ -47,7 +49,7 @@ examples/sop-refund/run.sh /tmp/reg
 
 脚本接着展示待裁定队列（`reconcile --pending`），写入一份裁定文件在阶段这一层建立取代关系，再对步骤这一层裁定。中间有一次刻意的 `commit` 被拒绝：两条标记为 `skip` 的条目尚未裁定，对账未通过时不允许写入。裁定完成后提交，输出中包含 `已注销留档`：被取代的旧条目保留在注册表中，外部已经发出的引用仍然可以解析。
 
-脚本最后演示入口层：`entry find '客户说钱退不回来'` 起初未命中；提交一条别名候选并采纳之后，再次查询即可经别名到达「初审」。
+脚本最后演示入口层插件：`entry find '客户说钱退不回来'` 起初未命中；提交一条别名候选并采纳之后，再次查询即可经别名到达「初审」。
 
 ## 4. 事实变更
 

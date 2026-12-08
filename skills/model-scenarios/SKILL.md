@@ -33,7 +33,7 @@ Keep an explicit `external` section in the instance's scenario model, including 
 
 Declare resource coverage separately from readiness to complete the combined service. A successful resource lookup does not establish that an external dependency is available or verified.
 
-These declarations are instructions for the instance. They are not additional supported fields in `coverage.json`, and the CLI does not automatically orchestrate external services. Reuse existing providers when their capabilities satisfy multiple scenarios.
+These declarations are instructions for the instance. They are not additional supported fields in `coverage.json` (owned by the findability plugin `@kedge-agentic/resourcify-findability`), and the CLI does not automatically orchestrate external services. Reuse existing providers when their capabilities satisfy multiple scenarios.
 
 ## Outputs
 

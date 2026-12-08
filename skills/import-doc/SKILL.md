@@ -11,7 +11,7 @@ Register document evidence, publish its resources, and process external effects 
 
 Confirm that the document's resource kinds are declared. Read the instance's `external` capability and scenario declarations before import. If external dependencies exist, read [External-system collaboration](../../docs/reference/external-systems.md) and identify the authoritative provider, confirmed entity mappings, triggers, available operations, and permissions.
 
-A scenario without external dependencies requires only resource import. An external declaration does not grant write permission. Local `kg` commands operate on the local fact store; they are not remote adapters.
+A scenario without external dependencies requires only resource import. An external declaration does not grant write permission. Local `kg` commands operate on the local fact store; they are not remote adapters. The `kg` and `nominate` commands come from the fact plugin; to use them, the registry must declare it: `resourcify init --path <registry> --plugin @kedge-agentic/resourcify-facts`.
 
 ## When you are the extractor
 
@@ -111,4 +111,4 @@ Content owners approve resource relationships and advisories. Fact owners approv
 
 Report resource changes, external candidates and confirmed changes, evidence versions, provider receipts, and pending decisions with responsible owners. Distinguish unavailable integration, pending verification, and failed calls.
 
-Resource publication and external processing are separate operations. If external work fails, report published resources and pending external work independently, applying the scenario's fallback rules. Preserve original resource content and fingerprints when external facts change.
+Resource publication and external processing are separate operations. If external work fails, report published resources and pending external work independently, applying the scenario's fallback rules. Preserve original resource content and versions when external facts change.
