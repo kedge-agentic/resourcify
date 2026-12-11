@@ -30,13 +30,13 @@
     "@kedge-agentic/resourcify-facts": "^0.1.0",
     "@kedge-agentic/resourcify-findability": "^0.1.0",
     "@kedge-agentic/resourcify-proposals": "^0.1.0",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "typescript": "^5.3.0",
     "@types/node": "^22.0.0",
-    "vitest": "^1.6.0"
+    "typescript": "^5.3.0",
+    "vitest": "^4.1.12"
   },
   "license": "Apache-2.0",
   "publishConfig": {
