@@ -19,7 +19,7 @@
     "test": "npm run test --workspaces --if-present",
     "resourcify": "node packages/libs-core/resourcify/dist/cli/main.js",
     "example": "bash examples/run-all.sh",
-    "test:dsh": "cd packages/dsh/dsh-resourcify && pnpm install --frozen-lockfile && pnpm test"
+    "test:dsh": "cd packages/dsh/dsh-resourcify && corepack pnpm@8.15.9 install --frozen-lockfile && corepack pnpm@8.15.9 test"
   },
   "license": "Apache-2.0"
 }
