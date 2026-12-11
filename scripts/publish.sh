@@ -23,15 +23,15 @@ npm run test:dsh
 node scripts/review-check.mjs
 node scripts/check-links.mjs
 echo "== 发布 @kedge-agentic/resourcify@$V"
-npm publish -w @kedge-agentic/resourcify --access public "${otp[@]}"
+npm publish -w @kedge-agentic/resourcify --access public ${otp[@]+"${otp[@]}"}
 for P in resourcify-facts resourcify-findability resourcify-proposals resourcify-gateway; do
   echo "== 发布 @kedge-agentic/$P"
-  npm publish -w "@kedge-agentic/$P" --access public "${otp[@]}"
+  npm publish -w "@kedge-agentic/$P" --access public ${otp[@]+"${otp[@]}"}
 done
 echo "== 发布 @kedge-agentic/resourcify-skills"
-npm publish -w @kedge-agentic/resourcify-skills --access public "${otp[@]}"
+npm publish -w @kedge-agentic/resourcify-skills --access public ${otp[@]+"${otp[@]}"}
 echo "== 发布 @kedge-agentic/resourcify-mcp"
-npm publish -w @kedge-agentic/resourcify-mcp --access public "${otp[@]}"
+npm publish -w @kedge-agentic/resourcify-mcp --access public ${otp[@]+"${otp[@]}"}
 
 echo "== dsh bundle：link: 依赖改为 ^$V，重新安装、测试、构建"
 cd packages/dsh/dsh-resourcify
@@ -51,7 +51,7 @@ JS
 "${PNPM[@]}" test
 "${PNPM[@]}" build
 echo "== 发布 @kedge-agentic/dsh-resourcify"
-npm publish --access public "${otp[@]}"
+npm publish --access public ${otp[@]+"${otp[@]}"}
 cd "$ROOT"
 echo
 echo "全部包已发布。dsh 包的 package.json 与 pnpm-lock.yaml 已改为版本范围，需要提交："
